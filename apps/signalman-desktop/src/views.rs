@@ -139,7 +139,16 @@ fn section_tab(label: &'static str, section: DesktopSection, selected: bool) -> 
 /// The application root: stable sections and the selected face.
 pub fn root(state: &DesktopState) -> Child {
     if state.appearance.editor_open {
-        return crate::appearance_view::editor(state);
+        return Box::new(
+            el(
+                "div",
+                (
+                    crate::appearance_view::chrome(state),
+                    crate::appearance_view::editor(state),
+                ),
+            )
+            .attr("class", "app-shell"),
+        );
     }
     let tabs: Vec<Child> = [
         ("Devices", DesktopSection::Devices),

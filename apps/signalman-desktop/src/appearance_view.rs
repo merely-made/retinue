@@ -2,7 +2,7 @@
 
 use cambium::{PointerClick, button, el, lens, text};
 use tabard::theme::registry::THEME_ID_DEFAULT;
-use tabard_workshop::workshop_view;
+use tabard_workshop::embedded_workshop_view;
 
 use crate::appearance::PRODUCT_DEFAULT;
 use crate::state::DesktopState;
@@ -44,7 +44,10 @@ pub fn chrome(state: &DesktopState) -> Child {
             .attr("data-action", "toggle-appearance")
             .attr("aria-expanded", state.appearance.open.to_string()),
         ),
-        Box::new(el("span", ())),
+        cambium_genet_winit_host::platform_caption_controls(
+            &state.window_commands,
+            &cambium_genet_winit_host::CaptionLabels::default(),
+        ),
     )
 }
 
@@ -195,7 +198,7 @@ pub fn editor(state: &DesktopState) -> Child {
         ));
     }
     children.push(Box::new(lens(
-        |workshop: &mut tabard_workshop::WorkshopState| workshop_view(workshop),
+        |workshop: &mut tabard_workshop::WorkshopState| embedded_workshop_view(workshop),
         |state: &mut DesktopState| &mut state.appearance.workshop,
     )));
     Box::new(
