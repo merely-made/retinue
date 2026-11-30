@@ -459,14 +459,16 @@ fn main() {
 
     let options = HostOptions {
         title: "Signalman".into(),
+        window_frame: cambium_genet_winit_host::WindowFrame::App,
         initial_logical_size: (960.0, 680.0),
         size_env: Some(("SIGNALMAN_WIDTH".into(), "SIGNALMAN_HEIGHT".into())),
         ..Default::default()
     };
     run(
         options,
-        move |_window, _commands, wake| {
+        move |_window, commands, wake| {
             let mut state = DesktopState::new(&default_catalog_path());
+            state.window_commands = commands.clone();
             // The installed application fetches qualified releases when the owner reviews one.
             state.catalog = state
                 .catalog

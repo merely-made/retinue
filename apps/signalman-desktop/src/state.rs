@@ -188,6 +188,7 @@ pub enum SurveyState {
 }
 
 pub struct DesktopState {
+    pub window_commands: cambium_genet_winit_host::WindowCommands,
     pub appearance: crate::appearance::AppearanceState,
     pub section: DesktopSection,
     pub management_settings: ManagementSettings,
@@ -319,6 +320,7 @@ impl DesktopState {
             Err(error) => (None, Some(error.to_string())),
         };
         Self {
+            window_commands: Default::default(),
             appearance: crate::appearance::AppearanceState::default(),
             section: DesktopSection::Devices,
             management_settings: ManagementSettings::default(),
