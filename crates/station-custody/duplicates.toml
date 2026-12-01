@@ -1,0 +1,35 @@
+# The watch list: duplicated crates outside the convergence set, and each holder of an
+# older copy with its class. Written by `house duplicates` (eidetic, crates/house);
+# the weekly sweep rewrites it and no hook reads it. Eidetic's convergence plan D4.
+
+[[duplicate]]
+crate = "hash32"
+copies = ["0.2.1 from crates.io", "0.3.1 from crates.io"]
+holders = [
+  { holds = "0.2.1", holder = "heapless 0.7.17", class = "goes with it" },
+]
+
+[[duplicate]]
+crate = "hashbrown"
+copies = ["0.15.5 from crates.io", "0.17.1 from crates.io"]
+holders = [
+  { holds = "0.15.5", holder = "petgraph 0.8.3", class = "latest" },
+]
+
+[[duplicate]]
+crate = "heapless"
+copies = ["0.7.17 from crates.io", "0.9.3 from crates.io"]
+holders = [
+  { holds = "0.7.17", holder = "postcard 1.1.3", class = "still needs it", newer = "1.2.0" },
+]
+
+[[duplicate]]
+crate = "syn"
+copies = ["2.0.119 from crates.io", "3.0.10 from crates.io"]
+holders = [
+  { holds = "2.0.119", holder = "curve25519-dalek-derive 0.1.1", class = "latest" },
+  { holds = "2.0.119", holder = "munge_macro 0.4.7", class = "latest" },
+  { holds = "2.0.119", holder = "tracing-attributes 0.1.31", class = "latest" },
+  { holds = "2.0.119", holder = "zerocopy-derive 0.8.63", class = "still needs it", newer = "0.8.66" },
+  { holds = "2.0.119", holder = "zeroize_derive 1.5.0", class = "latest" },
+]
