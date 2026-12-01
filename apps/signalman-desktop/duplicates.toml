@@ -156,12 +156,44 @@ holders = [
 ]
 
 [[duplicate]]
-crate = "windows-sys"
-copies = ["0.52.0 from crates.io", "0.61.2 from crates.io"]
+crate = "windows-link"
+copies = ["0.101.0 from crates.io", "0.2.1 from crates.io"]
 holders = [
-  { holds = "0.52.0", holder = "errno 0.3.15", class = "latest" },
+  { holds = "0.2.1", holder = "gethostname 1.1.0", class = "latest" },
+  { holds = "0.2.1", holder = "jni 0.22.4", class = "latest" },
+  { holds = "0.2.1", holder = "libloading 0.8.9", class = "goes with it" },
+  { holds = "0.2.1", holder = "libloading 0.9.1", class = "latest" },
+  { holds = "0.2.1", holder = "parking_lot_core 0.9.12", class = "still needs it", newer = "0.10.0" },
+  { holds = "0.2.1", holder = "windows-core 0.62.2", class = "drops it", newer = "0.101.0" },
+  { holds = "0.2.1", holder = "windows-future 0.3.2", class = "drops it", newer = "0.101.0" },
+  { holds = "0.2.1", holder = "windows-numerics 0.3.1", class = "drops it", newer = "0.101.0" },
+  { holds = "0.2.1", holder = "windows-result 0.4.1", class = "drops it", newer = "0.101.0" },
+  { holds = "0.2.1", holder = "windows-strings 0.5.1", class = "drops it", newer = "0.101.0" },
+  { holds = "0.2.1", holder = "windows-sys 0.61.2", class = "goes with it" },
+  { holds = "0.2.1", holder = "windows-threading 0.2.1", class = "drops it", newer = "0.101.0" },
+]
+
+[[duplicate]]
+crate = "windows-sys"
+copies = ["0.101.0 from crates.io", "0.52.0 from crates.io", "0.61.2 from crates.io"]
+holders = [
   { holds = "0.52.0", holder = "ring 0.17.14", class = "latest" },
-  { holds = "0.52.0", holder = "rustix 1.1.6", class = "latest" },
-  { holds = "0.52.0", holder = "tempfile 3.27.0", class = "latest" },
-  { holds = "0.52.0", holder = "winapi-util 0.1.11", class = "latest" },
+  { holds = "0.61.2", holder = "async-io 2.6.0", class = "latest" },
+  { holds = "0.61.2", holder = "async-signal 0.2.14", class = "latest" },
+  { holds = "0.61.2", holder = "cambium-desktop 0.1.0", class = "family" },
+  { holds = "0.61.2", holder = "cambium-dialog 3.21.3", class = "family" },
+  { holds = "0.61.2", holder = "errno 0.3.15", class = "latest" },
+  { holds = "0.61.2", holder = "mio 1.2.5", class = "latest" },
+  { holds = "0.61.2", holder = "polling 3.11.0", class = "latest" },
+  { holds = "0.61.2", holder = "rustix 1.1.6", class = "latest" },
+  { holds = "0.61.2", holder = "serial2 0.2.39", class = "latest" },
+  { holds = "0.61.2", holder = "serial2-tokio 0.1.26", class = "latest" },
+  { holds = "0.61.2", holder = "socket2 0.6.5", class = "latest" },
+  { holds = "0.61.2", holder = "stacker 0.1.25", class = "latest" },
+  { holds = "0.61.2", holder = "tempfile 3.27.0", class = "latest" },
+  { holds = "0.61.2", holder = "tokio 1.54.1", class = "latest" },
+  { holds = "0.61.2", holder = "uds_windows 1.2.1", class = "latest" },
+  { holds = "0.61.2", holder = "winapi-util 0.1.11", class = "latest" },
+  { holds = "0.61.2", holder = "winit-win32 0.31.0-beta.4", class = "latest" },
+  { holds = "0.61.2", holder = "zbus 5.19.0", class = "still needs it", newer = "6.6.0" },
 ]

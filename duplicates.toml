@@ -115,7 +115,7 @@ holders = [
 
 [[duplicate]]
 crate = "heapless"
-copies = ["0.8.0 from crates.io", "0.9.3 from crates.io"]
+copies = ["0.8.0 from crates.io", "0.9.4 from crates.io"]
 holders = [
   { holds = "0.8.0", holder = "embassy-sync 0.6.2", class = "goes with it" },
   { holds = "0.8.0", holder = "embassy-sync 0.7.2", class = "goes with it" },
@@ -181,7 +181,7 @@ holders = [
   { holds = "2.0.119", holder = "windows-implement 0.100.0", class = "still needs it", newer = "0.101.0" },
   { holds = "2.0.119", holder = "windows-interface 0.100.0", class = "still needs it", newer = "0.101.0" },
   { holds = "2.0.119", holder = "xtensa-lx-rt-proc-macros 0.5.0", class = "latest" },
-  { holds = "2.0.119", holder = "zerocopy-derive 0.8.63", class = "still needs it", newer = "0.8.66" },
+  { holds = "2.0.119", holder = "zerocopy-derive 0.8.66", class = "latest" },
 ]
 
 [[duplicate]]
