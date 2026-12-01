@@ -11,16 +11,16 @@ holders = [
 
 [[duplicate]]
 crate = "hashbrown"
-copies = ["0.15.5 from crates.io", "0.17.1 from crates.io"]
+copies = ["0.15.5 from crates.io", "0.17.2 from crates.io"]
 holders = [
   { holds = "0.15.5", holder = "petgraph 0.8.3", class = "latest" },
 ]
 
 [[duplicate]]
 crate = "heapless"
-copies = ["0.7.17 from crates.io", "0.9.3 from crates.io"]
+copies = ["0.7.17 from crates.io", "0.9.4 from crates.io"]
 holders = [
-  { holds = "0.7.17", holder = "postcard 1.1.3", class = "still needs it", newer = "1.2.0" },
+  { holds = "0.7.17", holder = "postcard 1.2.0", class = "latest" },
 ]
 
 [[duplicate]]
@@ -30,6 +30,5 @@ holders = [
   { holds = "2.0.119", holder = "curve25519-dalek-derive 0.1.1", class = "latest" },
   { holds = "2.0.119", holder = "munge_macro 0.4.7", class = "latest" },
   { holds = "2.0.119", holder = "tracing-attributes 0.1.31", class = "latest" },
-  { holds = "2.0.119", holder = "zerocopy-derive 0.8.63", class = "still needs it", newer = "0.8.66" },
   { holds = "2.0.119", holder = "zeroize_derive 1.5.0", class = "latest" },
 ]
