@@ -497,3 +497,5 @@ fn a_station_needs_a_name_cadences_and_room() {
     assert_eq!(cadence(90).label(), "Every 90 seconds");
     assert_eq!(cadence(7200).label(), "Every 2 hours");
 }
+
+mod seal;

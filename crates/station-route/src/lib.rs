@@ -20,13 +20,19 @@
 //! the application that asked, until the station approves or refuses it;
 //! approval is a call on [`StationRoute`] and is not on the route (D1). No
 //! viewer call reaches the readings.
+//!
+//! A station made with [`StationRoute::signed`] signs each reading it
+//! records. The reading's card then points to a [`SignedReading`] any viewer
+//! can fetch and check.
 
 mod cadence;
 mod projection;
+mod seal;
 mod station;
 mod viewer;
 
 pub use cadence::{CADENCE_FIELD, CADENCE_INTENT, CADENCE_SCHEMA, Cadence};
+pub use seal::{READING_CONTEXT, ReadingSigner, SealError, SignedReading};
 pub use station::{
     Approved, BoardId, ConfigError, Measure, NotWaiting, Pending, Reading, RecordError, RequestId,
     StationConfig, StationRoute,

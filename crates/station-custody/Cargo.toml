@@ -41,6 +41,8 @@ tempfile = "3"
 radio-hand = { workspace = true, features = ["control-retinue"] }
 heapless = "0.9"
 selvage.workspace = true
+# A station route signed by the readings key (station route plan, SR2).
+station-route = { path = "../station-route" }
 
 [lints]
 workspace = true

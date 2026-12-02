@@ -11,6 +11,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::cadence::Cadence;
+use crate::seal::{ReadingSigner, SealError, SignedReading};
 use crate::viewer::Viewer;
 
 /// The station's name for an attached board.
@@ -86,6 +87,10 @@ pub enum RecordError {
     UnknownBoard(BoardId),
     /// Same boot, and a sequence no later than the reading already held.
     NotNewer { held: u64, offered: u64 },
+    /// The named measure is not a finite number.
+    NotFinite(String),
+    /// The station could not sign the reading.
+    Unsigned(SealError),
 }
 
 /// The request was never asked, was already answered, or was dropped when
@@ -113,6 +118,8 @@ impl fmt::Display for RecordError {
             Self::NotNewer { held, offered } => {
                 write!(f, "reading {offered} is not newer than reading {held}")
             },
+            Self::NotFinite(name) => write!(f, "{name} is not a finite number"),
+            Self::Unsigned(error) => write!(f, "the reading could not be signed: {error}"),
         }
     }
 }
@@ -180,10 +187,13 @@ pub(crate) struct Board {
     pub(crate) label: String,
     pub(crate) cadence: Cadence,
     pub(crate) latest: Option<Reading>,
+    /// The station's signature over `latest`, when the station signs.
+    pub(crate) signed: Option<SignedReading>,
 }
 
 pub(crate) struct State {
     pub(crate) config: StationConfig,
+    signer: Option<Arc<dyn ReadingSigner>>,
     pub(crate) boards: Vec<Board>,
     pub(crate) pending: Vec<Pending>,
     /// Advances when a reading is recorded or the boards change.
@@ -241,14 +251,35 @@ pub struct StationRoute {
 }
 
 impl StationRoute {
+    /// A station that records readings unsigned.
+    ///
     /// # Errors
     /// When the configuration names no station, offers no cadence or the
     /// same one twice, or leaves no room for a waiting request.
     pub fn new(config: StationConfig) -> Result<Self, ConfigError> {
+        Self::build(config, None)
+    }
+
+    /// A station that signs each reading it records (station-route D4).
+    ///
+    /// # Errors
+    /// As [`new`](Self::new).
+    pub fn signed(
+        config: StationConfig,
+        signer: Arc<dyn ReadingSigner>,
+    ) -> Result<Self, ConfigError> {
+        Self::build(config, Some(signer))
+    }
+
+    fn build(
+        config: StationConfig,
+        signer: Option<Arc<dyn ReadingSigner>>,
+    ) -> Result<Self, ConfigError> {
         config.check()?;
         Ok(Self {
             state: Arc::new(Mutex::new(State {
                 config,
+                signer,
                 boards: Vec::new(),
                 pending: Vec::new(),
                 readings_revision: 1,
@@ -280,6 +311,7 @@ impl StationRoute {
             label: label.into(),
             cadence,
             latest: None,
+            signed: None,
         });
         state.readings_revision += 1;
         state.control_revision += 1;
@@ -300,16 +332,21 @@ impl StationRoute {
         true
     }
 
-    /// Records what a board reported. This is the only way a reading enters.
+    /// Records what a board reported, signing it when the station signs.
+    /// This is the only way a reading enters.
     ///
     /// # Errors
-    /// When the board is unknown, or the reading is no newer than the one
-    /// held from the same boot.
+    /// When the board is unknown, the reading is no newer than the one held
+    /// from the same boot, a measure is not finite, or signing fails.
     pub fn record(&self, reading: Reading) -> Result<(), RecordError> {
-        let mut state = self.lock();
+        let mut guard = self.lock();
+        let state = &mut *guard;
         let Some(board) = state.boards.iter_mut().find(|board| board.id == reading.board) else {
             return Err(RecordError::UnknownBoard(reading.board));
         };
+        if let Some(measure) = reading.measures.iter().find(|m| !m.value.is_finite()) {
+            return Err(RecordError::NotFinite(measure.name.clone()));
+        }
         if let Some(held) = &board.latest
             && held.boot == reading.boot
             && reading.sequence <= held.sequence
@@ -319,6 +356,13 @@ impl StationRoute {
                 offered: reading.sequence,
             });
         }
+        board.signed = match &state.signer {
+            Some(signer) => Some(
+                SignedReading::seal(&state.config.name, &reading, signer.as_ref())
+                    .map_err(RecordError::Unsigned)?,
+            ),
+            None => None,
+        };
         board.latest = Some(reading);
         state.readings_revision += 1;
         Ok(())
@@ -332,6 +376,12 @@ impl StationRoute {
     /// The reading held for this board.
     pub fn latest(&self, id: &BoardId) -> Option<Reading> {
         self.lock().board(id).and_then(|board| board.latest.clone())
+    }
+
+    /// The reading held for this board with the station's signature, when
+    /// the station signs.
+    pub fn latest_signed(&self, id: &BoardId) -> Option<SignedReading> {
+        self.lock().board(id).and_then(|board| board.signed.clone())
     }
 
     /// The requests waiting for the owner, oldest first.
