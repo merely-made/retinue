@@ -1,0 +1,27 @@
+[package]
+name = "station-route"
+version = "0.0.1"
+edition = "2024"
+
+rust-version = "1.97.1"
+license = "MPL-2.0"
+repository = "https://github.com/merely-made/retinue"
+description = "A household station's readings and its one approval-gated operation, as a Graphshell route endpoint."
+keywords = ["radio", "mesh", "lora", "station", "graphshell"]
+categories = ["network-programming"]
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+chirograph = { version = ">=0.1.0", git = "https://github.com/merely-made/graphshell.git", branch = "main" }
+graphshell-endpoint = { version = ">=0.0.4", git = "https://github.com/merely-made/graphshell.git", branch = "main", features = ["projection"] }
+sceno = { version = ">=0.1.0", git = "https://github.com/merely-made/graphshell.git", branch = "main" }
+serde_json = "1"
+
+[dev-dependencies]
+# The in-process carrier a viewer is tested through.
+graphshell-endpoint = { version = ">=0.0.4", git = "https://github.com/merely-made/graphshell.git", branch = "main", features = ["local"] }
+
+[lints]
+workspace = true
