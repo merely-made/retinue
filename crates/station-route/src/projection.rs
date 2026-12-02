@@ -20,7 +20,7 @@ use sceno::{
 };
 
 use crate::cadence;
-use crate::station::{Reading, State};
+use crate::station::{Board, State};
 
 /// The station never rebases its scenes.
 pub(crate) const EPOCH: SceneEpoch = SceneEpoch(1);
@@ -84,6 +84,8 @@ struct Entry {
     source: String,
     card: PortableCardV1,
     actions: Vec<AdvertisedAction>,
+    /// Bytes the card points to, fetched like the card itself.
+    media: Option<Vec<u8>>,
 }
 
 fn value(label: &str, value: impl Into<String>) -> CardValueV1 {
@@ -99,14 +101,23 @@ fn number(value: f64) -> String {
     text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-fn reading_card(label: &str, reading: Option<&Reading>) -> PortableCardV1 {
-    let Some(reading) = reading else {
-        return PortableCardV1 {
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// A board's latest reading, and the signed reading the card points to. A
+/// signature is checked against the station's name and the reading held
+/// before the card says "signed".
+fn reading_card(station: &str, board: &Board) -> (PortableCardV1, Option<Vec<u8>>) {
+    let label = &board.label;
+    let Some(reading) = &board.latest else {
+        let card = PortableCardV1 {
             title: label.into(),
             values: Vec::new(),
             badges: vec!["no reading yet".into()],
             media: Vec::new(),
         };
+        return (card, None);
     };
     let mut values: Vec<_> = reading
         .measures
@@ -123,13 +134,27 @@ fn reading_card(label: &str, reading: Option<&Reading>) -> PortableCardV1 {
         value("Sequence", reading.sequence.to_string()),
         value("Uptime", format!("{} ms", reading.uptime_ms)),
     ]);
-    PortableCardV1 {
+    let verified = board.signed.as_ref().map(|signed| {
+        let holds = signed
+            .open()
+            .is_ok_and(|(by, covered)| by == station && covered == *reading);
+        holds.then(|| signed.to_bytes().ok()).flatten().map(|bytes| (signed.key, bytes))
+    });
+    let (badge, media) = match verified {
+        None => ("unsigned", None),
+        Some(None) => ("signature does not verify", None),
+        Some(Some((key, bytes))) => {
+            values.push(value("Signed by", hex(&key)));
+            ("signed", Some(bytes))
+        },
+    };
+    let card = PortableCardV1 {
         title: label.into(),
         values,
-        // The station signs readings from SR2 on.
-        badges: vec!["unsigned".into()],
+        badges: vec![badge.into()],
         media: Vec::new(),
-    }
+    };
+    (card, media)
 }
 
 fn entries(state: &State, kind: Kind) -> Vec<Entry> {
@@ -137,10 +162,14 @@ fn entries(state: &State, kind: Kind) -> Vec<Entry> {
         Kind::Readings => state
             .boards
             .iter()
-            .map(|board| Entry {
-                source: board.id.0.clone(),
-                card: reading_card(&board.label, board.latest.as_ref()),
-                actions: Vec::new(),
+            .map(|board| {
+                let (card, media) = reading_card(&state.config.name, board);
+                Entry {
+                    source: board.id.0.clone(),
+                    card,
+                    actions: Vec::new(),
+                    media,
+                }
             })
             .collect(),
         Kind::Boards => state
@@ -168,6 +197,7 @@ fn entries(state: &State, kind: Kind) -> Vec<Entry> {
                         media: Vec::new(),
                     },
                     actions: vec![cadence::action(&state.config.cadences)],
+                    media: None,
                 }
             })
             .collect(),
@@ -195,6 +225,7 @@ fn entries(state: &State, kind: Kind) -> Vec<Entry> {
                         media: Vec::new(),
                     },
                     actions: Vec::new(),
+                    media: None,
                 }
             })
             .collect(),
@@ -210,7 +241,12 @@ pub(crate) fn build(
     let mut scene = Scene::new();
     let mut presentation = PresentationManifest::default();
     let mut resources = BTreeMap::new();
-    for (index, entry) in entries(state, kind).into_iter().enumerate() {
+    for (index, mut entry) in entries(state, kind).into_iter().enumerate() {
+        if let Some(media) = entry.media.take() {
+            let address = ContentHash::of(&media);
+            entry.card.media.push(address);
+            resources.insert(address, media);
+        }
         let bytes = serde_json::to_vec(&entry.card)
             .map_err(|error| format!("could not encode a station card: {error}"))?;
         let resource = ContentHash::of(&bytes);

@@ -41,6 +41,7 @@ mod control;
 mod head;
 mod lease;
 pub mod lifecycle;
+mod readings;
 
 pub use authority::{
     DjinnStationAuthority, ReleasedSennetStation, ReleasedTucketStation, SIGNALMAN_APP, declaration,
@@ -53,6 +54,7 @@ pub use control::{
 };
 pub use head::{RunningSitedStationHead, SitedStationHead, SitedStationHeadError};
 pub use lease::{SitedStationLease, SitedStationLeaseError};
+pub use readings::{ReadingKeyError, SitedStationReadingSigner, verify_reading_key};
 
 /// First-owner controller signer, deliberately separate from a station credential.
 ///
@@ -268,6 +270,11 @@ impl SitedStationCredential {
     /// key inside the operator boundary.
     pub fn control_signer(&self) -> &SitedStationControlSigner {
         &self.control_signer
+    }
+
+    /// The wallet key that attests this station's derived keys.
+    pub const fn issuer_public_key(&self) -> [u8; 32] {
+        self.issuer_public_key
     }
 
     /// The durable host-side id this credential was derived for.

@@ -36,13 +36,15 @@ pub use tucket::{ReleasedTucketStation, StationCustodyLease, TucketCustodyLease}
 pub const SIGNALMAN_APP: &str = "signalman";
 
 /// The wallet namespaces a sited station's keys come from: the Reticulum
-/// station and controller roots, a station's control and storage, and the
-/// Tucket and Sennet station seeds (`personae::reticulum`, `tucket`, `sennet`).
-const STATION_NAMESPACES: [&str; 6] = [
+/// station and controller roots, a station's control, storage and readings,
+/// and the Tucket and Sennet station seeds (`personae::reticulum`, `tucket`,
+/// `sennet`; the readings namespace is this crate's).
+const STATION_NAMESPACES: [&str; 7] = [
     "mere.castellan.reticulum.station/v1",
     "mere.castellan.reticulum.controller/v1",
     "mere/signalman/sited-station-control/v1/",
     "mere/signalman/sited-station-storage/v1/",
+    crate::readings::READINGS_NAMESPACE,
     "mere.signalman.tucket.station/v1/",
     "mere.signalman.sennet.station/v1/",
 ];
@@ -73,7 +75,9 @@ pub fn declaration() -> AppDeclaration {
 }
 
 /// The salts a station's credential derives from: its Reticulum material and
-/// its control signer. These are what djinn releases for one station.
+/// its control signer. These are what djinn releases for one station. The
+/// readings key is released apart ([`DjinnStationAuthority::release_readings`]),
+/// so a station opens whether or not that key is granted.
 pub fn station_salts(device_id: DeviceId) -> Vec<Vec<u8>> {
     let scope = device_id.as_uuid().as_bytes();
     let mut salts = personae::reticulum::station_salts(scope).to_vec();
@@ -167,6 +171,16 @@ impl DjinnStationAuthority {
     /// The station-scoped keys for `device_id`, released by djinn (D11).
     pub fn release_station(&self, device_id: DeviceId) -> Result<RetainedKeys, CustodyClientError> {
         self.with_client(|client| client.release(KeySource::Wallet, station_salts(device_id)))
+    }
+
+    /// The readings key for `device_id`, in a release of its own: a grant
+    /// that does not cover it refuses this call and no other.
+    pub fn release_readings(
+        &self,
+        device_id: DeviceId,
+    ) -> Result<RetainedKeys, CustodyClientError> {
+        let salt = crate::readings::readings_salt(device_id);
+        self.with_client(|client| client.release(KeySource::Wallet, vec![salt]))
     }
 
     /// The key for one station-scoped `salt` (a bench head's storage key).

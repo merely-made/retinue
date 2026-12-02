@@ -2,8 +2,9 @@
 
 **Status (2026-12-02):** in progress. Adopts P2, P3 and P5 of Distillery's
 [station agent plan](https://github.com/merely-made/distillery/blob/main/design_docs/implementation_strategy/2026-11-29_station_agent_plan.md)
-(`distillery:station-agent D15`). SR1 is built against a fixture (F2, F3);
-nothing is signed, mounted in Signalman or served through Djinn yet.
+(`distillery:station-agent D15`). SR1 is built against a fixture (F2, F3)
+and SR2 signs what the station records (F5); nothing is mounted in Signalman
+or served through Djinn yet, and no key has been released by a live Djinn.
 
 **For:** Signalman's station serving one Graphshell route through Djinn's
 door, so the desktop, the local model (Distillery's `athanor::route`) and an
@@ -59,6 +60,28 @@ statement to file them under (DOC_POLICY §11).
 
   Links: summary Readings are signed with the station key Djinn already releases to Signalman and verify against the station's public device id.
 
+D4 and D5 answer two questions put on 2026-12-02 when SR2 was started and
+`station-custody` was read for it (F4). D3 was asked as though one key
+existed.
+
+- **D4. Readings get a key of their own (Mark, 2026-12-02):** shown F4: "A
+  readings key of its own", over the control signer and over the Reticulum
+  identity.
+
+  Links: amends station-route D3 · summary Each station has a readings key, a Personae child under its own wallet namespace attested by the owner's wallet like the control signer; it signs readings and nothing else.
+
+- **D5. A reading carries a detached signature (Mark, 2026-12-02):**
+  "Detached signature per reading", over entries in a signed log.
+
+  Links: summary A signed reading is an Ed25519 signature over a labelled, deterministic CBOR record of the station, board, boot, sequence, uptime and values; history stays the collector's until P7 decides it.
+
+- **D6. The readings key is released apart (Mark, 2026-12-02):** shown that
+  Djinn refuses a whole release when one salt in it is not granted (F5):
+  "Separate release", over keeping the key in the station's one release and
+  over serving unsigned readings when the grant is missing.
+
+  Links: refines station-route D4 · summary The readings key has its own release call and is no part of the station credential; a station opens without it, and without it the route is not served and says why.
+
 ## The shape
 
 - **One crate, `station-route`.** It holds the endpoint: a readings
@@ -103,14 +126,15 @@ Built (F2); the last condition was met by a probe, not a committed test
   15m and 1h from station configuration (D2).
 
 ### SR2. Station-signed readings
-Each reading the station records is signed with the station's key and names
-the board it came from (D12).
-- Done when: a recorded reading verifies against the station's public
-  device id; a reading altered after signing, or one claiming another board,
-  fails verification and is not shown as signed; and the signature covers
-  the board's boot id, sequence and uptime as well as the values, so a
-  replayed reading is detectable.
-- Signed with the station-scoped key Djinn releases to Signalman (D3).
+Each reading the station records is signed with the station's readings key
+(D4) and names the board it came from (`distillery:station-agent D12`).
+- Done when: a recorded reading verifies against the station's readings
+  key, and that key is shown to be this station's by the wallet's
+  attestation; a reading altered after signing, or one claiming another
+  board, fails verification and is not shown as signed; and the signature
+  covers the board's boot id, sequence and uptime as well as the values, so
+  a replayed reading is detectable.
+- A detached signature over a deterministic CBOR record (D5).
 
 ### SR3. Mounted in Signalman and served through Djinn
 Signalman's desktop mounts the endpoint beside its station actor, feeds it
@@ -122,6 +146,10 @@ projection-provider route.
   Signalman's window; the owner's approval there changes the collection
   cadence the station actor uses; and withdrawing the route at Djinn ends
   the viewer's reach.
+- The readings key is asked for apart from the station's keys (D6). Done
+  when: with the owner's grant not covering the readings namespace, the
+  station opens as before and Signalman says the route is not served and
+  why; with it covered, the readings served are signed.
 
 ### SR4. Readings from the boards (station agent P3)
 The Heltec V4s and the T114 report the radio readings they already make:
@@ -189,6 +217,61 @@ Each is Mark's to answer before the phase it gates.
     newer than it within the same boot. History is the collector's.
   - Nothing answered is kept: `approve` and `refuse` return what they did.
   - A reading's card is badged `unsigned` until SR2.
+- **F4 (2026-12-02).** What Signalman holds for a station is a
+  `SitedStationCredential` (`crates/station-custody/src/lib.rs:229`) with two
+  keys, neither offered for signing arbitrary bytes: the Reticulum identity
+  the station announces, and the control signer, a Personae child with the
+  wallet's attestation that signs grant and revoke frames for unattended
+  heads (`src/control.rs:44`). Djinn releases wallet keys to Signalman only
+  under namespaces its declaration names (`src/authority.rs`,
+  `STATION_NAMESPACES`), which already hold one per purpose (station control,
+  station storage); the salts of those two are defined in Personae. Djinn's
+  own extra floor covers only the Tucket and Sennet namespaces
+  (`dramatis/crates/dramatis-resident/src/custody.rs`, `station_floor`), so a
+  new namespace needs no change there, only the owner's grant covering it.
+  The compact-feed plan's CF1 ruled that a feed "does not reuse Reticulum,
+  Personae or device identities" as feed identities. D3's "public device id"
+  is a UUID, not a key.
+- **F5 (2026-12-02).** SR2 as built.
+  - `crates/station-route/src/seal.rs`: a `SignedReading` is the record, the
+    key, the signature and the key's attestation. The record is canonical
+    CBOR (`station.reading/v1`: station name, board, boot, sequence, uptime,
+    values), decoded strictly with unknown fields refused; the signature is
+    Ed25519 over `READING_CONTEXT` followed by the record, checked with
+    `verify_strict`. The crate knows no custody: it signs through a
+    `ReadingSigner` it is handed (`StationRoute::signed`), and
+    `StationRoute::new` still makes an unsigning station for fixtures.
+  - `crates/station-custody/src/readings.rs`: the key is a Personae child
+    under `mere/signalman/station-readings/v1/` followed by the device id.
+    The salt is defined there, not in Personae, which holds the control and
+    storage salts. `verify_reading_key` checks an attestation against a
+    key, the owner's wallet key and a device id, holding no secret.
+    `station-custody` takes `station-route` only for its tests, so the host
+    writes the few lines that make a `SitedStationReadingSigner` a
+    `ReadingSigner` at SR3.
+  - Djinn admits a release salt by salt and refuses the call if one is not
+    declared and granted (`dramatis/crates/castellan-client/src/custody.rs:444`).
+    The first build put the readings salt in `station_salts`, which would
+    have kept an existing station from opening until the owner's grant
+    reached the new namespace. D6 took it out: `station_salts` is as it was,
+    the namespace is in the declaration, and
+    `DjinnStationAuthority::release_readings` asks for the one salt.
+    Signalman desktop's code is untouched.
+  - Choices made in building, each open to change:
+    - A measure that is not a finite number is refused when recorded
+      (`RecordError::NotFinite`), since it has no one encoding to sign.
+    - The projection checks each seal against the station's name and the
+      reading it holds before it badges a card `signed`; one that fails is
+      badged `signature does not verify` and offers no signed copy.
+    - The signed reading travels as the card's media resource, and the card
+      shows the signing key in hex. A viewer fetches the resource and checks
+      it; the card's own text is not what is signed.
+  - Not shown yet: a release by a live Djinn, and whether adding a namespace
+    to the declaration alone makes the owner grant again. Both are SR3's.
+  - Gates: `station-route` 19 tests, `station-custody` 22 unit tests with
+    its other suites, clippy with warnings denied on `station-route`, no
+    lint on the new `station-custody` lines, `house convergence` for both
+    manifests and `house line-ceiling`.
 - **F3 (2026-12-02).** Distillery's `athanor::route::offered` offers exactly
   the cadence action, once per board, from the boards snapshot and nothing
   from the readings or the waiting requests; a scripted
@@ -209,3 +292,6 @@ Each is Mark's to answer before the phase it gates.
   changed.
 - **2026-12-02:** SR1 built as `crates/station-route` (F2) and checked
   against Distillery's route adapter by a probe (F3).
+- **2026-12-02:** D4–D6 answered; SR2 built in `station-route` and
+  `station-custody` (F4, F5). SR3 is next and is where a live Djinn first
+  releases the readings key.
