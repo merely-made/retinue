@@ -1,8 +1,9 @@
 # Station route: a household station's readings and operations on a Graphshell route
 
-**Status (2026-11-30):** plan. Adopts P2, P3 and P5 of Distillery's
+**Status (2026-12-02):** in progress. Adopts P2, P3 and P5 of Distillery's
 [station agent plan](https://github.com/merely-made/distillery/blob/main/design_docs/implementation_strategy/2026-11-29_station_agent_plan.md)
-(`distillery:station-agent D15`). Nothing is built.
+(`distillery:station-agent D15`). SR1 is built against a fixture (F2, F3);
+nothing is signed, mounted in Signalman or served through Djinn yet.
 
 **For:** Signalman's station serving one Graphshell route through Djinn's
 door, so the desktop, the local model (Distillery's `athanor::route`) and an
@@ -61,10 +62,11 @@ statement to file them under (DOC_POLICY §11).
 ## The shape
 
 - **One crate, `station-route`.** It holds the endpoint: a readings
-  projection (one instance per board, each card the latest readings with
-  their station signature), a pending-requests projection, and the
-  advertised cadence intent `station.cadence.set` with an `ActionFormV1`
-  whose choices come from the station's configuration. Its core depends on
+  projection (one instance per board, each card the latest reading with its
+  station signature), a boards projection (each board's cadence, with the
+  advertised intent `station.cadence.set` and an `ActionFormV1` whose
+  choices come from the station's configuration), and a waiting-requests
+  projection. Its core depends on
   `chirograph` and `graphshell-endpoint` only; serving through Djinn is a
   `serve` feature that takes `graphshell-door`'s `projection-provider`, as
   Knot does (`knot-editor/src/bin/knot_endpoint.rs`).
@@ -84,8 +86,10 @@ statement to file them under (DOC_POLICY §11).
 ## Phases
 
 ### SR1. The endpoint against a fixture
-The `station-route` crate with the two projections, the cadence intent and
+The `station-route` crate with its three projections, the cadence intent and
 the pending store, driven by a fixture collector and an in-process carrier.
+Built (F2); the last condition was met by a probe, not a committed test
+(F3).
 - Done when: a fixture reading appears in the readings projection; a
   cadence request with a value the form offers is accepted and appears as
   pending with its app, values and revision; a value outside the form, an
@@ -144,6 +148,9 @@ signed reply resolves it.
 
 Each is Mark's to answer before the phase it gates.
 
+- **Where the Athanor check lives (SR1, F3).** A development dependency on
+  `mere-athanor`'s `route` feature here, a test in Distillery that takes
+  this crate, or left to the end-to-end slice (station agent P9).
 - **Readings on air (SR4).** LXMF's telemetry field or a plain Reticulum
   packet (`distillery:station-agent` Open forks).
 - **The approval summary's byte bound (SR5).**
@@ -158,6 +165,38 @@ Each is Mark's to answer before the phase it gates.
   admitted viewer
   (`graphshell/host/crates/graphshell/graphshell-door/src/projection_provider.rs:26`,
   `knot-editor/crates/knot-editor/src/bin/knot_endpoint.rs:427`).
+- **F2 (2026-12-02).** SR1 is `crates/station-route`, a workspace member:
+  `StationRoute` is the station's side (`add_board`, `record`, `cadence`,
+  `pending`, `approve`, `refuse`) and `Viewer` is one admitted application's
+  endpoint, made by `StationRoute::viewer(app)` so a request is recorded
+  under the app it came from. Fourteen tests pass (`src/tests.rs`), one of
+  them through `graphshell-endpoint`'s `LocalCarrier`; clippy with
+  `-D warnings` and `house convergence` pass, and the crate is in the
+  generated clippy hook. It takes `chirograph`, `graphshell-endpoint` and
+  `sceno` from Graphshell's main and nothing from Djinn. Choices made in
+  building it, open to Mark:
+  - Readings carry their own revision; boards and waiting requests share a
+    second. A new reading therefore never makes a cadence request stale, and
+    a request waiting on a board does make a later one re-read.
+  - Asking for the cadence a board already has is refused.
+  - Approving a request drops the others waiting on that board and returns
+    them; there is no separate superseded state, and a dropped request is
+    simply no longer waiting.
+  - At most eight requests wait at once (`StationConfig::max_pending`); the
+    next is refused.
+  - A viewer must have read the boards before it invokes, as Knot requires.
+  - The station keeps only each board's latest reading, and refuses one no
+    newer than it within the same boot. History is the collector's.
+  - Nothing answered is kept: `approve` and `refuse` return what they did.
+  - A reading's card is badged `unsigned` until SR2.
+- **F3 (2026-12-02).** Distillery's `athanor::route::offered` offers exactly
+  the cadence action, once per board, from the boards snapshot and nothing
+  from the readings or the waiting requests; a scripted
+  `athanor::route::turn` over `LocalCarrier` was accepted and left one
+  request waiting under the viewer's app name with the cadence unchanged.
+  This was a scratch crate joining the two by path, at Distillery `97c6b2a`,
+  and is not a committed test: one in this crate would make Retinue take
+  Distillery as a development dependency (Open forks).
 - The station agent plan's F17–F20 record what this plan was cut from:
   Retinue serves no route yet, a route has no pending result, nothing signs
   a board's reading, and boards have no reporting cadence.
@@ -168,3 +207,5 @@ Each is Mark's to answer before the phase it gates.
   Mark's word (D15). No code changed.
 - **2026-12-01:** D1–D3 answered; SR1 and SR2 are unblocked. No code
   changed.
+- **2026-12-02:** SR1 built as `crates/station-route` (F2) and checked
+  against Distillery's route adapter by a probe (F3).
