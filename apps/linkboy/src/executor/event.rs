@@ -78,6 +78,8 @@ pub enum ExecutionError {
         "this executor cannot write the approved multi-part package; no device was opened or changed"
     )]
     UnsupportedPackageLayout,
+    #[error("could not stage verified firmware: {detail}")]
+    PayloadStaging { detail: String },
     #[error("process failed: {0}")]
     Process(#[from] ProcessFailure),
     #[error("device failed: {0}")]

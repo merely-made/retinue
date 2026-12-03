@@ -1,5 +1,8 @@
 //! Plan execution over external helper routes.
 
+use std::fs::OpenOptions;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::device::DeviceTransport;
@@ -57,6 +60,10 @@ pub fn execute_plan<P: ProcessRunner, D: DeviceRunner>(
     })?;
     process.verify_helper(helper)?;
 
+    let (staged, paths) =
+        stage_payloads(executable.parts()).map_err(|error| ExecutionError::PayloadStaging {
+            detail: error.to_string(),
+        })?;
     let (bootloader_port, commands, command_bytes) = match (plan.route(), executable) {
         (FlashRoute::AdafruitDfu, ExecutableLayout::Container(part)) => {
             let dfu = if matches!(
@@ -81,18 +88,18 @@ pub fn execute_plan<P: ProcessRunner, D: DeviceRunner>(
             };
             (
                 dfu.clone(),
-                vec![adafruit_dfu::command(&dfu, part.path())],
+                vec![adafruit_dfu::command(&dfu, &paths[0])],
                 vec![part.declaration().write_bytes],
             )
         }
         (FlashRoute::EspRom, ExecutableLayout::Container(part)) => (
             port.clone(),
-            vec![esp_rom::command(&port, part.path())],
+            vec![esp_rom::command(&port, &paths[0])],
             vec![part.declaration().write_bytes],
         ),
         (FlashRoute::EspRom, ExecutableLayout::SparseEsp(parts)) => (
             port.clone(),
-            esp_rom::sparse_commands(&port, parts),
+            esp_rom::sparse_commands(&port, parts, &paths),
             parts
                 .iter()
                 .map(|part| part.declaration().write_bytes)
@@ -104,7 +111,7 @@ pub fn execute_plan<P: ProcessRunner, D: DeviceRunner>(
             bytes.extend(parts.iter().map(|part| part.declaration().write_bytes));
             (
                 port.clone(),
-                esp_rom::merged_commands(&port, parts, full_erase),
+                esp_rom::merged_commands(&port, parts, &paths, full_erase),
                 bytes,
             )
         }
@@ -160,6 +167,7 @@ pub fn execute_plan<P: ProcessRunner, D: DeviceRunner>(
         write_started = true;
         completed_write_bytes += part_write_bytes;
     }
+    drop(staged);
     for progress in progress_events {
         emit(FlashEvent::Writing {
             written: progress.written,
@@ -248,6 +256,43 @@ pub(super) enum ExecutableLayout<'a> {
     /// A vendor merged image at 0 and its additional images, each at its manifest offset.
     MergedEsp(&'a [VerifiedPackagePart]),
     Uf2(&'a VerifiedPackagePart),
+}
+
+impl<'a> ExecutableLayout<'a> {
+    fn parts(&self) -> &'a [VerifiedPackagePart] {
+        match self {
+            Self::Container(part) | Self::Uf2(part) => std::slice::from_ref(*part),
+            Self::SparseEsp(parts) | Self::MergedEsp(parts) => parts,
+        }
+    }
+}
+
+fn stage_payloads(parts: &[VerifiedPackagePart]) -> io::Result<(tempfile::TempDir, Vec<PathBuf>)> {
+    let directory = tempfile::Builder::new()
+        .prefix("linkboy-flash-")
+        .tempdir()?;
+    let paths = parts
+        .iter()
+        .enumerate()
+        .map(|(index, part)| stage_part(directory.path(), index, part))
+        .collect::<io::Result<Vec<_>>>()?;
+    Ok((directory, paths))
+}
+
+fn stage_part(directory: &Path, index: usize, part: &VerifiedPackagePart) -> io::Result<PathBuf> {
+    let extension = match part.declaration().format {
+        PayloadFormat::NrfDfuZip => "zip",
+        PayloadFormat::EspflashElf => "elf",
+        PayloadFormat::RawBinary => "bin",
+        PayloadFormat::Uf2 => "uf2",
+    };
+    let path = directory.join(format!("part-{index}.{extension}"));
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)?
+        .write_all(part.bytes())?;
+    Ok(path)
 }
 
 fn executable_layout<'a>(

@@ -78,15 +78,12 @@ impl FirmwareCache {
         Self { root: root.into() }
     }
 
-    /// Signalman's data directory convention: `SIGNALMAN_FIRMWARE_CACHE`, else
-    /// `%LOCALAPPDATA%\Merely\Signalman\firmware`, else the temporary directory.
+    /// An explicit override or the current user's platform cache directory.
     pub fn default_dir() -> PathBuf {
         if let Some(path) = std::env::var_os("SIGNALMAN_FIRMWARE_CACHE") {
             return path.into();
         }
-        std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir)
+        cache_directory::default_base()
             .join("Merely")
             .join("Signalman")
             .join("firmware")
@@ -99,6 +96,11 @@ impl FirmwareCache {
     /// The cached file for a downloaded part.
     pub fn entry_path(&self, part: &PackagePart) -> Result<PathBuf, DownloadError> {
         let url = download_url(part)?;
+        if part.sha256.len() != 64 || !part.sha256.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(
+                PackageError::InvalidField("firmware cache needs a SHA-256 digest".into()).into(),
+            );
+        }
         Ok(self
             .root
             .join(part.sha256.to_ascii_lowercase())
@@ -107,16 +109,32 @@ impl FirmwareCache {
 
     /// The verified cached bytes, if present. A cached file that no longer verifies is deleted.
     pub fn cached(&self, part: &PackagePart) -> Result<Option<(PathBuf, Vec<u8>)>, DownloadError> {
-        let path = self.entry_path(part)?;
-        let bytes = match fs::read(&path) {
-            Ok(bytes) => bytes,
+        let entry = self.entry_path(part)?;
+        let path = match cache_directory::entry(&self.root, &entry, false) {
+            Ok(path) => path,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.into()),
         };
+        let info = match fs::symlink_metadata(&path) {
+            Ok(info) => info,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        if !info.is_file() || cache_directory::is_link(&info) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "cache entry is not a regular file",
+            )
+            .into());
+        }
+        let mut bytes = Vec::new();
+        fs::File::open(&path)?
+            .take(part.byte_length.saturating_add(1))
+            .read_to_end(&mut bytes)?;
         if bytes.len() as u64 == part.byte_length
             && sha256_hex(&bytes).eq_ignore_ascii_case(&part.sha256)
         {
-            Ok(Some((path, bytes)))
+            Ok(Some((entry, bytes)))
         } else {
             fs::remove_file(&path)?;
             Ok(None)
@@ -164,7 +182,7 @@ impl FirmwareCache {
             });
         }
         let bytes = std::mem::take(&mut fetched.bytes);
-        store(&path, &bytes)?;
+        store(&cache_directory::entry(&self.root, &path, true)?, &bytes)?;
         Ok((path, bytes))
     }
 
@@ -175,12 +193,14 @@ impl FirmwareCache {
             return Err(DownloadError::NotHttps { url: url.into() });
         }
         let path = self.root.join(sha256_hex(bytes)).join(file_name(url));
-        store(&path, bytes)?;
+        store(&cache_directory::entry(&self.root, &path, true)?, bytes)?;
         Ok(path)
     }
 
     fn forget(&self, part: &PackagePart) {
-        if let Ok(path) = self.entry_path(part) {
+        if let Ok(path) = self.entry_path(part)
+            && let Ok(path) = cache_directory::entry(&self.root, &path, false)
+        {
             let _ = fs::remove_file(path);
         }
     }
@@ -279,7 +299,7 @@ pub fn load_package(
 
 fn download_url(part: &PackagePart) -> Result<&str, DownloadError> {
     match part.source() {
-        Some(PartSource::Download(url)) => Ok(url),
+        Some(PartSource::Download(url)) if crate::package::is_download_url(url) => Ok(url),
         _ => Err(PackageError::InvalidField("part is not a download".into()).into()),
     }
 }
@@ -294,24 +314,14 @@ fn store(path: &Path, bytes: &[u8]) -> Result<(), DownloadError> {
     let directory = path
         .parent()
         .ok_or_else(|| io::Error::other("cache entry has no directory"))?;
-    fs::create_dir_all(directory)?;
-    let mut partial = path.as_os_str().to_os_string();
-    partial.push(format!(".partial-{}", std::process::id()));
-    let partial = PathBuf::from(partial);
-    let written = fs::File::create(&partial)
-        .and_then(|mut file| file.write_all(bytes).and_then(|()| file.sync_all()))
-        .and_then(|()| {
-            if path.exists() {
-                fs::remove_file(path)?;
-            }
-            fs::rename(&partial, path)
-        });
-    if written.is_err() {
-        let _ = fs::remove_file(&partial);
-    }
-    Ok(written?)
+    let mut partial = tempfile::NamedTempFile::new_in(directory)?;
+    partial.write_all(bytes)?;
+    partial.as_file().sync_all()?;
+    partial.persist(path).map_err(|error| error.error)?;
+    Ok(())
 }
 
+mod cache_directory;
 mod https;
 #[cfg(test)]
 mod tests;

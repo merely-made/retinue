@@ -23,11 +23,15 @@ serial2 = "0.2.37"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.151"
 sha2 = "0.11"
+tempfile = "3"
 thiserror = "2"
 toml = "1"
 # HTTPS fetch of qualified vendor releases (protocol_parity D5): the line graphshell's
 # mere-fetch uses, rustls on ring with bundled webpki roots.
 ureq = { version = "3.5", default-features = false, features = ["rustls"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["process"] }
 
 [lints]
 workspace = true
