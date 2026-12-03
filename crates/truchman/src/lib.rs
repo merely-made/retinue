@@ -12,6 +12,8 @@
 //!
 //! Datagram sessions are not implemented yet.
 
+#![forbid(unsafe_code)]
+
 mod bridge;
 mod dest;
 mod encoding;
