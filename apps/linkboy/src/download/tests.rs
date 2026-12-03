@@ -46,6 +46,22 @@ impl Drop for Scratch {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn an_unprotected_cache_directory_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let scratch = Scratch::new("unprotected");
+    let cache = scratch.cache();
+    fs::create_dir(cache.root()).unwrap();
+    fs::set_permissions(cache.root(), fs::Permissions::from_mode(0o777)).unwrap();
+    let error = cache.insert(URL, b"firmware").unwrap_err();
+    assert!(
+        matches!(error, DownloadError::Io(error) if error.kind() == io::ErrorKind::PermissionDenied)
+    );
+    assert_eq!(fs::read_dir(cache.root()).unwrap().count(), 0);
+}
+
 /// Serves fixed responses by URL and counts requests. An unknown URL fails the test.
 #[derive(Default)]
 struct Served {

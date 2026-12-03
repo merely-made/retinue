@@ -1,6 +1,46 @@
 use super::*;
 
 #[test]
+fn external_helper_receives_the_verified_in_memory_payload() {
+    struct InspectStagedPayload {
+        path: Option<std::path::PathBuf>,
+    }
+
+    impl ProcessRunner for InspectStagedPayload {
+        fn run(
+            &mut self,
+            _program: &str,
+            args: &[String],
+            _progress: &mut dyn FnMut(ProcessProgress),
+        ) -> Result<ProcessOutput, ProcessFailure> {
+            let path = std::path::PathBuf::from(args.last().unwrap());
+            assert_eq!(path.extension().unwrap(), "elf");
+            assert_eq!(std::fs::read(&path).unwrap(), b"payload");
+            self.path = Some(path);
+            Ok(ProcessOutput {
+                diagnostics: String::new(),
+            })
+        }
+    }
+
+    let plan = plan(FlashRoute::EspRom);
+    let package = package(FlashRoute::EspRom);
+    let mut process = InspectStagedPayload { path: None };
+    execute_plan(
+        &plan,
+        &package,
+        &mut process,
+        &mut success_device(),
+        Duration::from_secs(1),
+        &mut |_| {},
+    )
+    .unwrap();
+    let staged = process.path.unwrap();
+    assert_ne!(staged, package.parts()[0].path());
+    assert!(!staged.exists());
+}
+
+#[test]
 fn success_emits_complete_only_after_application_verification() {
     let plan = plan(FlashRoute::EspRom);
     let package = package(FlashRoute::EspRom);

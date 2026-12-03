@@ -1,6 +1,6 @@
 //! espflash command construction and progress parsing.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::device::BootloaderObservation;
 use crate::executor::{ProcessFailure, ProcessProgress, ProcessRunner};
@@ -20,12 +20,17 @@ pub(crate) fn command(port: &str, payload: &Path) -> Vec<String> {
 /// One `espflash` process per sparse artifact. The first invocation follows the upstream
 /// package's USB-reset entry contract; intermediate parts keep the ROM session alive and only
 /// the final verified part resets the board into its application.
-pub(crate) fn sparse_commands(port: &str, parts: &[VerifiedPackagePart]) -> Vec<Vec<String>> {
+pub(crate) fn sparse_commands(
+    port: &str,
+    parts: &[VerifiedPackagePart],
+    paths: &[PathBuf],
+) -> Vec<Vec<String>> {
     let last = parts.len().saturating_sub(1);
     parts
         .iter()
+        .zip(paths)
         .enumerate()
-        .map(|(index, part)| {
+        .map(|(index, (part, path))| {
             let offset = part
                 .declaration()
                 .offset
@@ -50,7 +55,7 @@ pub(crate) fn sparse_commands(port: &str, parts: &[VerifiedPackagePart]) -> Vec<
                 },
                 "--non-interactive".into(),
                 format!("{offset:#x}"),
-                part.path().display().to_string(),
+                path.display().to_string(),
             ]
         })
         .collect()
@@ -62,9 +67,10 @@ pub(crate) fn sparse_commands(port: &str, parts: &[VerifiedPackagePart]) -> Vec<
 pub(crate) fn merged_commands(
     port: &str,
     parts: &[VerifiedPackagePart],
+    paths: &[PathBuf],
     full_erase: bool,
 ) -> Vec<Vec<String>> {
-    let mut commands = sparse_commands(port, parts);
+    let mut commands = sparse_commands(port, parts, paths);
     if full_erase {
         if let Some(first) = commands.first_mut()
             && let Some(before) = first.iter().position(|argument| argument == "--before")
