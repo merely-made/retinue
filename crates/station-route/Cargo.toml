@@ -22,6 +22,18 @@ ed25519-dalek = "3"
 serde = { version = "1", features = ["derive"] }
 serde_bytes = "0.11"
 serde_json = "1"
+# Serving through Djinn's door (`serve`): the provider runner and the
+# application connection it runs over.
+graphshell-door = { version = ">=0.0.1", git = "https://github.com/merely-made/graphshell.git", branch = "main", features = ["projection-provider"], optional = true }
+ostiary = { version = ">=0.0.1", git = "https://github.com/merely-made/armillary.git", branch = "main", default-features = false, features = ["native"], optional = true }
+
+[features]
+default = []
+# Offer the route at Djinn and answer its viewers (station route plan, SR3).
+serve = ["dep:graphshell-door", "dep:ostiary"]
+# `Viewer::ask`: an application's cadence request in one call, for a host's
+# tests.
+fixture = []
 
 [dev-dependencies]
 # The in-process carrier a viewer is tested through.

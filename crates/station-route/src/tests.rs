@@ -128,6 +128,20 @@ fn ask(viewer: &mut Viewer, target: u32, every: &str) -> IntentResult {
     viewer.invoke(invocation).unwrap()
 }
 
+#[test]
+fn the_fixture_request_is_what_an_application_sends() {
+    let station = station();
+    let mut viewer = station.viewer("agent.one");
+    viewer.ask(&board("t114"), cadence(900)).unwrap();
+    let waiting = station.pending();
+    assert_eq!(waiting.len(), 1);
+    assert_eq!((waiting[0].app.as_str(), &waiting[0].board), ("agent.one", &board("t114")));
+    assert_eq!(waiting[0].every, cadence(900));
+    assert!(viewer.ask(&board("t114"), cadence(7)).is_err());
+    assert!(viewer.ask(&board("absent"), cadence(900)).is_err());
+    assert_eq!(station.pending().len(), 1);
+}
+
 fn rejected(result: IntentResult) -> String {
     match result {
         IntentResult::Rejected { reason } => reason,

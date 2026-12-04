@@ -24,15 +24,24 @@
 //! A station made with [`StationRoute::signed`] signs each reading it
 //! records. The reading's card then points to a [`SignedReading`] any viewer
 //! can fetch and check.
+//!
+//! With the `serve` feature, [`serve`] offers the route at Djinn's door and
+//! answers one [`Viewer`] per application Djinn admits.
 
 mod cadence;
+#[cfg(any(test, feature = "fixture"))]
+mod fixture;
 mod projection;
 mod seal;
+#[cfg(feature = "serve")]
+mod serve;
 mod station;
 mod viewer;
 
 pub use cadence::{CADENCE_FIELD, CADENCE_INTENT, CADENCE_SCHEMA, Cadence};
 pub use seal::{READING_CONTEXT, ReadingSigner, SealError, SignedReading};
+#[cfg(feature = "serve")]
+pub use serve::{Offer, ServeError, offering, serve, viewer_name};
 pub use station::{
     Approved, BoardId, ConfigError, Measure, NotWaiting, Pending, Reading, RecordError, RequestId,
     StationConfig, StationRoute,

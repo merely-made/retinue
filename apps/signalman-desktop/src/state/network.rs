@@ -74,7 +74,9 @@ impl DesktopState {
                 );
                 self.apply_management_material(&material);
             }
+            crate::station::StationEvent::Route(update) => self.apply_route_update(update),
             crate::station::StationEvent::Failed { message } => {
+                self.clear_station_route();
                 self.station_sender = None;
                 self.station_notice = Some(message);
             }

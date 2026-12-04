@@ -234,6 +234,7 @@ pub(super) fn network_page(state: &DesktopState) -> Child {
                 .attr("class", "management-settings")
                 .attr("aria-label", "Network settings"),
                 station,
+                super::station_route(state),
                 empty,
                 // The viewport controls live on the canvas frame itself: the
                 // viewport they move is this canvas, not a page setting.

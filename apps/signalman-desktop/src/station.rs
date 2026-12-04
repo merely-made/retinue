@@ -34,7 +34,9 @@ use station_custody::{
 use crate::network::LayoutWake;
 
 mod messages;
+mod route;
 pub use messages::StationSender;
+pub use route::{Mounted, ROUTE, RouteStatus, RouteUpdate};
 
 #[cfg(test)]
 pub(crate) fn test_channel() -> (
@@ -61,6 +63,8 @@ pub struct StationSettings {
     pub port: String,
     /// The announced station name.
     pub name: String,
+    /// Whether the station's route is offered at Djinn once it opens.
+    pub offer_route: bool,
 }
 
 /// Read the live-station activation from the environment.
@@ -90,6 +94,7 @@ pub fn settings_from_env() -> Option<StationSettings> {
         data_root,
         port,
         name,
+        offer_route: route::offered_from_env(),
     })
 }
 
@@ -118,6 +123,8 @@ pub enum StationEvent {
     Notice {
         message: String,
     },
+    /// The station's route was mounted, changed standing, or has news.
+    Route(RouteUpdate),
     /// The actor stopped and will not produce further snapshots.
     Failed {
         message: String,
@@ -210,6 +217,7 @@ fn run_station(
             local,
         });
         wake();
+        let mut feed = route::start(&settings, &station, unix_time_ms().unwrap_or(0), &events, &wake);
 
         let mut last_generation = None;
         let mut poll = tokio::time::interval(POLL);
@@ -232,6 +240,14 @@ fn run_station(
                     }
                     match station.station.management_snapshot().await {
                         Ok(snapshot) => {
+                            if let Some(feed) = &mut feed {
+                                let update = match feed.tick(route::Counts::from(&snapshot), std::time::Instant::now()) {
+                                    Ok(true) => Some(StationEvent::Route(RouteUpdate::Changed)),
+                                    Ok(false) => None,
+                                    Err(message) => Some(StationEvent::Notice { message }),
+                                };
+                                if let Some(update) = update { let _ = events.send(update); wake(); }
+                            }
                             if last_generation != Some(snapshot.generation) {
                                 last_generation = Some(snapshot.generation);
                                 let captured_unix_ms = match unix_time_ms() {
@@ -452,6 +468,7 @@ mod custody_receipts {
             data_root: root.path().join("uncreated"),
             port: "receipt-must-not-open".into(),
             name: "custody receipt".into(),
+            offer_route: false,
         };
         let authority =
             DjinnStationAuthority::at(std::env::var("GRAPHSHELL_APP_ENDPOINT").unwrap());

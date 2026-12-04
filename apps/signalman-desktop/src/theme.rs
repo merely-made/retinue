@@ -220,7 +220,7 @@ pub const SHEET: &str = "
     background: #262e3a;
     border: 1px solid #33405a;
 }
-.management-settings {
+.management-settings, .station-route {
     display: block;
     width: 760px;
     padding: 12px 14px;
@@ -228,6 +228,7 @@ pub const SHEET: &str = "
     background: #171b23;
 }
 .settings-controls { display: flex; margin-bottom: 10px; }
+.route-request { display: block; margin-top: 10px; }
 .network-canvas { display: block; width: 760px; margin-bottom: 18px; }
 .network-heading { display: block; font-size: 16px; margin: 14px 0 7px 0; }
 .network-rows, .network-relations { display: block; width: 760px; }
