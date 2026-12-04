@@ -19,9 +19,10 @@ use std::sync::mpsc::Sender;
 use std::time::Instant;
 
 use postilion::management::ManagementSnapshot;
-use station_custody::{SIGNALMAN_APP, SitedStationReadingSigner};
+use station_custody::{DjinnStationAuthority, SIGNALMAN_APP, SitedStationReadingSigner};
 use station_route::{
     Approved, BoardId, Cadence, Measure, Offer, Pending, Reading, ReadingSigner, RequestId,
+    ServeError, offering,
     StationConfig, StationRoute,
 };
 
@@ -232,6 +233,25 @@ fn mount(settings: &StationSettings, opened: &OpenedStation) -> Result<Mounted, 
     )
 }
 
+/// Djinn's custody for Signalman, stating on every hello both what custody
+/// needs and the route this station offers. Djinn asks the owner once, about
+/// the first declaration it sees, so the two are one statement (D11). It is
+/// stated whether or not the route is offered this run.
+pub(super) fn authority(settings: &StationSettings) -> DjinnStationAuthority {
+    let authority = DjinnStationAuthority::default();
+    match offer(settings) {
+        Ok(offer) => {
+            let declared = offering(authority.declared().clone(), &offer.route, &offer.label);
+            authority.declaring(declared)
+        }
+        Err(_) => authority,
+    }
+}
+
+fn offer(settings: &StationSettings) -> Result<Offer, ServeError> {
+    Offer::new(SIGNALMAN_APP, ROUTE, settings.name.clone(), MAX_VIEWERS)
+}
+
 /// Mount the route and offer it at Djinn, telling the window each step. The
 /// station runs on whatever happens here.
 pub(super) fn start(
@@ -257,7 +277,7 @@ pub(super) fn start(
             return None;
         }
     };
-    let offer = match Offer::new(SIGNALMAN_APP, ROUTE, settings.name.clone(), MAX_VIEWERS) {
+    let offer = match offer(settings) {
         Ok(offer) => offer,
         Err(error) => {
             tell(refused(error.to_string()));
@@ -267,11 +287,10 @@ pub(super) fn start(
     tell(RouteUpdate::Mounted(mounted.clone()));
     tell(RouteUpdate::Status(RouteStatus::Offered));
     let station = mounted.station.clone();
+    let declared = opened.authority.declared().clone();
     let (events, wake) = (events.clone(), Arc::clone(wake));
     tokio::spawn(async move {
-        let status = match station_route::serve(station, offer, station_custody::declaration())
-            .await
-        {
+        let status = match station_route::serve(station, offer, declared).await {
             Ok(()) => RouteStatus::Withdrawn,
             Err(error) => RouteStatus::NotServed(format!("Djinn did not serve the route: {error}")),
         };

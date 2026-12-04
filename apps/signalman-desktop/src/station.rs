@@ -321,7 +321,7 @@ impl OpenedStation {
 }
 
 async fn open_station(settings: &StationSettings) -> Result<OpenedStation, String> {
-    open_station_with_authority(settings, DjinnStationAuthority::default()).await
+    open_station_with_authority(settings, route::authority(settings)).await
 }
 
 async fn open_station_with_authority(

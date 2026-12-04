@@ -1,12 +1,14 @@
 # Station route: a household station's readings and operations on a Graphshell route
 
-**Status (2026-12-02):** in progress. Adopts P2, P3 and P5 of Distillery's
+**Status (2026-12-03):** in progress. Adopts P2, P3 and P5 of Distillery's
 [station agent plan](https://github.com/merely-made/distillery/blob/main/design_docs/implementation_strategy/2026-11-29_station_agent_plan.md)
 (`distillery:station-agent D15`). SR1 is built against a fixture (F2, F3)
 and SR2 signs what the station records (F5). SR3 is built and tested in
 process (F6, F7, D7-D10): the route is mounted in Signalman's desktop and
-offered at Djinn. It has not yet been served by a live Djinn, and no key
-has been released by one; that check needs the owner's grants (F7).
+offered at Djinn. Signalman states custody and the route in one declaration
+(D11, F8). It has not yet been served by a live Djinn, and no key has been
+released by one; that check needs the owner's yes to Signalman and one
+provider permission (F8).
 
 **For:** Signalman's station serving one Graphshell route through Djinn's
 door, so the desktop, the local model (Distillery's `athanor::route`) and an
@@ -110,6 +112,14 @@ and Djinn's provider route were read for SR3 (F6).
   dropped at restart.
 
   Links: summary Approved cadences are written as JSON in the station's data root and read back when the station opens.
+
+- **D11. One declaration on every hello (Mark, 2026-12-03):** shown that
+  Djinn asks the owner once, about the first declaration it sees, and that
+  Signalman's custody hello named less than its provider hello (F8): "Fix
+  in Signalman", over adding the provider route to the grant by hand on
+  each machine.
+
+  Links: summary Every connection Signalman opens to Djinn states the same declaration, custody and the offered route together, so the owner's one yes covers both.
 
 ## The shape
 
@@ -263,6 +273,35 @@ Each is Mark's to answer before the phase it gates.
   The compact-feed plan's CF1 ruled that a feed "does not reuse Reticulum,
   Personae or device identities" as feed identities. D3's "public device id"
   is a UUID, not a key.
+- **F8 (2026-12-03).** What the owner grants, corrected, and D11 as built.
+  - F6 and F7 name three entries for the owner to add. Djinn's current
+    resident reads differently
+    (`graphshell/host/ports/mere-resident/src/applications.rs`, capability
+    door D25): there are no default grants. The first time an application
+    with no grant connects, Djinn refuses that connection, asks the owner,
+    and writes a yes covering exactly what the hello declared, pinned on
+    Windows to the executable. It asks only for an application with no
+    grant at all (`door/app_broker.rs`, on `NotAllowed`); a granted
+    application that declares one more route is refused as not granted and
+    the owner is not asked.
+  - On O-PC on 2026-12-03 the owner's settings grant Isocosm and Cleromancy
+    and hold no Signalman grant and no `projection_providers` entry.
+  - So the readings namespace needs no hand edit: the custody declaration
+    has named it since SR2 and the first yes covers it. The provider route
+    did need one as SR3 was built, because custody connected first with a
+    declaration naming only `custody`.
+  - As built for D11: `DjinnStationAuthority` holds the declaration it
+    states (`declaring`, `declared`; its own by default), and the desktop
+    makes one from custody's plus the route's offer
+    (`src/station/route.rs`, `authority`) for the custody calls and the
+    provider connection alike. It is stated whether or not the route is
+    offered this run, so switching the route on later needs no new grant.
+  - Still the owner's to add by hand: a `projection_providers` entry for
+    `signalman` on `signalman-station` naming its viewers, loaded when
+    Djinn restarts.
+  - A machine that granted Signalman before D11 keeps a grant without the
+    provider route, and Djinn will not ask again; the owner adds the route
+    to that grant or removes the grant to be asked afresh. None is known.
 - **F7 (2026-12-02).** SR3 as built, and what is not yet shown.
   - `station-route` gains two features. `serve` offers the route at Djinn
     and answers one viewer per admitted application (`src/serve.rs`); it
@@ -400,3 +439,5 @@ Each is Mark's to answer before the phase it gates.
 - **2026-12-02:** SR3 assessed (F6) and D7-D10 answered. No code changed.
 - **2026-12-02:** SR3 built and tested in process (F7). The live check
   against Djinn on O-PC is outstanding and waits on the owner's grants.
+- **2026-12-03:** SR3 landed on main. D11 answered and built (F8), which
+  corrects what F6 and F7 say the owner grants.

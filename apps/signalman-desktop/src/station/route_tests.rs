@@ -118,3 +118,26 @@ fn the_route_is_offered_unless_switched_off() {
             .contains("readings key")
     );
 }
+
+#[test]
+fn custody_and_the_route_are_one_declaration() {
+    let settings = StationSettings {
+        data_root: PathBuf::from("unused"),
+        port: BOARD.into(),
+        name: "home".into(),
+        offer_route: false,
+    };
+    let authority = authority(&settings);
+    let declared = authority.declared();
+    let custody = station_custody::declaration();
+    // Everything custody needs is still stated, and the route beside it.
+    assert_eq!(declared.custody, custody.custody);
+    assert!(custody.routes.iter().all(|route| declared.routes.contains(route)));
+    assert_eq!(declared.routes.len(), custody.routes.len() + 1);
+    assert_eq!(declared.offers.len(), 1);
+    assert_eq!(declared.offers[0].route.as_str(), ROUTE);
+    assert_eq!(declared.offers[0].label, "home");
+    // The provider's hello adds nothing to what custody's hello stated.
+    let offer = offer(&settings).unwrap();
+    assert_eq!(&offering(declared.clone(), &offer.route, &offer.label), declared);
+}
