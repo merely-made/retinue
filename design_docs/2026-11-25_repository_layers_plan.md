@@ -1,7 +1,7 @@
 # Repository layers: replication, peer, mesh
 
-**Status, 2026-11-25: layers, names and history decided. The Murm cut landed
-the same day; Replication has not moved.** This replaces the repository boundaries Murm, P2mere and Eidetic grew into with
+**Status, 2026-12-04: layers, names and history decided. The Murm cut landed
+2026-11-25. Replication does not move: Stickleback stays in Eidetic (D5).** This replaces the repository boundaries Murm, P2mere and Eidetic grew into with
 three layers: Replication in `p2mere`, Peer in `murm`, Mesh in `retinue`.
 It owns the target layout and the evidence behind it. The
 [transport consolidation plan](2026-10-28_transport_consolidation_plan.md)
@@ -42,6 +42,10 @@ that does.
 
 The umbrella `p2mere` crate and `p2mere-blobs` are not carried forward: no
 family crate depends on them.
+
+D5 (2026-12-04) reverses Stickleback's move: it stays in Eidetic, so the
+Replication row loses `stickleback`, the "Replication → Eidetic, Dramatis"
+edge goes, and Eidetic keeps depending on P2mere.
 
 Links: area repositories · draws on transport consolidation (boundary) · plans the replication, peer and mesh cuts · summary three repositories by layer; old repository names are not boundaries
 
@@ -109,6 +113,51 @@ see "Left by the cut".
 
 Links: area repositories · refines D3 · summary Murm is cut now and takes retinue and truchman from retinue.git; a published Retinue is what makes the Reticulum-carrier consumers light
 
+### repository_layers D5 — Stickleback stays in Eidetic
+
+Question (2026-12-04): where does Stickleback live? It is 12,902 lines of
+MPL-2.0 in Eidetic, depending on `muniment` (Eidetic) and on `insigne` and
+`personae` (Dramatis). D1 moves it into P2mere and the move has not happened.
+Outside `net`, the fork differs from upstream by about 100 source lines, and
+murm_under_p2mere D12 took `net` out of the fork because family code there
+made intakes costly. Put as a reversal of D1. Answer: "Stays in Eidetic
+(Recommended)".
+
+P2mere stays upstream's text plus small patches, MIT OR Apache-2.0, with no
+family dependency. Eidetic keeps depending on `p2mere-core`, `-store` and
+`-encryption`. Gemot's, Isocosm's and Murm's manifests do not change. Moving
+it as D1 ruled, and splitting the processor from the Muniment adapter, were
+the options not taken.
+
+This reverses three things in D1: `stickleback` in the Replication row, the
+"Replication → Eidetic, Dramatis" edge, and "Eidetic then stops depending on
+P2mere". The rest of D1 stands. The log domain stays split as the evidence
+section found it: P2mere holds the model and the sync protocol, Stickleback in
+Eidetic holds validated storage, causal processing and retention.
+
+Links: area repositories · contradicts D1 · summary Stickleback stays in Eidetic; P2mere takes no family dependency
+
+### repository_layers D6 — log signing through a derived-key handle in Stickleback
+
+Question (2026-12-04): how does Dramatis take custody of log signing keys?
+`p2panda_core::Signer` is `fn sign(&self, bytes) -> Signature`, synchronous
+and infallible. `Header::build` takes `&impl Signer`, but only `SigningKey`
+implements it. Five sites rebuild a key from a seed instead: Stickleback
+`group_lane/operations.rs:119` and `edition/chain.rs:136`; Gemot
+`commons/encrypted.rs:240`, `relay/store.rs:302`, `mien/store.rs:160`.
+murm_under_p2mere D2 ruled out signing each address record through custody,
+because Djinn can wait on a prompt. Answer: "Derived-key handle in Stickleback
+(Recommended)".
+
+A sealed per-protocol derived key implements `Signer` inside Stickleback,
+which already depends on `insigne` and `personae`. `Signer` is unchanged:
+no core patch and no prompt per operation. The five sites take
+`&impl Signer`. Dramatis takes no P2mere dependency. The handle in Dramatis,
+and a fallible `Signer` patched into `p2mere-core`, were the options not
+taken. Not built.
+
+Links: area repositories · draws on murm_under_p2mere D2 · governs the Replication and Dramatis seam · summary a derived-key handle in Stickleback implements p2mere-core's Signer; Signer is unchanged and Dramatis takes no P2mere dependency
+
 ## Evidence, 2026-11-25
 
 Read from `origin/main` across `Code/repos`.
@@ -116,7 +165,10 @@ Read from `origin/main` across `Code/repos`.
 - **Who uses P2mere.** `core` and `store`: distillery, eidetic, esp, gemot,
   graphshell, isocosm, knot-editor, mere, murm, turnstone. `sync`: gemot,
   isocosm, murm. `encryption`: eidetic, gemot, murm. `net`: murm, graphshell,
-  isocosm, knot-editor. `spaces` and `auth`: gemot. `stream`: eidetic. The
+  isocosm, knot-editor. `spaces` and `auth`: gemot. `stream`: eidetic.
+  (Corrected 2026-12-04: Gemot's crates use `auth` only; `spaces` is named
+  by its `probes/spaces-eval` alone, and `stream` by one `cfg(test)` module
+  in Stickleback, `prune_proof.rs`.) The
   umbrella crate (16.3k lines) and `blobs`: none. Only `net` (15.8k lines) and
   the umbrella reach iroh.
 - **Two session layers for one protocol.** `p2mere-net` drives log sync over
@@ -247,8 +299,7 @@ Left by the cut:
   carrier would retire the `net` patches above.
 - **Order.** `p2mere-net` can leave P2mere only once Graphshell, Isocosm and
   Knot-editor stop naming it directly (consolidation T2–T5). Stickleback
-  keeps its crate name, so its move changes a git URL in Gemot's, Isocosm's
-  and Murm's manifests and no Rust path.
+  does not move (D5).
 - **Not yet judged.** Whether Gemot's `verify_site_log` duplicates
   Stickleback's editions. Whether Signalman's own message layer (about 1k
   lines, plus a 246-line adapter) duplicates `mere-comms`.
