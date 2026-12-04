@@ -1,7 +1,8 @@
 # Repository layers: replication, peer, mesh
 
 **Status, 2026-12-04: layers, names and history decided. The Murm cut landed
-2026-11-25. Replication does not move: Stickleback stays in Eidetic (D5).** This replaces the repository boundaries Murm, P2mere and Eidetic grew into with
+2026-11-25. Replication does not move: Stickleback stays in Eidetic (D5), and
+stream, spaces and discovery stay in the fork (D7, D8).** This replaces the repository boundaries Murm, P2mere and Eidetic grew into with
 three layers: Replication in `p2mere`, Peer in `murm`, Mesh in `retinue`.
 It owns the target layout and the evidence behind it. The
 [transport consolidation plan](2026-10-28_transport_consolidation_plan.md)
@@ -45,7 +46,8 @@ family crate depends on them.
 
 D5 (2026-12-04) reverses Stickleback's move: it stays in Eidetic, so the
 Replication row loses `stickleback`, the "Replication → Eidetic, Dramatis"
-edge goes, and Eidetic keeps depending on P2mere.
+edge goes, and Eidetic keeps depending on P2mere. D8 moves
+`p2mere-discovery` from the Peer row to Replication.
 
 Links: area repositories · draws on transport consolidation (boundary) · plans the replication, peer and mesh cuts · summary three repositories by layer; old repository names are not boundaries
 
@@ -158,6 +160,41 @@ taken. Not built.
 
 Links: area repositories · draws on murm_under_p2mere D2 · governs the Replication and Dramatis seam · summary a derived-key handle in Stickleback implements p2mere-core's Signer; Signer is unchanged and Dramatis takes no P2mere dependency
 
+### repository_layers D7 — stream and spaces are carried, not adopted
+
+Question (2026-12-04): what happens to `p2mere-stream` (3,918 lines) and
+`p2mere-spaces` (8,706 lines)? No family code runs either (see the corrected
+evidence line). The stack's own equivalents are Stickleback's
+`OperationProcessor`, `causal` and `fold_domain` for stream, and Gemot's
+`MootGroup` plus Stickleback's group session (about 2,300 lines) for spaces.
+Mark asked for a comparison first; it is under "Stream and spaces compared"
+below. Carry unmodified and port the pieces worth having, adopt Spaces, or
+delete both from the fork? Answer: "Carry both".
+
+Both stay in the fork as upstream's text, so intakes remain plain merges.
+Stickleback and Gemot remain the implementations. Stickleback's
+`prune_proof.rs` test against upstream's `LogPrune` stays as a parity check.
+Adopting Spaces, adopting both, and deleting both were the options not taken.
+
+Links: area repositories · refines D1 · summary p2mere-stream and p2mere-spaces stay in the fork unmodified; Stickleback and Gemot remain the implementations
+
+### repository_layers D8 — discovery is Replication and stays in the fork
+
+Question (2026-12-04): which layer owns `p2mere-discovery`? D1 lists it under
+Peer; the Murm plan's diagram lists it under Replication. It is 1,606 lines,
+depends only on `core` and `store`, and differs from upstream only in its
+manifest. Its protocol is three messages over any `Sink` and `Stream`,
+generic over node id and transport info (`traits.rs`, `psi_hash.rs:26`). Its
+one consumer, `murm-overlay`, depends on iroh. In the fork, or moved into
+`murm-overlay`? Answer: "fork".
+
+It stays a carrier-free protocol crate that follows upstream by merge, so a
+Reticulum session can run it for murm_under_p2mere B3 without depending on an
+iroh crate. D1's Peer row loses `p2mere-discovery`; the Murm plan's diagram
+already agrees. Moving it into `murm-overlay` was the option not taken.
+
+Links: area repositories · refines D1 · draws on murm_under_p2mere D6 · summary p2mere-discovery is a Replication crate and stays in the fork
+
 ## Evidence, 2026-11-25
 
 Read from `origin/main` across `Code/repos`.
@@ -220,6 +257,47 @@ Read from `origin/main` across `Code/repos`.
   `Endpoint`. `truchman` is one SAM client under two I2P carriers. Retinue's
   `Node` and `Endpoint` routing became one core on 2026-11-19
   ([shared transport core](2026-11-18_shared_transport_core_plan.md)).
+
+## Stream and spaces compared, 2026-12-04
+
+Read from `Code/crates/p2mere` at 0.12.1, Eidetic and Gemot `main`, and
+Gemot's `probes/spaces-eval` (R25). Nothing was run for this comparison.
+
+| | `p2mere-stream` | Stickleback |
+| --- | --- | --- |
+| Shape | `Processor<T>` layers stacked by `PipelineBuilder`, single-threaded, not `Send` | One `OperationProcessor`, `Send + Sync` |
+| Gate before insert | None; ingest checks signature, duplicate and log continuity | `OperationPolicy::admit` picks topic, log and history action |
+| Write | Topic association and operation as separate calls inside begin and commit (`ingest/operation.rs`) | One backend batch, with prune and payload erasure (`store/commit.rs`) |
+| Out of order | In-memory ring buffer (`ingest/ooo.rs`), and a store-backed `Orderer` with ready and pending lists | `ProcessError::MissingPredecessor` returned to the caller; parking is per lane (`group_lane`, Gemot's `commons/parking.rs`) |
+
+`MunimentStore`'s `Transaction` is a documented no-op (`store.rs:412`), so
+stream's ingest over it would be two batches. Stickleback's own path is
+atomic.
+
+The R25 probe runs seven criteria on Spaces and on the family's code.
+Rotation after removal, cold reopen, running without SQLite and late-member
+reads match. Three differ:
+
+| Criterion | Spaces | Family |
+| --- | --- | --- |
+| Concurrent add and remove | Converges | Converges, but `MootGroup`'s `epoch` counts local changes, so replicas hold the same members under different epoch numbers |
+| Nested devices | A person is a group of devices; the space holds the group | `MootGroup` is one flat group of Personae roots; devices are resolved in Stickleback's session |
+| Offline revoked peer | Ejected, and a message they wrote before learning of it is dropped | Catches up and installs no new epoch |
+
+Spaces' `Credentials` hold the signing key and identity secret by value, its
+member id is the verifying key, and its docs say neither key can be rotated
+without losing every space (`credentials.rs`). That conflicts with D6.
+
+Five pieces of the two crates are worth having in the stack. None is built,
+and none is ruled as work:
+
+- `OrdererStore` implemented on Muniment, as one durable pending park in
+  Stickleback in place of the per-lane ones.
+- A `Processor` adapter over `OperationProcessor`, so Stickleback can sit as
+  a layer in an upstream pipeline.
+- Nested device groups in Gemot, on the `GroupCrdt` it already wraps.
+- An epoch id that is the same on every replica.
+- A filter for late messages from removed authors.
 
 ## The Murm cut, 2026-11-25
 
