@@ -111,6 +111,7 @@ pub trait StationAuthority: Send + Sync {
 pub struct DjinnStationAuthority {
     endpoint: String,
     app: AppId,
+    declaration: AppDeclaration,
 }
 
 impl Default for DjinnStationAuthority {
@@ -135,7 +136,23 @@ impl DjinnStationAuthority {
         Self {
             endpoint: endpoint.into(),
             app: AppId::new(SIGNALMAN_APP),
+            declaration: declaration(),
         }
+    }
+
+    /// The same authority stating `declaration` on every hello. Djinn asks
+    /// the owner once, about the first declaration it sees, so a host that
+    /// opens more than custody states all of it here.
+    #[must_use]
+    pub fn declaring(mut self, declaration: AppDeclaration) -> Self {
+        self.declaration = declaration;
+        self
+    }
+
+    /// What this authority states on every hello.
+    #[must_use]
+    pub fn declared(&self) -> &AppDeclaration {
+        &self.declaration
     }
 
     /// As a shared trait object, for a lease.
@@ -153,7 +170,7 @@ impl DjinnStationAuthority {
                     let mut client = BlockingCustodyClient::open_declared_at(
                         &self.endpoint,
                         self.app.clone(),
-                        declaration(),
+                        self.declaration.clone(),
                     )?;
                     act(&mut client)
                 })
@@ -316,5 +333,21 @@ pub(crate) mod test_support {
                 statements,
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod declared_tests {
+    use super::*;
+
+    #[test]
+    fn an_authority_states_its_own_declaration_unless_given_another() {
+        let authority = DjinnStationAuthority::at("nowhere");
+        assert_eq!(authority.declared(), &declaration());
+
+        let mut wider = declaration();
+        wider.routes.push(NamePattern::exact("another-route"));
+        let authority = authority.declaring(wider.clone());
+        assert_eq!(authority.declared(), &wider);
     }
 }
