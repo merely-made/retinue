@@ -35,7 +35,7 @@ struct Open {
 /// What one application reads and asks through. It can ask for a cadence; it
 /// cannot record a reading, and it cannot approve.
 pub struct Viewer {
-    station: StationRoute,
+    pub(crate) station: StationRoute,
     app: String,
     open: BTreeMap<ProjectionSession, Open>,
 }

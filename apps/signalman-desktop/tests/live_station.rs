@@ -38,6 +38,7 @@ fn live_station_shows_a_real_announce_and_route() {
             data_root: data_root.path().to_path_buf(),
             port: station_port.clone(),
             name: "S2 bench station".into(),
+            offer_route: false,
         },
         Arc::new(|| {}),
     );
@@ -89,6 +90,8 @@ fn live_station_shows_a_real_announce_and_route() {
                 StationEvent::Message { event, .. } => println!("message: {event:?}"),
                 StationEvent::Peer { destination } => println!("peer: {destination:?}"),
                 StationEvent::Notice { message } => println!("station notice: {message}"),
+                // The bench station offers no route.
+                StationEvent::Route(_) => {}
             }
             state.apply_station_event(event);
         }

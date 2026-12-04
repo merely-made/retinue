@@ -14,6 +14,7 @@ mod firmware;
 mod messages;
 mod network;
 mod observation;
+mod route;
 mod voice;
 
 use std::time::Duration;
@@ -207,6 +208,11 @@ pub struct DesktopState {
     /// Live-station presentation status: connected, or why the actor stopped.
     /// Facts still arrive only through `apply_management_material`.
     pub station_notice: Option<String>,
+    /// The station's route, once the actor has mounted it, and where it
+    /// stands. The window approves and refuses through this handle.
+    pub station_route: Option<crate::station::Mounted>,
+    pub route_status: Option<crate::station::RouteStatus>,
+    pub route_notice: Option<String>,
     pub availability: Vec<AvailabilityCapture>,
     pub selected_availability: Option<usize>,
     pub observation_load_path: cambium::TextInput,
@@ -333,6 +339,9 @@ impl DesktopState {
             pending_network: None,
             network_drag: None,
             station_notice: None,
+            station_route: None,
+            route_status: None,
+            route_notice: None,
             availability: Vec::new(),
             selected_availability: None,
             observation_load_path: cambium::TextInput::default(),

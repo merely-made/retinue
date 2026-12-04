@@ -11,6 +11,7 @@ mod firmware;
 mod messages;
 mod network;
 mod radio;
+mod route;
 mod standing;
 
 use cambium::{AnyView, GenetCtx, GenetElement, button, el, text};
@@ -23,6 +24,7 @@ use firmware::{choose_firmware, install, prepare_device, review_changes, verify_
 use messages::messages_page;
 use network::network_page;
 use radio::radio_availability_page;
+use route::station_route;
 
 pub type Child = Box<dyn AnyView<DesktopState, (), GenetCtx, GenetElement>>;
 pub type Logic = fn(&DesktopState) -> Child;

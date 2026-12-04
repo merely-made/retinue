@@ -3,8 +3,10 @@
 **Status (2026-12-02):** in progress. Adopts P2, P3 and P5 of Distillery's
 [station agent plan](https://github.com/merely-made/distillery/blob/main/design_docs/implementation_strategy/2026-11-29_station_agent_plan.md)
 (`distillery:station-agent D15`). SR1 is built against a fixture (F2, F3)
-and SR2 signs what the station records (F5); nothing is mounted in Signalman
-or served through Djinn yet, and no key has been released by a live Djinn.
+and SR2 signs what the station records (F5). SR3 is built and tested in
+process (F6, F7, D7-D10): the route is mounted in Signalman's desktop and
+offered at Djinn. It has not yet been served by a live Djinn, and no key
+has been released by one; that check needs the owner's grants (F7).
 
 **For:** Signalman's station serving one Graphshell route through Djinn's
 door, so the desktop, the local model (Distillery's `athanor::route`) and an
@@ -82,6 +84,33 @@ existed.
 
   Links: refines station-route D4 · summary The readings key has its own release call and is no part of the station credential; a station opens without it, and without it the route is not served and says why.
 
+D7 to D10 answer four questions put on 2026-12-02 after Signalman's desktop
+and Djinn's provider route were read for SR3 (F6).
+
+- **D7. SR3 feeds the station's own counters (Mark, 2026-12-02):** shown
+  that the station actor collects no radio readings yet (F6): "Station
+  counters now", over serving no readings until SR4 and over pulling the
+  board's radio readings into SR3.
+
+  Links: amends distillery:station-agent D7 · summary At each cadence tick the station records a signed reading for its attached board from the management snapshot it already holds; the radio's own readings arrive at SR4 as a second reading kind.
+
+- **D8. Waiting requests sit in Network (Mark, 2026-12-02):** "In Network,
+  by the station", over a section of their own and over a strip shown in
+  every section.
+
+  Links: summary Signalman's Network section shows the route's status and its waiting requests under the station's status, each with approve and refuse.
+
+- **D9. The route is offered unless switched off (Mark, 2026-12-02):** "On,
+  with an off switch", over offering it only when asked and over no switch.
+
+  Links: summary A station that opens offers its route to Djinn unless `SIGNALMAN_STATION_ROUTE=off`; a refusal is shown and the station runs on.
+
+- **D10. Approved cadences are saved (Mark, 2026-12-02):** "Saved in the
+  station's data root", over keeping them in memory. Waiting requests are
+  dropped at restart.
+
+  Links: summary Approved cadences are written as JSON in the station's data root and read back when the station opens.
+
 ## The shape
 
 - **One crate, `station-route`.** It holds the endpoint: a readings
@@ -138,8 +167,10 @@ Each reading the station records is signed with the station's readings key
 
 ### SR3. Mounted in Signalman and served through Djinn
 Signalman's desktop mounts the endpoint beside its station actor, feeds it
-the station's collected readings, and serves it through Djinn's
-projection-provider route.
+a reading of the station's own counters at each board's cadence (D7), and
+serves it through Djinn's projection-provider route unless switched off
+(D9). Waiting requests and the route's status show in the Network section
+(D8); approved cadences are saved (D10).
 - Done when: with Djinn running on O-PC, a viewer admitted on the route (the
   Graphshell host, or `graphshell-mcp --read-only`) reads the readings
   projection; a request made through the route appears as pending in
@@ -232,6 +263,77 @@ Each is Mark's to answer before the phase it gates.
   The compact-feed plan's CF1 ruled that a feed "does not reuse Reticulum,
   Personae or device identities" as feed identities. D3's "public device id"
   is a UUID, not a key.
+- **F7 (2026-12-02).** SR3 as built, and what is not yet shown.
+  - `station-route` gains two features. `serve` offers the route at Djinn
+    and answers one viewer per admitted application (`src/serve.rs`); it
+    adds the provider route and the offer to the host's own declaration. A
+    viewer Djinn names no application for is recorded by its subject.
+    `fixture` adds `Viewer::ask`, an application's cadence request in one
+    call, for a host's tests.
+  - Signalman's desktop mounts it in `src/station/route.rs`. When a station
+    opens, the actor asks Djinn for the readings key in its own call (D6),
+    sets the route up signing with it, tells the window, and offers it on a
+    task of the actor's runtime. A refusal at any step is a status the
+    window shows; the station runs on.
+  - The actor records one reading per cadence from the snapshot it already
+    polls: interfaces attached, routes known, links open, announces heard
+    and the outbound queue (D7). `boot` is the time the station opened.
+  - The window's Network section shows the route's status, the board's
+    cadence, its last reading and each waiting request with approve and
+    refuse (`src/views/route.rs`, D8). Approval is a call on the mounted
+    station from the window, and saves the cadence to
+    `station-cadences.json` in the data root (D10).
+  - Choices made in building, each open to change:
+    - The route is named `signalman-station`, with at most 4 viewers.
+    - The attached board is named by its serial port. SR4 gives boards
+      identities of their own.
+    - A board starts at 5 minutes. A saved cadence the station no longer
+      offers is ignored; a cadence file that cannot be read keeps the route
+      from mounting and is left as it is.
+    - The offer is made once, when the station opens. If Djinn refuses it
+      or later withdraws it, Signalman is restarted to offer again.
+    - The window learns of a new request at the actor's next 2 s poll.
+  - Gates: `station-route` 23 tests with both features and clippy with
+    warnings denied; in the desktop, 4 unit tests of the feed and the saved
+    cadences, and 3 window tests in which a request made through a viewer
+    waits, is refused or approved by clicking, and the approved cadence
+    survives a reopen; the Network and accessibility face tests still pass.
+  - Not shown: a viewer admitted by a live Djinn reading the route, a
+    signed reading served, the missing-grant case against a real refusal,
+    and withdrawal at Djinn. These need three entries in the owner's Djinn
+    settings: Signalman's grant gaining the route `mere.projection-provider`
+    and the wallet salt prefix `mere/signalman/station-readings/v1/`, and a
+    `projection_providers` entry for `signalman` on `signalman-station`
+    naming its viewers.
+  - Found beside it: building the desktop resolved a month of family
+    changes, and `tests/management_shell.rs`'s keyboard test now fails
+    because the shared window chrome gained caption controls ahead of the
+    section tabs (`graphshell` `caption_controls.rs`, 2026-11-29). Not
+    SR3's, and left as found.
+- **F6 (2026-12-02).** What SR3 stands on.
+  - Serving is Knot's pattern (F1): a second connection to Djinn, opened on
+    `mere.projection-provider` with a declaration that names that route and
+    offers this one, handed to `projection_provider::serve` with a factory
+    that makes one viewer per admitted app. Signalman's declaration today
+    names the custody route only (`crates/station-custody/src/authority.rs`).
+  - Three things are the owner's to grant at Djinn: the route
+    `mere.projection-provider` and the readings namespace in Signalman's
+    grant, and a provider permission naming Signalman, this route, its
+    viewers and a session limit
+    (`graphshell/host/ports/mere-resident/src/door/projection_offers.rs`,
+    `ProviderPermission`).
+  - Djinn checks each item against the declaration and against the grant,
+    separately (`armillary/crates/ostiary/src/declaration/authority.rs`).
+    Declaring more does not disturb a grant, which closes what F5 left open.
+  - The station actor (`apps/signalman-desktop/src/station.rs`) polls a
+    management snapshot every 2 s: the station's identity, interfaces,
+    routes, links, announces heard and routing and queue counters
+    (`crates/postilion/src/management.rs`). It collects no noise floor,
+    channel load or airtime; RSSI and SNR exist per received frame inside
+    `radio-hand`'s RNode host and go no further. That is SR4's ground, and
+    why D7 was asked.
+  - The window has Network, Messages and Radio sections; the station's
+    status and snapshot are in Network (`src/views/network.rs`).
 - **F5 (2026-12-02).** SR2 as built.
   - `crates/station-route/src/seal.rs`: a `SignedReading` is the record, the
     key, the signature and the key's attestation. The record is canonical
@@ -295,3 +397,6 @@ Each is Mark's to answer before the phase it gates.
 - **2026-12-02:** D4–D6 answered; SR2 built in `station-route` and
   `station-custody` (F4, F5). SR3 is next and is where a live Djinn first
   releases the readings key.
+- **2026-12-02:** SR3 assessed (F6) and D7-D10 answered. No code changed.
+- **2026-12-02:** SR3 built and tested in process (F7). The live check
+  against Djinn on O-PC is outstanding and waits on the owner's grants.
