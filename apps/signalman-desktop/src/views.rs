@@ -140,18 +140,18 @@ fn section_tab(label: &'static str, section: DesktopSection, selected: bool) -> 
 
 /// The application root: stable sections and the selected face.
 pub fn root(state: &DesktopState) -> Child {
-    if state.appearance.editor_open {
-        return Box::new(
-            el(
-                "div",
-                (
-                    crate::appearance_view::chrome(state),
-                    crate::appearance_view::editor(state),
-                ),
-            )
-            .attr("class", "app-shell"),
-        );
-    }
+    let body = if state.appearance.editor_open {
+        crate::appearance_view::editor(state)
+    } else {
+        section_view(state)
+    };
+    Box::new(
+        el("div", (crate::appearance_view::chrome(state), el("div", body).attr("class", "cambium-window-body")))
+            .attr("class", "app-shell cambium-window"),
+    )
+}
+
+fn section_view(state: &DesktopState) -> Child {
     let tabs: Vec<Child> = [
         ("Devices", DesktopSection::Devices),
         ("Network", DesktopSection::Network),
@@ -167,7 +167,6 @@ pub fn root(state: &DesktopState) -> Child {
         el(
             "div",
             (
-                crate::appearance_view::chrome(state),
                 if state.appearance.open {
                     crate::appearance_view::panel(state)
                 } else {
@@ -191,8 +190,7 @@ pub fn root(state: &DesktopState) -> Child {
                     ),
                 },
             ),
-        )
-        .attr("class", "app-shell"),
+        ),
     )
 }
 

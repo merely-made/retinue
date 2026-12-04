@@ -441,3 +441,23 @@ fn appearance_scenarios_parse_through_the_shared_lane() {
         genet_probe::Scenario::parse(source).unwrap();
     }
 }
+
+#[test]
+fn scrolling_devices_keeps_window_controls_stationary() {
+    let dir = tempdir().unwrap();
+    let mut host = launch(&dir.path().join("appearance.json"), &dir.path().join("themes.json"));
+    host.layout_at(640.0, 300.0);
+    let find = |class| host.with_dom(|dom| genet_probe::matching_classes(dom, &Selector::class(class))[0]);
+    let bar = find("cambium-title-bar");
+    let tabs = find("section-tabs");
+    let before = host.painted_rect(bar).unwrap();
+    let content_y = host.painted_rect(tabs).unwrap().1;
+    host.move_to(320.0, 200.0);
+    host.wheel(0.0, 220.0);
+    assert!(host.painted_rect(tabs).unwrap().1 < content_y, "device content must scroll");
+    assert_eq!(host.visible_rect(bar), Some(before));
+    host.wheel(0.0, 5000.0);
+    assert_eq!(host.visible_rect(bar), Some(before));
+    action(&mut host, "toggle-appearance");
+    assert!(host.state().appearance.open);
+}

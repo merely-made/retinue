@@ -244,8 +244,10 @@ impl AppearanceState {
     pub fn stylesheet(&self) -> String {
         if self.editor_open {
             return format!(
-                "{}\n{}",
+                "{}\n{}\n{}\n{}",
                 tabard_workshop::workshop_stylesheet(),
+                cambium::TITLE_BAR_CSS,
+                crate::appearance_view::APPEARANCE_CSS,
                 crate::appearance_view::EDITOR_CSS
             );
         }
