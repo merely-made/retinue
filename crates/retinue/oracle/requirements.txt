@@ -1,3 +1,3 @@
 # Wheels from the publisher's signed Reticulum releases. See README.md.
-rns==1.6.0 --hash=sha256:fcf2d07eebafea7e56a94542bd74646e451b0f33bb3efb5f914bbbba38b39f36
-lxmf==1.3.0 --hash=sha256:bd26a8f7218519365b1a1940dd0fd1d3a4785aa4970d2de85807c3f846acd382
+rns==1.6.2 --hash=sha256:37257114f991c6d7717c94a4969dc549e46d1d1635f1c83e9d03065ddb200e16
+lxmf==1.3.2 --hash=sha256:4246d790d9c06ef695e0d3d2d13238f0f2b8b5cec9b80f5e10db88047569e8f9

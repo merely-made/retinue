@@ -1,5 +1,8 @@
 //! Stock LXMF sends opportunistically; Outrider receives and authenticates it.
 
+#[path = "support/stamp_policy.rs"]
+mod stamp_policy;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,7 +20,7 @@ const RECEIVER_SEED: [u8; 64] = [0x66; 64];
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let endpoint = Arc::new(Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&RECEIVER_SEED),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stamp_policy::stock_policy(),
     ));
     let address = endpoint.listen_tcp("127.0.0.1:0".parse()?).await?;
     let delivery_announce = DeliveryAnnounce {

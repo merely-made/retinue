@@ -1,5 +1,8 @@
 //! Capture one stock lxmd propagation fetch response through Retinue.
 
+#[path = "support/stamp_policy.rs"]
+mod stamp_policy;
+
 #[path = "support/mixed_bridge.rs"]
 mod mixed_bridge;
 
@@ -19,10 +22,8 @@ const RECEIVER_SEED: [u8; 64] = [0x62; 64];
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let identity = PrivateIdentity::from_secret_bytes(&RECEIVER_SEED);
-    let endpoint = Endpoint::with_network_stamp_policy(
-        identity.clone(),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
-    );
+    let endpoint =
+        Endpoint::with_network_stamp_policy(identity.clone(), stamp_policy::stock_policy());
     if !mixed_bridge::attach_bridge(&endpoint).await? {
         endpoint
             .attach_tcp_client(std::env::var("RETINUE_ADDR")?.parse()?)

@@ -35,7 +35,7 @@ py -m venv .venv
 ```
 
 Set `$wheel_dir` to the directory holding the two verified wheels below.
-`requirements.txt` names and hash-pins the RNS 1.6.0 and LXMF 1.3.0 wheels.
+`requirements.txt` names and hash-pins the RNS 1.6.2 and LXMF 1.3.2 wheels.
 The [wire compatibility plan](../../../design_docs/2026-11-02_wire_compatibility_plan.md)
 records the measured scope and the remaining work.
 
@@ -50,8 +50,8 @@ a received file while it is open.
 ```powershell
 $signer = 'bc7291552be7a58f361522990465165c'
 $upstream = 'rns://7649a50d84610232d1416b41d2896aff/reticulum'
-rngit release --rnsconfig $rns_config --config $rngit_config "$upstream/reticulum" fetch '1.6.0:rns-*.whl' --signer $signer
-rngit release --rnsconfig $rns_config --config $rngit_config "$upstream/lxmf" fetch '1.3.0:lxmf-*.whl' --signer $signer
+rngit release --rnsconfig $rns_config --config $rngit_config "$upstream/reticulum" fetch '1.6.2:rns-*.whl' --signer $signer
+rngit release --rnsconfig $rns_config --config $rngit_config "$upstream/lxmf" fetch '1.3.2:lxmf-*.whl' --signer $signer
 ```
 
 Use `latest:` to discover a new release; keep its signed manifest and qualify

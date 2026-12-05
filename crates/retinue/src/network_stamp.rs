@@ -161,6 +161,17 @@ impl NetworkStampPolicy {
         }
     }
 
+    /// The defaults of a named stock RNS release: `"1.6.0"`, `"1.6.1"` or `"1.6.2"`.
+    /// Later releases are not guessed at.
+    pub fn for_rns(version: &str) -> Option<Self> {
+        match version.trim() {
+            "1.6.0" => Some(Self::rns_1_6_0()),
+            "1.6.1" => Some(Self::rns_1_6_1()),
+            "1.6.2" => Some(Self::default()),
+            _ => None,
+        }
+    }
+
     /// RNS 1.6.0's transition defaults: link stamps when a peer asks for them, no
     /// destination or path-request stamps, no enforcement. Retinue's tests and oracle
     /// peers written for 1.6.0 keep these explicitly.
@@ -191,5 +202,21 @@ impl Default for NetworkStampPolicy {
             destination_capacity: 4096,
             generation_capacity: 8,
         }
+    }
+}
+
+#[cfg(test)]
+mod policy_tests {
+    use super::NetworkStampPolicy;
+
+    #[test]
+    fn named_releases_map_to_their_defaults() {
+        let v162 = NetworkStampPolicy::for_rns("1.6.2").unwrap();
+        assert!(v162.enforce && v162.always_stamp_links && v162.stamp_destinations);
+        let v161 = NetworkStampPolicy::for_rns("1.6.1").unwrap();
+        assert!(!v161.enforce && !v161.always_stamp_links && v161.stamp_destinations);
+        let v160 = NetworkStampPolicy::for_rns(" 1.6.0 ").unwrap();
+        assert!(!v160.enforce && !v160.stamp_destinations && !v160.stamp_path_requests);
+        assert_eq!(NetworkStampPolicy::for_rns("1.6.3"), None);
     }
 }

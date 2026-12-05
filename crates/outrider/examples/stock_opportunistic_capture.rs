@@ -4,6 +4,9 @@
 //! implementation. Existing codec code only checks whether the captured object is the same
 //! signed LXMF grammar already proven for direct delivery.
 
+#[path = "support/stamp_policy.rs"]
+mod stamp_policy;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,7 +22,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let identity = PrivateIdentity::from_secret_bytes(&RECEIVER_SEED);
     let endpoint = Arc::new(Endpoint::with_network_stamp_policy(
         identity,
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stamp_policy::stock_policy(),
     ));
     let address = endpoint.listen_tcp("127.0.0.1:0".parse()?).await?;
 
