@@ -6,9 +6,12 @@
 //!
 //! Driven by `oracle/capture_reqresp.py`, which links to retinue and sends a request.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use retinue::announce::{self, AnnounceBlob, TimebaseGenerator};
+use retinue::announce::{AnnounceBlob, TimebaseGenerator};
 use retinue::destination::DestinationName;
 use retinue::identity::PrivateIdentity;
 use retinue::iface::tcp::{RecvError, TcpInterface, TcpInterfaceListener};
@@ -55,7 +58,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut timebase = TimebaseGenerator::host(0).expect("valid host timebase");
     send(
         &mut iface,
-        &announce::build(
+        &stock::build(
             &identity,
             name.name_hash(),
             &announce_blob(&mut timebase),

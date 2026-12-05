@@ -3,7 +3,9 @@
 The live gate runners put this directory on PYTHONPATH with RETINUE_STOCK_RULES set, so a
 gate and any lxmd it starts load stock with those switches before reading their config.
 Stock's config can only switch stamping on, so this is the one way to turn it off.
-Without RETINUE_STOCK_RULES this file does nothing.
+RETINUE_STOCK_COST, a number, sets every network stamp cost and value (destination, path
+request, link request) to it, so stock mines cheap stamps while still stamping and
+enforcing everything. Without RETINUE_STOCK_RULES this file does nothing.
 """
 
 import os
@@ -28,3 +30,7 @@ if _version:
     if _Transport is not None:
         for _name, _value in _RULES[_version].items():
             setattr(_Transport, _name, _value)
+        _cost = os.environ.get("RETINUE_STOCK_COST")
+        if _cost:
+            for _name in ("DESTINATION_COST", "DESTINATION_VALUE", "PR_COST", "PR_VALUE", "LR_COST"):
+                setattr(_Transport, _name, float(_cost))

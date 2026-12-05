@@ -9,9 +9,12 @@
 //!
 //! Prints machine-readable lines the driver greps for. Keep them stable.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use retinue::announce::{self, Announce, AnnounceBlob, TimebaseGenerator};
+use retinue::announce::{Announce, AnnounceBlob, TimebaseGenerator};
 use retinue::destination::DestinationName;
 use retinue::identity::PrivateIdentity;
 use retinue::iface::tcp::{RecvError, TcpInterfaceListener};
@@ -55,7 +58,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let name = DestinationName::new("retinue", ["interop"]);
     let mut timebase = TimebaseGenerator::host(0).expect("valid host timebase");
     let blob = announce_blob(&mut timebase);
-    let packet = announce::build(
+    let packet = stock::build(
         &identity,
         name.name_hash(),
         &blob,

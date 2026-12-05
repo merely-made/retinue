@@ -2,9 +2,12 @@
 //! its hop count). Used to observe how a transport node propagates announces. The label and
 //! target address come from env vars RETINUE_LABEL and RETINUE_ADDR.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::time::Duration;
 
-use retinue::announce::{self, AnnounceBlob, TimebaseGenerator};
+use retinue::announce::{AnnounceBlob, TimebaseGenerator};
 use retinue::destination::DestinationName;
 use retinue::identity::PrivateIdentity;
 use retinue::packet::{Packet, PacketType};
@@ -51,7 +54,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     // Send the first announce immediately.
     iface
-        .send(&announce::build(
+        .send(&stock::build(
             &identity,
             name.name_hash(),
             &next_blob(&mut timebase, nonce),
@@ -68,7 +71,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ = ticker.tick() => {
                 nonce = nonce.wrapping_add(1);
                 let blob = next_blob(&mut timebase, nonce);
-                let _ = iface.send(&announce::build(&identity, name.name_hash(), &blob, None, label.as_bytes())).await;
+                let _ = iface.send(&stock::build(&identity, name.name_hash(), &blob, None, label.as_bytes())).await;
             }
             r = iface.recv() => {
                 match r {

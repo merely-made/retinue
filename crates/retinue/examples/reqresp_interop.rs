@@ -6,9 +6,12 @@
 //!
 //! Driven by `oracle/interop_reqresp.py`.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use retinue::announce::{self, AnnounceBlob, TimebaseGenerator};
+use retinue::announce::{AnnounceBlob, TimebaseGenerator};
 use retinue::destination::DestinationName;
 use retinue::identity::PrivateIdentity;
 use retinue::iface::tcp::{RecvError, TcpInterface, TcpInterfaceListener};
@@ -88,7 +91,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut timebase = TimebaseGenerator::host(0).expect("valid host timebase");
     let mut fresh_announce = || {
         let blob = next_blob(&mut timebase);
-        announce::build(&our_id, our_name.name_hash(), &blob, None, b"svc")
+        stock::build(&our_id, our_name.name_hash(), &blob, None, b"svc")
     };
 
     // --- Direction 1: retinue -> RNS request.
@@ -97,7 +100,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (pending, request) = PendingLink::open(
         dest,
         peer,
-        &EPHEMERAL_SEED,
+        &stock::link_seed(dest, EPHEMERAL_SEED),
         LinkTrailer {
             mode: LinkMode::Aes256Cbc,
             mtu: 500,

@@ -5,6 +5,9 @@
 //! `announce` re-announces; `lanes` prints `LANES <data> <announce> <path_request>
 //! <ingress_limited>`, the inbound lane drop counters, then `STATS <id> <json>` per interface.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::io::BufRead;
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,7 +21,7 @@ use tokio::sync::mpsc;
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ep = Arc::new(Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&[0x3B; 64]),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     ));
     let addr = ep.listen_tcp("127.0.0.1:0".parse()?).await?;
     println!("LISTENING {}", addr.port());

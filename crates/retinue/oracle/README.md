@@ -63,13 +63,19 @@ Reticulum instance before doing the local verification.
 ### Stock stamp rules for the live gates
 
 Stock RNS 1.6.2 enforces network stamps by default, and its config can only switch
-stamping on. `run_live.py` and Outrider's `interop_fractional_costs.py` therefore run each
-gate with `stock_rules_hook/` on `PYTHONPATH`, which sets stock's stamp switches to the
-release named by `RETINUE_STOCK_RULES` (default `1.6.0`, what the gates' Rust peers were
-written for) in the gate and in any `lxmd` it starts. The same release reaches the Rust
-examples as `RETINUE_STOCK_RNS`. Set `RETINUE_STOCK_RULES=1.6.2` to run the gates under
-stock's own defaults. The stamp matrix below sets the switches itself and refuses to run
-with `RETINUE_STOCK_RULES` set.
+stamping on. `run_live.py` and Outrider's `interop_fractional_costs.py` run each gate with
+`stock_rules_hook/` on `PYTHONPATH`, which sets stock's stamp switches to the release named
+by `RETINUE_STOCK_RULES` (default `1.6.2`) in the gate and in any `lxmd` it starts. The same
+release reaches the Rust examples as `RETINUE_STOCK_RNS`, so both sides stamp announces,
+path requests and link requests and both enforce. Set `RETINUE_STOCK_RULES=1.6.0` or
+`1.6.1` to reproduce an earlier campaign.
+
+These gates test links, resources, routing and LXMF, not stamp costs, and stock mines a
+25-bit destination stamp in Python. So the runners set every network stamp cost on both
+sides to `RETINUE_STOCK_COST`, `8` by default; `RETINUE_STOCK_COST=stock` keeps stock's own
+costs. The Rust examples share `examples/support/stock.rs` for the policy, stamped
+announces, stamped link seeds and Node provisioning. The stamp matrix below runs stock's
+own defaults and refuses to run with either variable set.
 
 ### Network stamps and fractional costs
 

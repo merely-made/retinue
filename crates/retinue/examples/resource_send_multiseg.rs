@@ -2,6 +2,9 @@
 //! per-segment windowed transfer + HMU + proof. Verifies each segment's returned proof.
 //! Driven by `oracle/interop_send_multiseg.py`.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use retinue::destination::DestinationName;
@@ -102,7 +105,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (pending, request) = PendingLink::open(
         dest,
         peer,
-        &EPHEMERAL_SEED,
+        &stock::link_seed(dest, EPHEMERAL_SEED),
         LinkTrailer {
             mode: LinkMode::Aes256Cbc,
             mtu: 500,

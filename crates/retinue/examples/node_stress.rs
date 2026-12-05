@@ -15,10 +15,13 @@
 //!
 //! The board is NOT rebooted inside a leg: surviving the abuse in one boot is the point.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::io::Write as _;
 use std::time::Duration;
 
-use retinue::announce::{self, AnnounceBlob};
+use retinue::announce::AnnounceBlob;
 use retinue::destination::DestinationName;
 use retinue::endpoint::{Endpoint, PeerAnnounce, ResourceTransferConfig};
 use retinue::identity::PrivateIdentity;
@@ -84,7 +87,7 @@ async fn flood_wave(
         let name = DestinationName::new("retinue", ["floodpeer"]);
         let blob = AnnounceBlob::mint([0xF0; 5], u64::from(ordinal) + 1)
             .expect("flood ordinal fits announce timebase");
-        let packet = announce::build(&identity, name.name_hash(), &blob, None, &[]);
+        let packet = stock::build(&identity, name.name_hash(), &blob, None, &[]);
         radio.send_frame(packet.encode()).await?;
     }
     // This board is also the independent RF witness. The direct-PHY pump has kept receiving
@@ -195,7 +198,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let endpoint = Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&[0x41; 64]),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     );
     endpoint.set_link_mtu(255);
     let interface = endpoint.attach_interface();

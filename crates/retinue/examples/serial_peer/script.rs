@@ -4,6 +4,9 @@
 //! Resource, and optionally publishes one to stock RNS's `retinue.serial-sink`. Markers on
 //! stdout tell the Python driver what happened; the driver judges by stock's own state.
 
+#[path = "../support/stock.rs"]
+mod stock;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -24,7 +27,7 @@ const WAIT: Duration = Duration::from_secs(180);
 pub fn endpoint() -> Arc<Endpoint> {
     Arc::new(Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&IDENTITY_SEED),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     ))
 }
 

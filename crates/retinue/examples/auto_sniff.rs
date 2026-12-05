@@ -10,6 +10,9 @@
 //! counts only with `--any-source`. With `--self-test` it then runs a whole AutoInterface on DEVICE
 //! under a private group and reports whether its own multicast came back.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -80,7 +83,7 @@ async fn main() -> Result<(), String> {
     if self_test {
         let endpoint = Arc::new(retinue::endpoint::Endpoint::with_network_stamp_policy(
             retinue::identity::PrivateIdentity::from_secret_bytes(&[0x5f; 64]),
-            retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+            stock::stock_policy(),
         ));
         let private = AutoConfig {
             group_id: format!("retinue-sniff-{}", std::process::id()).into_bytes(),

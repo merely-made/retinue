@@ -361,8 +361,9 @@ def case(binary: Path, name: str, root: Path) -> dict:
 
 
 def main() -> int:
-    if os.environ.get("RETINUE_STOCK_RULES"):
-        raise SystemExit("unset RETINUE_STOCK_RULES: this matrix sets stock's stamp switches itself")
+    if os.environ.get("RETINUE_STOCK_RULES") or os.environ.get("RETINUE_STOCK_COST"):
+        raise SystemExit("unset RETINUE_STOCK_RULES and RETINUE_STOCK_COST: "
+                         "this matrix sets stock's stamp switches and costs itself")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--example", type=Path, required=True)
     parser.add_argument("--output", type=Path)

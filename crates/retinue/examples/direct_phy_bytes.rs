@@ -6,6 +6,9 @@
 //! application-neutral while letting a sibling domain verify its own signed
 //! payload after real RF carriage.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -93,13 +96,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let receiver_id = PrivateIdentity::from_secret_bytes(&[0x31; 64]);
     let sender_id = PrivateIdentity::from_secret_bytes(&[0x32; 64]);
-    let receiver = Endpoint::with_network_stamp_policy(
-        receiver_id,
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
-    );
+    let receiver = Endpoint::with_network_stamp_policy(receiver_id, stock::stock_policy());
     let sender = Arc::new(Endpoint::with_network_stamp_policy(
         sender_id.clone(),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     ));
     let logical_mtu = 255 - ifac.as_ref().map_or(0, Ifac::size);
     receiver.set_link_mtu(logical_mtu as u32);

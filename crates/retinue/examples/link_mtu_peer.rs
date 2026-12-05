@@ -10,6 +10,9 @@
 //!
 //! CEILING, if given, is passed to `set_link_mtu`: 500 gives the protocol-MTU baseline.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -43,7 +46,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let endpoint = Arc::new(Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&[0x6d; 64]),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     ));
     if let Some(ceiling) = args.get(2) {
         endpoint.set_link_mtu(ceiling.parse()?);

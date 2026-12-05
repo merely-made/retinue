@@ -14,6 +14,9 @@
 //! the ingress interface's release count when it was published. Commands on stdin, one per
 //! line: `request <dest>`, `route <dest>`, `counters`.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     probe::run().await
@@ -90,7 +93,7 @@ mod probe {
     pub(super) async fn run() -> Result<(), Error> {
         let ep = Arc::new(Endpoint::with_network_stamp_policy(
             PrivateIdentity::from_secret_bytes(&[0x1C; 64]),
-            retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+            super::stock::stock_policy(),
         ));
         if let Ok(spec) = std::env::var("RETINUE_INGRESS") {
             ep.set_announce_ingress_policy(ingress_policy(&spec)?);

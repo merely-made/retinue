@@ -9,6 +9,9 @@
 //! `LABEL <interface label>` when dialing or `LISTENING <port>` when listening. Commands on
 //! stdin: `route <dest>`, `counters`.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::io::BufRead;
 use std::sync::Arc;
 
@@ -50,7 +53,7 @@ async fn main() -> Result<(), Error> {
     let identity = PrivateIdentity::from_secret_bytes(&[0x7B; 64]);
     let ep = Arc::new(Endpoint::with_network_stamp_policy(
         identity.clone(),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     ));
     println!("UP {}", ep.identity().hash());
     println!(

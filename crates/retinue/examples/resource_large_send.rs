@@ -2,6 +2,9 @@
 //! request RNS makes, so we can read how RNS solicits the rest of the hashmap (RESOURCE_HMU)
 //! and how the exhausted flag works. Driven by `oracle/capture_large_send.py`.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use retinue::destination::DestinationName;
@@ -41,7 +44,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (pending, request) = PendingLink::open(
         dest,
         peer,
-        &EPHEMERAL_SEED,
+        &stock::link_seed(dest, EPHEMERAL_SEED),
         LinkTrailer {
             mode: LinkMode::Aes256Cbc,
             mtu: 500,

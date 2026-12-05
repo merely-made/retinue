@@ -5,6 +5,9 @@
 //! - `announce`: announce this peer's destination once, printing `ANNOUNCED <dest>`;
 //! - `stats`: one `STATS <id> <json>` line per attached interface, then `END`.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::io::BufRead;
 
 use retinue::Ifac;
@@ -19,7 +22,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (network, passphrase) = spec.split_once(',').ok_or("RETINUE_IFAC=name,passphrase")?;
     let ep = Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&[0x3C; 64]),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     );
     let ifac = Ifac::for_stream(Some(network), Some(passphrase))?;
     let addr = ep

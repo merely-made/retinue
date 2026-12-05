@@ -8,6 +8,9 @@
 //!
 //! Driven by `oracle/interop_link.py`. Prints machine-readable lines it greps for.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use retinue::destination::DestinationName;
@@ -80,7 +83,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (pending, request) = PendingLink::open(
         destination,
         peer,
-        &EPHEMERAL_SEED,
+        &stock::link_seed(destination, EPHEMERAL_SEED),
         LinkTrailer {
             mode: LinkMode::Aes256Cbc,
             mtu: 500,

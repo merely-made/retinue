@@ -3,11 +3,10 @@
 Stock TCP interfaces default to 16-byte codes (TCPInterface.py 466, Reticulum.py
 1041-1042), so Retinue must join with `Ifac::for_stream`:
   * `stream`: stock `RNS.Transport.has_path(retinue_dest)` turns true, and Retinue
-    validates both stock announces, one with 317 bytes of app data (484 logical bytes,
-    500 on the wire with its 16-byte code). Stock 1.6.1 and later refuse to emit an
-    announce that would pass the MTU once a transport inserts its 16-byte id, so this is
-    the largest they send. It assumes unstamped announces, the gate runner's default rules;
-    a 1.6.2 destination stamp adds 18 bytes;
+    validates both stock announces, one as large as stock sends: 484 logical bytes, 500 on
+    the wire with its 16-byte code. Stock 1.6.1 and later refuse to emit an announce that
+    would pass the MTU once a transport inserts its 16-byte id. That is 317 bytes of app
+    data unstamped, 299 when an 18-byte destination stamp rides along;
   * `serial` (negative): Retinue attaches with 8-byte codes and stock receives its frames
     (server rxb > 0), yet has_path stays false for 10 s and Retinue validates nothing.
 
@@ -24,19 +23,25 @@ from library_gate import payload, verdict
 TITLE = "IFAC DEFAULT SIZE INTEROP"
 RETINUE_SEED = bytes([0x4E] * 64)  # examples/ifac_resource.rs
 RNS_SEED = bytes([0x5E] * 64)
-LARGE_APP_DATA = 317
+# The largest app data stock 1.6.1+ emits unstamped; a destination stamp takes 18 bytes of it.
+UNSTAMPED_LARGE_APP_DATA = 317
+STAMP_EXT = 18
 NEGATIVE_HOLD = 10.0
 CODE_SIZE = {"stream": 16, "serial": 8}
 STOCK_OK = r"RNS_ANNOUNCE_OK \S+"
-LARGE_OK = f"RNS_LARGE_ANNOUNCE {LARGE_APP_DATA} OK"
 ANY_RNS = r"RNS_(LARGE_)?ANNOUNCE.*"
 
 
 def peer(size: str) -> int:
     import RNS
 
+    import os
+
     port = free_port()
     _, server = start_stock_server(port, None)
+    large_len = UNSTAMPED_LARGE_APP_DATA - (STAMP_EXT if RNS.Transport.STAMP_DESTINATIONS else 0)
+    large_ok = f"RNS_LARGE_ANNOUNCE {large_len} OK"
+    os.environ["IFAC_LARGE_APP_DATA"] = str(large_len)
     expect_path = size == "stream"
     hold = 25 if expect_path else int(NEGATIVE_HOLD) + 3
     retinue = Example(["announce", str(port), size, str(hold)])
@@ -46,7 +51,7 @@ def peer(size: str) -> int:
         identity = RNS.Identity.from_bytes(RNS_SEED)
         stock, large = (RNS.Destination(identity, RNS.Destination.IN, RNS.Destination.SINGLE, "retinue", aspect)
                         for aspect in ("ifac_stock", "ifac_large"))
-        large_data = payload(LARGE_APP_DATA, SEED + 3)
+        large_data = payload(large_len, SEED + 3)
         attached = retinue.wait_for("ATTACHED", 30) is not None
         started = time.monotonic()
         window = 20.0 if expect_path else NEGATIVE_HOLD
@@ -54,7 +59,7 @@ def peer(size: str) -> int:
             stock.announce()
             large.announce(app_data=large_data)
             if expect_path and RNS.Transport.has_path(retinue_dest) \
-                    and retinue.find(STOCK_OK) and retinue.find(LARGE_OK):
+                    and retinue.find(STOCK_OK) and retinue.find(large_ok):
                 break
             time.sleep(1.0)
         has_path = RNS.Transport.has_path(retinue_dest)
@@ -72,8 +77,8 @@ def peer(size: str) -> int:
         if expect_path:
             ok &= verdict("stock has_path(retinue) true", has_path)
             ok &= verdict("Retinue validated stock's announce", retinue.find(STOCK_OK) is not None)
-            ok &= verdict(f"Retinue validated the {LARGE_APP_DATA}-byte app data announce",
-                          retinue.find(LARGE_OK) is not None)
+            ok &= verdict(f"Retinue validated the {large_len}-byte app data announce",
+                          retinue.find(large_ok) is not None)
         else:
             ok &= verdict(f"stock has_path(retinue) false after {NEGATIVE_HOLD:.0f} s", not has_path)
             ok &= verdict("Retinue never validated a stock announce", retinue.find(ANY_RNS) is None)

@@ -22,6 +22,9 @@
 //! Prints one line per run, `RUN n PASS dest=.. link=.. in a.b s` or `RUN n FAIL reason`,
 //! and a final counted line for the receipt.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use core::future::Future;
 use std::time::Duration;
 
@@ -123,7 +126,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let endpoint = Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&[0x41; 64]),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     );
     endpoint.set_link_mtu(255);
     let interface = endpoint.attach_interface();

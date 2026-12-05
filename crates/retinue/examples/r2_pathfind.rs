@@ -6,10 +6,13 @@
 //!
 //! Driven by `oracle/interop_r2.py`.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use retinue::address_book::AddressBook;
-use retinue::announce::{self, Announce, AnnounceBlob, TimebaseGenerator};
+use retinue::announce::{Announce, AnnounceBlob, TimebaseGenerator};
 use retinue::destination::DestinationName;
 use retinue::identity::PrivateIdentity;
 use retinue::iface::tcp::{RecvError, TcpInterface, TcpInterfaceListener};
@@ -50,7 +53,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Announce ourselves up front so the transport node learns our path.
     let blob = next_blob(&mut timebase, 0);
-    let ann = announce::build(&our_id, our_name.name_hash(), &blob, None, b"r2");
+    let ann = stock::build(&our_id, our_name.name_hash(), &blob, None, b"r2");
     iface.send(&ann).await?;
     println!(
         "ANNOUNCED_SELF {}",
@@ -83,7 +86,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tokio::select! {
             _ = cadence.tick() => {
                 let blob = next_blob(&mut timebase, 1);
-                let a = announce::build(&our_id, our_name.name_hash(), &blob, None, b"r2");
+                let a = stock::build(&our_id, our_name.name_hash(), &blob, None, b"r2");
                 let _ = iface.send(&a).await;
                 re_announced = true;
                 println!("RE_ANNOUNCED");
