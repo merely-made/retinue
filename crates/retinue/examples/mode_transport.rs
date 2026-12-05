@@ -5,6 +5,9 @@
 //! boundary, gateway, internal, point_to_point). Prints `MODE_TRANSPORT_UP <own destination>`
 //! once every peer is attached; each `announce` line on stdin then announces that destination.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::io::BufRead;
 use std::time::Duration;
 
@@ -30,7 +33,7 @@ fn mode(name: &str) -> Result<InterfaceMode, String> {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ep = Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&[0xE3; 64]),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     );
     ep.enable_routing();
     for peer in std::env::var("RETINUE_PEERS")?.split(',') {

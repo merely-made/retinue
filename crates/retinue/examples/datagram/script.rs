@@ -4,6 +4,9 @@
 //! link packet, publishes one Resource back, and holds the link until stock hangs up.
 //! Markers on stdout tell the driver what happened; the driver judges by stock's state.
 
+#[path = "../support/stock.rs"]
+mod stock;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -25,7 +28,7 @@ const PUBLISH_LEN: usize = 4096;
 pub fn endpoint() -> Arc<Endpoint> {
     Arc::new(Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&IDENTITY_SEED),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     ))
 }
 

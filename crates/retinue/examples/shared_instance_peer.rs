@@ -7,6 +7,9 @@
 //! `ANNOUNCE <dest> <iface> <hops>` for each announce heard. Commands on stdin, one per line:
 //! `route <dest>` (answered `ROUTE <dest> <iface> <hops> <transport id or ->`), `link <dest>` (open a link and send `ping` on it), `online`.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::io::BufRead;
 use std::sync::Arc;
 use std::time::Duration;
@@ -71,7 +74,7 @@ async fn main() -> Result<(), Error> {
     let identity = PrivateIdentity::from_secret_bytes(&[0x5A; 64]);
     let ep = Arc::new(Endpoint::with_network_stamp_policy(
         identity.clone(),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     ));
     let instance = SharedInstance {
         port,

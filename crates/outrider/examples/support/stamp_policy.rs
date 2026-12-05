@@ -5,8 +5,22 @@ use retinue::network_stamp::NetworkStampPolicy;
 
 pub fn stock_policy() -> NetworkStampPolicy {
     let version = std::env::var("RETINUE_STOCK_RNS").unwrap_or_else(|_| "1.6.2".into());
-    NetworkStampPolicy::for_rns(&version)
-        .unwrap_or_else(|| panic!("RETINUE_STOCK_RNS={version}: want 1.6.0, 1.6.1 or 1.6.2"))
+    let mut policy = NetworkStampPolicy::for_rns(&version)
+        .unwrap_or_else(|| panic!("RETINUE_STOCK_RNS={version}: want 1.6.0, 1.6.1 or 1.6.2"));
+    // The gate runners give both sides one cheap cost, as `stock_rules.py` describes.
+    if let Ok(cost) = std::env::var("RETINUE_STOCK_COST") {
+        let cost = cost
+            .parse::<f64>()
+            .ok()
+            .and_then(retinue::stamp::StampCost::from_f64)
+            .unwrap_or_else(|| panic!("RETINUE_STOCK_COST={cost}: want a number"));
+        policy.destination_cost = cost;
+        policy.destination_value = cost;
+        policy.path_cost = cost;
+        policy.path_value = cost;
+        policy.link_cost = cost;
+    }
+    policy
 }
 
 /// How long to wait for a stock announce. Stock 1.6.1 and later mine a destination stamp

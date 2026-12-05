@@ -5,6 +5,9 @@
 //! `localhost` preferring IPv4, and prints `LISTENING device <addr>`, `LISTENING host <addr>`
 //! and `DEST <hash>`. It announces `retinue.listen-device` every 3 s.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::time::Duration;
 
 use retinue::destination::DestinationName;
@@ -16,7 +19,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let device = std::env::args().nth(1).unwrap_or_else(|| "lo0".into());
     let ep = Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&[0x1d; 64]),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     );
     let binds = [
         (

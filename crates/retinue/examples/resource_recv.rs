@@ -3,10 +3,13 @@
 //! decompress, verify, and send the proof. RNS then concludes COMPLETE. Handles single-segment
 //! resources of any size. Driven by `oracle/interop_resource_recv.py`.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use retinue::announce::{self, AnnounceBlob, TimebaseGenerator};
+use retinue::announce::{AnnounceBlob, TimebaseGenerator};
 use retinue::destination::DestinationName;
 use retinue::identity::PrivateIdentity;
 use retinue::iface::tcp::{RecvError, TcpInterface, TcpInterfaceListener};
@@ -88,7 +91,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut timebase = TimebaseGenerator::host(0).expect("valid host timebase");
     send(
         &mut iface,
-        &announce::build(
+        &stock::build(
             &identity,
             name.name_hash(),
             &next_blob(&mut timebase),
@@ -116,7 +119,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let packet = tokio::select! {
             _ = cadence.tick(), if link.is_none() => {
                 let blob = next_blob(&mut timebase);
-                send(&mut iface, &announce::build(&identity, name.name_hash(), &blob, None, b"res")).await;
+                send(&mut iface, &stock::build(&identity, name.name_hash(), &blob, None, b"res")).await;
                 continue;
             }
             r = tokio::time::timeout(remaining, iface.recv()) => match r {

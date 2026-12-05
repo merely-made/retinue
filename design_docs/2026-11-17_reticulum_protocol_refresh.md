@@ -156,10 +156,11 @@ Outrider's oracle examples take the defaults of the stock release named by
 `StationConfig` carries `network_stamps`, 1.6.2's by default, and an optional
 `stamp_storage` that keeps the mined destination stamp across restarts. The Signalman
 terminal sets them from `SIGNALMAN_STAMP_POLICY` and `SIGNALMAN_STAMP_STORAGE`.
-The live gate runners pin stock's stamp switches to 1.6.0's by default through
-`RETINUE_STOCK_RULES` (oracle README, "Stock stamp rules for the live gates"): the gates
-check links, resources, routing and LXMF, and the stamp matrix checks 1.6.2's own
-defaults. In-process tests keep `rns_1_6_0()`: they test delivery, not stamps, and a 1.6.2
+The live gate runners run stock under 1.6.2's rules, with stamping and enforcement on for
+both sides, through `RETINUE_STOCK_RULES` (oracle README, "Stock stamp rules for the live
+gates"). They lower every network stamp cost to `RETINUE_STOCK_COST`, 8 by default, since
+the gates check links, resources, routing and LXMF; the stamp matrix checks 1.6.2's own
+costs. In-process tests keep `rns_1_6_0()`: they test delivery, not stamps, and a 1.6.2
 destination stamp costs about 2^23.5 hashes.
 
 ## Evidence

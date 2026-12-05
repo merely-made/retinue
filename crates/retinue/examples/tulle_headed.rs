@@ -3,6 +3,9 @@
 //! Establishes a reliable stream, performs a bidirectional exchange, then
 //! publishes and fetches a multi-packet resource over the same two radios.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -129,13 +132,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let client_id = PrivateIdentity::from_secret_bytes(&[0x11; 64]);
     let server_id = PrivateIdentity::from_secret_bytes(&[0x22; 64]);
-    let client = Endpoint::with_network_stamp_policy(
-        client_id,
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
-    );
+    let client = Endpoint::with_network_stamp_policy(client_id, stock::stock_policy());
     let server = Arc::new(Endpoint::with_network_stamp_policy(
         server_id.clone(),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     ));
     client.set_reliable_initial_rtt(Duration::from_secs(5));
     server.set_reliable_initial_rtt(Duration::from_secs(5));

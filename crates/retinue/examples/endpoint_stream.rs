@@ -4,6 +4,9 @@
 //!
 //! Driven by `oracle/interop_endpoint_stream.py`.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -17,10 +20,7 @@ const IDENTITY_SEED: [u8; 64] = [0x11; 64];
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let identity = PrivateIdentity::from_secret_bytes(&IDENTITY_SEED);
-    let endpoint = Endpoint::with_network_stamp_policy(
-        identity,
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
-    );
+    let endpoint = Endpoint::with_network_stamp_policy(identity, stock::stock_policy());
     let addr = endpoint.listen_tcp("127.0.0.1:0".parse()?).await?;
     println!("LISTENING {}", addr.port());
     tokio::time::sleep(Duration::from_millis(250)).await;

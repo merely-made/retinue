@@ -6,6 +6,9 @@
 //! Commands on stdin: `ANNOUNCE`, and `LINK <hash>`, which prints `ROUTE <hash> <id|none>`
 //! then `LINKED` or `LINK_FAILED`.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::time::Duration;
 
 use tokio::sync::mpsc;
@@ -22,7 +25,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let identity = PrivateIdentity::from_secret_bytes(&[0x5c; 64]);
     let ep = std::sync::Arc::new(Endpoint::with_network_stamp_policy(
         identity.clone(),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     ));
     let name = DestinationName::new("retinue", ["reconnect"]);
     ep.register(name.clone(), b"reconnect");

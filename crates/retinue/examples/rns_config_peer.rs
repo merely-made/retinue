@@ -4,6 +4,9 @@
 //! `rns_config_peer CONFIG`: prints `ATTACHED <name>` per enabled section, `DEST <hash>`,
 //! `LINK <id>` once a link is up, and `HOLD_END` when stock closes it.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,7 +22,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = RnsConfig::parse(&std::fs::read_to_string(path)?)?;
     let endpoint = Arc::new(Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&[0x5c; 64]),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     ));
     // Hold listeners and UDP handles for the life of the run.
     let mut attached = Vec::new();

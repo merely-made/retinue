@@ -7,6 +7,9 @@
 //! `route <hex>` prints `ROUTE <hex> <iface> <hops>` or `ROUTE <hex> none`; `counters` prints
 //! `COUNTERS <answered> <searched> <egress limited> <ingress limited>`.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::io::BufRead;
 
 use retinue::endpoint::Endpoint;
@@ -39,7 +42,7 @@ fn hash(hex: &str) -> Option<AddressHash> {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ep = Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&[0xD5; 64]),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     );
     ep.enable_routing();
     for (index, peer) in std::env::args().skip(1).enumerate() {

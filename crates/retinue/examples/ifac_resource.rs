@@ -10,6 +10,9 @@
 //!   report whether RNS's announces validated, to check the per-carrier default code size
 //!   and a full-size announce.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -29,8 +32,15 @@ const RESOURCE_LEN: usize = 64 * 1024;
 const LINK_MDU: usize = 431;
 /// App data for RNS's `ifac_large` announce: 19 + 148 + 317 = 484 logical bytes, 500 with
 /// 16-byte IFAC. Stock 1.6.1 and later refuse an announce that would pass the MTU once a
-/// transport inserts its 16-byte id, so 484 logical bytes is the largest they emit.
-const LARGE_APP_DATA: usize = 317;
+/// transport inserts its 16-byte id, so 484 logical bytes is the largest they emit. A
+/// stamped announce spends 18 of them on the stamp, so the gate passes the length in
+/// `IFAC_LARGE_APP_DATA`.
+fn large_app_data() -> usize {
+    std::env::var("IFAC_LARGE_APP_DATA")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(317)
+}
 const SEED: u32 = 0x1FAC;
 
 /// The xorshift32 stream `oracle/library_gate.py` also generates: incompressible.
@@ -84,7 +94,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let endpoint = Arc::new(Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&RETINUE_SEED),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     ));
     endpoint
         .attach_tcp_client_with_ifac(([127, 0, 0, 1], port).into(), ifac)
@@ -134,7 +144,7 @@ async fn announce(endpoint: &Endpoint, hold: Duration) {
             println!("RNS_ANNOUNCE_OK {stock}");
         } else if fact.destination == large && !seen_large {
             seen_large = true;
-            let ok = fact.app_data == payload(LARGE_APP_DATA, SEED + 3);
+            let ok = fact.app_data == payload(large_app_data(), SEED + 3);
             let verdict = if ok { "OK" } else { "MISMATCH" };
             println!("RNS_LARGE_ANNOUNCE {} {verdict}", fact.app_data.len());
         }

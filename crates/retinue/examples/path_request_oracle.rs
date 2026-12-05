@@ -13,6 +13,9 @@
 //!
 //! Each path response is printed as `PATH_RESPONSE A` or `PATH_RESPONSE B` as it leaves.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -64,7 +67,7 @@ async fn relay(mut from: OwnedReadHalf, mut to: OwnedWriteHalf, to_rns: Option<&
 async fn run_endpoint(listeners: Vec<TcpListener>) -> Result<(), Box<dyn std::error::Error>> {
     let endpoint = Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&IDENTITY_SEED),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     );
     // Registered with no interface attached, so its announce reaches nobody.
     endpoint.register(DestinationName::new("retinue", ["pathgate"]), b"endpoint");
@@ -87,6 +90,7 @@ async fn run_node(listeners: Vec<TcpListener>) -> Result<(), Box<dyn std::error:
         DestinationName::new("retinue", ["pathgate"]).name_hash(),
     )
     .with_app_data(b"node");
+    stock::provision_node(&mut node);
     const NOWHERE: u32 = 99;
     // Five nonce bytes, then the emission time in seconds, as RNS mints them.
     let seconds = std::time::SystemTime::now()

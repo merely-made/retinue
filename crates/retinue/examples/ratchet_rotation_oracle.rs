@@ -6,6 +6,9 @@
 //! the advertised ratchet id. The persistence hook prints each snapshot's current id, so
 //! the driver can check that a ratchet is persisted before it is advertised.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::io::{self, BufRead};
 use std::time::Duration;
 
@@ -19,10 +22,7 @@ const SEED: [u8; 64] = [0x73; 64];
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let identity = PrivateIdentity::from_secret_bytes(&SEED);
-    let endpoint = Endpoint::with_network_stamp_policy(
-        identity.clone(),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
-    );
+    let endpoint = Endpoint::with_network_stamp_policy(identity.clone(), stock::stock_policy());
     let address = endpoint.listen_tcp("127.0.0.1:0".parse()?).await?;
 
     let policy = RatchetPolicy {

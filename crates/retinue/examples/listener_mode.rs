@@ -8,6 +8,9 @@
 //! `ANNOUNCER <port>`, a second endpoint that dials that port and announces, printing
 //! `ANNOUNCER_DEST <hash>`.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -25,7 +28,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let identity = PrivateIdentity::from_secret_bytes(&[0x4d; 64]);
     let ep = Arc::new(Endpoint::with_network_stamp_policy(
         identity.clone(),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     ));
     ep.enable_routing();
     let name = DestinationName::new("retinue", ["listener"]);
@@ -89,10 +92,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             ["ANNOUNCER", port] => {
                 let id = PrivateIdentity::from_secret_bytes(&[0x7a; 64]);
-                let announcer = Endpoint::with_network_stamp_policy(
-                    id.clone(),
-                    retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
-                );
+                let announcer =
+                    Endpoint::with_network_stamp_policy(id.clone(), stock::stock_policy());
                 announcer
                     .attach_tcp_client(([127, 0, 0, 1], port.parse()?).into())
                     .await?;

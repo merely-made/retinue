@@ -6,6 +6,9 @@
 //! and reports on stderr, since stdout may be the pipe: `DEST <hash>`, `LINK <id>`,
 //! `DATA <len>`, and in spawn mode `IFACE <id>` and `ONLINE <id> <bool>` on each change.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::io::{Read, Write};
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,7 +24,7 @@ use retinue::iface::hdlc::{Deframer, frame};
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ep = Arc::new(Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&[0x91; 64]),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     ));
     let argv: Vec<_> = std::env::args_os().skip(1).collect();
     if argv.first().is_some_and(|a| a == "spawn") {

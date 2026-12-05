@@ -26,6 +26,9 @@
 //! Lines a driver reads: `ANNOUNCE`, `ROUTE`, `LINKED`, `ACCEPTED`, `SENT`, `RECEIVED`,
 //! `RESULT`, `INBOUND`.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -201,7 +204,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let endpoint = Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&seed),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     );
     endpoint.set_link_mtu(LINK_MTU as u32);
     let interface = endpoint.attach_interface();

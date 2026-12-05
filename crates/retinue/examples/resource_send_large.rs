@@ -2,6 +2,9 @@
 //! the first 74 hashes, serve part requests, and emit RESOURCE_HMU when RNS's hashmap runs
 //! out. Verifies RNS's returned proof. Driven by `oracle/interop_send_large.py`.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use retinue::destination::DestinationName;
@@ -43,7 +46,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (pending, request) = PendingLink::open(
         dest,
         peer,
-        &EPHEMERAL_SEED,
+        &stock::link_seed(dest, EPHEMERAL_SEED),
         LinkTrailer {
             mode: LinkMode::Aes256Cbc,
             mtu: 500,

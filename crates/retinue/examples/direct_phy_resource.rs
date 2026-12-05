@@ -10,6 +10,9 @@
 //! `RETINUE_DIRECT_PHY_CLIENT_DTR=false` keeps DTR deasserted for a native-USB
 //! client such as the V4 while the nRF CDC server retains the default.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -127,13 +130,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let client_id = PrivateIdentity::from_secret_bytes(&[0x11; 64]);
     let server_id = PrivateIdentity::from_secret_bytes(&[0x22; 64]);
-    let client = Endpoint::with_network_stamp_policy(
-        client_id,
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
-    );
+    let client = Endpoint::with_network_stamp_policy(client_id, stock::stock_policy());
     let server = Arc::new(Endpoint::with_network_stamp_policy(
         server_id.clone(),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     ));
     let logical_mtu = 255 - ifac.as_ref().map_or(0, Ifac::size);
     client.set_link_mtu(logical_mtu as u32);

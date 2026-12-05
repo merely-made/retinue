@@ -32,6 +32,9 @@
 //! The endpoint listens behind a byte-for-byte TCP relay that tallies a deframed copy of
 //! each direction by packet type and context, printed as `TAP` lines when the mode ends.
 
+#[path = "../support/stock.rs"]
+mod stock;
+
 mod liveness;
 mod resource;
 mod segments;
@@ -90,7 +93,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let endpoint = Arc::new(Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&IDENTITY_SEED),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     ));
     let inner = endpoint.listen_tcp("127.0.0.1:0".parse()?).await?;
     let listener = TcpListener::bind("127.0.0.1:0").await?;

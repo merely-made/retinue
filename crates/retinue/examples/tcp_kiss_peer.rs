@@ -4,6 +4,9 @@
 //! Prints `LISTENING <port>`, `DEST <hash>`, `LEARNED <hash>` per announce heard, `LINK <id>`
 //! and `DATA <len>` per proved link packet. Announces `retinue.kiss-peer` every 3 s.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,7 +18,7 @@ use retinue::identity::PrivateIdentity;
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ep = Arc::new(Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&[0x4b; 64]),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     ));
     let policy = ListenPolicy {
         kiss_framing: true,

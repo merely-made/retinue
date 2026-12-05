@@ -7,6 +7,9 @@
 
 use std::time::Duration;
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use retinue::announce::AnnounceBlob;
 use retinue::destination::DestinationName;
 use retinue::identity::PrivateIdentity;
@@ -40,6 +43,7 @@ async fn run(listener: TcpListener) -> Result<(), Box<dyn std::error::Error>> {
         PrivateIdentity::from_secret_bytes(&IDENTITY_SEED),
         DestinationName::new("retinue", ["node-resource"]).name_hash(),
     );
+    stock::provision_node(&mut node);
     let (stream, _) = listener.accept().await?;
     println!("CONNECTED");
     let (mut read, mut write) = stream.into_split();

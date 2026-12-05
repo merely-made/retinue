@@ -8,9 +8,12 @@
 //!
 //! Driven by `oracle/interop_link_responder.py`.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use retinue::announce::{self, AnnounceBlob, TimebaseGenerator};
+use retinue::announce::{AnnounceBlob, TimebaseGenerator};
 use retinue::destination::DestinationName;
 use retinue::identity::PrivateIdentity;
 use retinue::iface::tcp::{RecvError, TcpInterface, TcpInterfaceListener};
@@ -61,7 +64,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut timebase = TimebaseGenerator::host(0).expect("valid host timebase");
 
     // Announce so RNS learns us and can link to us.
-    let ann = announce::build(
+    let ann = stock::build(
         &identity,
         name.name_hash(),
         &announce_blob(&mut timebase),

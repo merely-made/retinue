@@ -5,6 +5,9 @@
 //! initiator: learn the responder's destination from an announce, open a link, send a probe,
 //!            and check the echo. Prints LINKED / ECHO_OK so a harness can verify.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -23,10 +26,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     if role == "responder" {
         let id = PrivateIdentity::from_secret_bytes(&RESPONDER_SEED);
-        let ep = Endpoint::with_network_stamp_policy(
-            id.clone(),
-            retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
-        );
+        let ep = Endpoint::with_network_stamp_policy(id.clone(), stock::stock_policy());
         ep.attach_tcp_client(addr).await?;
         println!("RESPONDER_DEST {}", name.destination_hash(id.public()));
         ep.register(name.clone(), b"peer");
@@ -57,10 +57,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         // Initiator: distinct identity; learn the responder's destination via announce.
         let id = PrivateIdentity::from_secret_bytes(&[0x24; 64]);
-        let ep = Endpoint::with_network_stamp_policy(
-            id,
-            retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
-        );
+        let ep = Endpoint::with_network_stamp_policy(id, stock::stock_policy());
         ep.attach_tcp_client(addr).await?;
         // Announce ourselves too so the transport node has a reverse path to us.
         let me = DestinationName::new("retinue", ["init"]);

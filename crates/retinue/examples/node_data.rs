@@ -13,6 +13,9 @@
 //! The caller reboots the board between runs, as with `node_link`, so every run is a whole
 //! boot-to-exchange pass and the board's bounded tables start empty.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::time::Duration;
 
 use retinue::destination::DestinationName;
@@ -76,7 +79,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let endpoint = Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&[0x41; 64]),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     );
     endpoint.set_link_mtu(255);
     // Retries must clear the round trip at SF11, as node_link found: the transfer retry

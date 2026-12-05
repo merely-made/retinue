@@ -8,6 +8,9 @@
 //!
 //! Driven by `oracle/interop_single_proof.py`.
 
+#[path = "support/stock.rs"]
+mod stock;
+
 use std::time::Duration;
 
 use retinue::destination::DestinationName;
@@ -20,7 +23,7 @@ const IDENTITY_SEED: [u8; 64] = [0x5A; 64];
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let endpoint = Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&IDENTITY_SEED),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stock::stock_policy(),
     );
     let addr = endpoint.listen_tcp("127.0.0.1:0".parse()?).await?;
     println!("LISTENING {}", addr.port());
