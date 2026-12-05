@@ -11,6 +11,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from stock_rules import gate_env
+
 
 HERE = Path(__file__).resolve().parent
 GATES = (
@@ -54,11 +56,14 @@ GATES = (
 
 def main() -> int:
     failed: list[str] = []
+    env = gate_env()
+    print(f"stock stamp rules: {env['RETINUE_STOCK_RULES']}", flush=True)
     for gate in GATES:
         print(f"\n{'=' * 72}\nGATE {gate}\n{'=' * 72}", flush=True)
         completed = subprocess.run(
             [sys.executable, "-u", str(HERE / gate)],
             cwd=HERE,
+            env=env,
             check=False,
         )
         if completed.returncode != 0:
