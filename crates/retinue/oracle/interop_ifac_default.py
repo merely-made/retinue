@@ -3,8 +3,11 @@
 Stock TCP interfaces default to 16-byte codes (TCPInterface.py 466, Reticulum.py
 1041-1042), so Retinue must join with `Ifac::for_stream`:
   * `stream`: stock `RNS.Transport.has_path(retinue_dest)` turns true, and Retinue
-    validates both stock announces, one with 330 bytes of app data (497 logical bytes,
-    513 on the wire: past the bare 500-byte MTU);
+    validates both stock announces, one with 317 bytes of app data (484 logical bytes,
+    500 on the wire with its 16-byte code). Stock 1.6.1 and later refuse to emit an
+    announce that would pass the MTU once a transport inserts its 16-byte id, so this is
+    the largest they send. It assumes unstamped announces, the gate runner's default rules;
+    a 1.6.2 destination stamp adds 18 bytes;
   * `serial` (negative): Retinue attaches with 8-byte codes and stock receives its frames
     (server rxb > 0), yet has_path stays false for 10 s and Retinue validates nothing.
 
@@ -21,7 +24,7 @@ from library_gate import payload, verdict
 TITLE = "IFAC DEFAULT SIZE INTEROP"
 RETINUE_SEED = bytes([0x4E] * 64)  # examples/ifac_resource.rs
 RNS_SEED = bytes([0x5E] * 64)
-LARGE_APP_DATA = 330
+LARGE_APP_DATA = 317
 NEGATIVE_HOLD = 10.0
 CODE_SIZE = {"stream": 16, "serial": 8}
 STOCK_OK = r"RNS_ANNOUNCE_OK \S+"
@@ -55,7 +58,8 @@ def peer(size: str) -> int:
                 break
             time.sleep(1.0)
         has_path = RNS.Transport.has_path(retinue_dest)
-        received = server.rxb
+        # Stock 1.6.1 and later count frames they drop, a bad IFAC among them, in `frxb`.
+        received = server.rxb + getattr(server, "frxb", 0)
         process_code = retinue.finish(hold + 15)
 
         print("\n" + "=" * 72)

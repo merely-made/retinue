@@ -112,7 +112,7 @@ def main() -> int:
         router.register_delivery_callback(on_delivery)
         destination.announce()
 
-        complete.wait(timeout=45)
+        complete.wait(timeout=300)  # after stock's stamped announce
         try:
             process.wait(timeout=10)
         except subprocess.TimeoutExpired:
