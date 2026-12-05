@@ -3,6 +3,9 @@
 //!
 //! Driven by `oracle/interop_tickets.py`, which judges stock's side of each step.
 
+#[path = "support/stamp_policy.rs"]
+mod stamp_policy;
+
 use outrider::StampCost;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -27,7 +30,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let identity = PrivateIdentity::from_secret_bytes(&SEED);
     let endpoint = Arc::new(Endpoint::with_network_stamp_policy(
         identity.clone(),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stamp_policy::stock_policy(),
     ));
     let address = endpoint.listen_tcp("127.0.0.1:0".parse()?).await?;
     let announce = DeliveryAnnounce {

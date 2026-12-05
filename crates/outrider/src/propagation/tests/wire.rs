@@ -103,3 +103,39 @@ fn propagation_flexibility_is_subtracted_before_target_quantization() {
         );
     }
 }
+
+/// LXMF 1.3.2 refuses a propagation announce without implementation name and version, so
+/// encoding fills in Outrider's and keeps a caller's own.
+#[test]
+fn encoding_names_the_implementation_as_stock_1_3_2_requires() {
+    let announce = PropagationAnnounce::decode(&captured_announce()).unwrap();
+    let filled = PropagationAnnounce::decode(&announce.encode().unwrap()).unwrap();
+    assert!(filled.names_implementation());
+    let find = |a: &PropagationAnnounce, key: u64| {
+        a.metadata
+            .iter()
+            .find(|(k, _)| k.as_u64() == Some(key))
+            .map(|(_, v)| v.clone())
+    };
+    assert_eq!(
+        find(&filled, crate::PROPAGATION_METADATA_IMPL_NAME),
+        Some(Value::from(crate::PROPAGATION_IMPL_NAME))
+    );
+    assert_eq!(
+        find(&filled, crate::PROPAGATION_METADATA_VERSION),
+        Some(Value::from(env!("CARGO_PKG_VERSION")))
+    );
+    assert_eq!(filled.name(), announce.name());
+
+    let mut own = announce.clone();
+    own.metadata.push((
+        Value::from(crate::PROPAGATION_METADATA_IMPL_NAME),
+        Value::from("custom"),
+    ));
+    let kept = PropagationAnnounce::decode(&own.encode().unwrap()).unwrap();
+    assert_eq!(
+        find(&kept, crate::PROPAGATION_METADATA_IMPL_NAME),
+        Some(Value::from("custom"))
+    );
+    assert_eq!(kept.metadata.len(), announce.metadata.len() + 2);
+}

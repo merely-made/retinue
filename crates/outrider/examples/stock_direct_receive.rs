@@ -5,6 +5,9 @@
 //! message. This example prints the captured LXMF object and verifies it only
 //! through Outrider and Retinue's public boundaries.
 
+#[path = "support/stamp_policy.rs"]
+mod stamp_policy;
+
 use outrider::StampCost;
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,7 +23,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let identity = PrivateIdentity::from_secret_bytes(&RECEIVER_SEED);
     let endpoint = Arc::new(Endpoint::with_network_stamp_policy(
         identity.clone(),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stamp_policy::stock_policy(),
     ));
     let address = endpoint.listen_tcp("127.0.0.1:0".parse()?).await?;
     let cost = std::env::var("OUTRIDER_STAMP_COST")
@@ -70,7 +73,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or(0);
     let delivered = DeliveredCache::default();
     let (mut fresh, mut duplicates) = (0, 0);
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    // The first message follows stock's stamped announce, which can be minutes away.
+    let deadline = tokio::time::Instant::now() + stamp_policy::announce_wait();
     while fresh == 0 || duplicates < expect_duplicates {
         let accepted = tokio::time::timeout_at(deadline, endpoint.accept_resource())
             .await

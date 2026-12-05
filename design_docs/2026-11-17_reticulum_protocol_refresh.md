@@ -103,6 +103,65 @@ Postilion and Signalman's local consumers were updated. Reported historical
 integer work scores remain lower-bound metadata; they do not decide
 fractional admission.
 
+## RNS 1.6.2 and LXMF 1.3.2 (2026-12-05)
+
+Read from the PyPI wheels `rns-1.6.2-py3-none-any.whl` (`37257114…db200e16`) and
+`lxmf-1.3.2-py3-none-any.whl` (`4246d790…69e8f9`), diffed against 1.6.1 and 1.3.1.
+The same day both came over Reticulum through `rngit`, with manifests signed by
+`bc7291552be7a58f361522990465165c` (`rns_1.6.2.rsm` `aa02cfee…ba68b50c04`,
+`lxmf_1.3.2.rsm` `ae6cbec7…ea06ce62915`); both wheels are byte-identical to PyPI's.
+`requirements.txt` now pins them. Receipt:
+`Code/testing/murm/testing/receipts/rns-1.6.2-signed-intake`.
+
+What changed upstream, and what Retinue does about it:
+
+- **Enforcement is on.** `STAMPS_ENFORCED`, `LR_STAMPS_ENFORCED` and `ALWAYS_STAMP_LRS`
+  default to true, and the config can still only switch them on. A stock 1.6.2 peer
+  drops unstamped announces and path requests, and refuses a link request without a
+  stamp at the destination's link cost, or `LR_COST` when none was announced.
+  `NetworkStampPolicy::default()` now matches: stamp every link request and enforce.
+  `rns_1_6_1()` keeps the old transition defaults and `rns_1_6_0()` builds on it.
+  Node stays on 1.6.1's rules until its shell opts in, because a link stamp costs one
+  X25519 key per attempt. A Node that does not stamp links cannot open one to stock
+  1.6.2, and its unstamped announces are not learned there.
+- **Announce timebase.** Stock now defers a second non-path-response announce in the
+  same second by 2.5 s and drops a third. `TimebaseGenerator::next` already emits a
+  strictly newer timebase, so no change.
+- **Stamp workblocks.** `Stamps.WORKBLOCK_EXPAND_ROUNDS` is 0. Network stamps were
+  already bare. Interface discovery stamps are now minted bare and validated bare
+  first, then at the legacy 20 rounds; Retinue has no interface discovery.
+  Discovery autoconnect now needs a 1.6.1 peer.
+- **Local behaviour only.** Link packet callbacks run from one bounded queue (2048),
+  a Resource registers before its advertisement goes out, and a discoverable
+  interface no longer turns on a static transport identity by itself.
+- **LXMF 1.3.2.** A propagation announce must carry the implementation name (`0xFE`)
+  and version (`0x00`) metadata keys or stock refuses it. `PropagationAnnounce::encode`
+  adds `"outrider"` and the crate version when the caller leaves them out. `decode`
+  still reads an announce without them, as an LXMF 1.3.0 node sends;
+  `names_implementation` says whether stock 1.3.2 would take it. lxmd 1.3.1 already
+  sent both.
+- **LXMF stamps go bare.** 1.3.2 mints message, propagation and peering stamps on the
+  bare material and still accepts the legacy expanded forms. Outrider already accepts
+  both and still mints expanded, which every 1.3 receiver takes. Minting bare is much
+  cheaper per attempt but 1.3.0 receivers refuse it, so it is left as a choice to make.
+- **LXMF defaults.** Propagation cost 22.5 (was 16), peering 23.2 (was 18), maximum
+  remote peering 31.5 (was 26), direct link idle 20 min (was 10). Outrider has no
+  defaults for these; callers set them.
+
+The interop matrix pins stock's enforcement switches in code so its fixed cases keep
+1.6.1's rules on any stock version. Its default-policy cases now need stock 1.6.2.
+
+Outrider's oracle examples take the defaults of the stock release named by
+`RETINUE_STOCK_RNS`, 1.6.2 when unset (`examples/support/stamp_policy.rs`). Postilion's
+`StationConfig` carries `network_stamps`, 1.6.2's by default, and an optional
+`stamp_storage` that keeps the mined destination stamp across restarts. The Signalman
+terminal sets them from `SIGNALMAN_STAMP_POLICY` and `SIGNALMAN_STAMP_STORAGE`.
+The live gate runners pin stock's stamp switches to 1.6.0's by default through
+`RETINUE_STOCK_RULES` (oracle README, "Stock stamp rules for the live gates"): the gates
+check links, resources, routing and LXMF, and the stamp matrix checks 1.6.2's own
+defaults. In-process tests keep `rns_1_6_0()`: they test delivery, not stamps, and a 1.6.2
+destination stamp costs about 2^23.5 hashes.
+
 ## Evidence
 
 Receipts are under `Code/testing/murm/testing/receipts/`:

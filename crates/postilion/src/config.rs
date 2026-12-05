@@ -1,8 +1,10 @@
 //! Station configuration and this family's trunk radio profile.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use retinue::identity::PrivateIdentity;
+use retinue::network_stamp::NetworkStampPolicy;
 use tulle::PhyProfile;
 
 use crate::management::DEFAULT_ANNOUNCE_HISTORY_BOUND;
@@ -64,6 +66,13 @@ pub struct StationConfig {
     /// The station's Reticulum identity, supplied by the host. Postilion neither persists nor
     /// creates one: the application owns its credential boundary.
     pub identity: PrivateIdentity,
+    /// Network stamp emission and enforcement. Defaults to stock RNS 1.6.2's, which
+    /// stamp every announce, path request and link request and refuse unstamped ones.
+    pub network_stamps: NetworkStampPolicy,
+    /// An RNS-style storage path whose `stamps` directory keeps the station's mined
+    /// destination stamp across restarts. Without one the station mines it again on
+    /// every start, and announces only once it has.
+    pub stamp_storage: Option<PathBuf>,
 }
 
 impl StationConfig {
@@ -83,6 +92,8 @@ impl StationConfig {
             announce_history_bound: DEFAULT_ANNOUNCE_HISTORY_BOUND,
             resource_timeout: DEFAULT_RESOURCE_TIMEOUT,
             identity,
+            network_stamps: NetworkStampPolicy::default(),
+            stamp_storage: None,
         }
     }
 }

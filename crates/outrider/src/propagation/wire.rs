@@ -9,7 +9,8 @@ use rmpv::Value;
 use super::msgpack::{decode_one, encode_value};
 use super::{
     DEFAULT_MAX_PROPAGATION_ANNOUNCE_BYTES, DEFAULT_MAX_PROPAGATION_BATCH_BYTES,
-    DEFAULT_MAX_PROPAGATION_ENTRIES, MIN_ENCRYPTED_MESSAGE_BYTES, PROPAGATION_METADATA_NAME,
+    DEFAULT_MAX_PROPAGATION_ENTRIES, MIN_ENCRYPTED_MESSAGE_BYTES, PROPAGATION_IMPL_NAME,
+    PROPAGATION_METADATA_IMPL_NAME, PROPAGATION_METADATA_NAME, PROPAGATION_METADATA_VERSION,
     PropagationError,
 };
 use crate::announce::delivery_destination;
@@ -64,6 +65,12 @@ pub struct PropagationCosts {
 /// anything `int()` takes, floats included (lxmd configures its limits as floats). A negative
 /// timebase reads as 0 and costs quantize on stock's 1/256 grid with its cap of 100. Unknown metadata keys remain opaque
 /// MessagePack.
+///
+/// LXMF 1.3.2 refuses an announce whose metadata lacks the implementation name or version
+/// keys, so [`encode`](Self::encode) adds Outrider's when the caller left them out.
+/// [`decode`](Self::decode) still reads an announce without them, as an LXMF 1.3.0 node
+/// sends; [`names_implementation`](Self::names_implementation) says whether stock 1.3.2
+/// would take it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PropagationAnnounce {
     pub legacy: bool,
@@ -81,6 +88,15 @@ pub struct PropagationAnnounce {
 
 impl PropagationAnnounce {
     pub fn encode(&self) -> Result<Vec<u8>, PropagationError> {
+        let mut metadata = self.metadata.clone();
+        for (key, default) in [
+            (PROPAGATION_METADATA_IMPL_NAME, PROPAGATION_IMPL_NAME),
+            (PROPAGATION_METADATA_VERSION, env!("CARGO_PKG_VERSION")),
+        ] {
+            if !has_metadata_key(&metadata, key) {
+                metadata.push((Value::from(key), Value::from(default)));
+            }
+        }
         let value = Value::Array(vec![
             Value::Boolean(self.legacy),
             Value::from(self.unix_time),
@@ -92,7 +108,7 @@ impl PropagationAnnounce {
                 encode_number(self.costs.flexibility.to_f64().ceil())?,
                 encode_number(self.costs.peering.to_f64().ceil())?,
             ]),
-            Value::Map(self.metadata.clone()),
+            Value::Map(metadata),
             Value::Array(vec![
                 Value::F64(self.costs.propagation.to_f64()),
                 Value::F64(self.costs.flexibility.to_f64()),
@@ -179,6 +195,13 @@ impl PropagationAnnounce {
         (self.sync_limit_kb * 1000.0) as u64
     }
 
+    /// Whether the metadata carries both the implementation name and version keys, which
+    /// LXMF 1.3.2 requires (`pn_announce_data_is_valid`).
+    pub fn names_implementation(&self) -> bool {
+        has_metadata_key(&self.metadata, PROPAGATION_METADATA_IMPL_NAME)
+            && has_metadata_key(&self.metadata, PROPAGATION_METADATA_VERSION)
+    }
+
     pub fn name(&self) -> Option<&[u8]> {
         self.metadata.iter().find_map(|(key, value)| {
             (key.as_u64() == Some(PROPAGATION_METADATA_NAME))
@@ -186,6 +209,11 @@ impl PropagationAnnounce {
                 .flatten()
         })
     }
+}
+
+/// Whether a metadata map holds `key`, as Python's `in` finds an integer key.
+fn has_metadata_key(metadata: &[(Value, Value)], key: u64) -> bool {
+    metadata.iter().any(|(k, _)| k.as_u64() == Some(key))
 }
 
 /// A finite number as Python's `int()` takes it: an integer, float or bool, or text or

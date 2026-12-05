@@ -121,7 +121,7 @@ class StockNodeHarness:
                     seen.set()
 
         RNS.Transport.register_announce_handler(PropagationAnnounce())
-        ok = seen.wait(timeout=45)
+        ok = seen.wait(timeout=240)  # lxmd mines a 1.6.2 destination stamp first
         print(f"stock learned Outrider node: {'PASS' if ok else 'FAIL'}")
         # The sender's source must be known for the receiver to verify it.
         sender_source = self.sender.delivery_destinations[

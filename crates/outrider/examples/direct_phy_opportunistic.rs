@@ -3,6 +3,9 @@
 //! Each message is one ratcheted Reticulum single packet. No link or Resource
 //! session is established.
 
+#[path = "support/stamp_policy.rs"]
+mod stamp_policy;
+
 use outrider::StampCost;
 use std::sync::Arc;
 use std::time::Duration;
@@ -171,11 +174,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let right_identity = PrivateIdentity::from_secret_bytes(&[0x42; 64]);
     let left = Arc::new(Endpoint::with_network_stamp_policy(
         left_identity.clone(),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stamp_policy::stock_policy(),
     ));
     let right = Arc::new(Endpoint::with_network_stamp_policy(
         right_identity.clone(),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stamp_policy::stock_policy(),
     ));
     let left_driver = tokio::spawn(drive(left.attach_interface(), left_radio));
     let right_driver = tokio::spawn(drive(right.attach_interface(), right_radio));

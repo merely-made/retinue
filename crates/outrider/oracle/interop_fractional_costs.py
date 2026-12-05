@@ -15,6 +15,8 @@ import sys
 
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / "retinue" / "oracle"))
+from stock_rules import gate_env  # noqa: E402
 GATES = ("interop_direct_receive.py", "interop_direct_send.py",
          "interop_propagation_server.py", "interop_propagation_float_limits.py")
 
@@ -26,7 +28,8 @@ def main() -> int:
     args = parser.parse_args()
     target = args.target.resolve()
     suffix = ".exe" if os.name == "nt" else ""
-    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    env = gate_env({**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+    print(f"stock stamp rules: {env['RETINUE_STOCK_RULES']}", flush=True)
     for variable, profile, example in (
         ("OUTRIDER_DIRECT_SEND", "debug", "stock_direct_send"),
         ("OUTRIDER_DIRECT_RECEIVE", "debug", "stock_direct_receive"),
@@ -49,7 +52,7 @@ def main() -> int:
                 proc = subprocess.Popen([sys.executable, "-u", str(HERE / gate)], cwd=HERE,
                                         env=env, stdout=log, stderr=subprocess.STDOUT)
                 try:
-                    results[name] = proc.wait(timeout=240)
+                    results[name] = proc.wait(timeout=600)
                 except subprocess.TimeoutExpired:
                     if os.name == "nt":
                         subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],

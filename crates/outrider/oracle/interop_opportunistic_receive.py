@@ -115,7 +115,7 @@ def main() -> int:
             if complete.wait(timeout=2):
                 break
 
-        complete.wait(timeout=45)
+        complete.wait(timeout=300)  # after stock's stamped announce
         try:
             process.wait(timeout=10)
         except subprocess.TimeoutExpired:

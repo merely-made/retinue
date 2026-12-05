@@ -27,8 +27,10 @@ const RNS_SEED: [u8; 64] = [0x5e; 64];
 const RESOURCE_LEN: usize = 64 * 1024;
 /// RNS's link MDU at MTU 500: a 499-byte logical packet.
 const LINK_MDU: usize = 431;
-/// App data for RNS's `ifac_large` announce: 19 + 148 + 330 = 497 logical bytes.
-const LARGE_APP_DATA: usize = 330;
+/// App data for RNS's `ifac_large` announce: 19 + 148 + 317 = 484 logical bytes, 500 with
+/// 16-byte IFAC. Stock 1.6.1 and later refuse an announce that would pass the MTU once a
+/// transport inserts its 16-byte id, so 484 logical bytes is the largest they emit.
+const LARGE_APP_DATA: usize = 317;
 const SEED: u32 = 0x1FAC;
 
 /// The xorshift32 stream `oracle/library_gate.py` also generates: incompressible.
@@ -111,7 +113,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// Announce `retinue.ifac-default` until `hold` ends, reporting each RNS announce once:
-/// `ifac_stock`, and `ifac_large`, whose app data makes a 497-byte logical packet.
+/// `ifac_stock`, and `ifac_large`, whose app data makes a 484-byte logical packet.
 async fn announce(endpoint: &Endpoint, hold: Duration) {
     let name = DestinationName::new("retinue", ["ifac-default"]);
     endpoint.register(name.clone(), b"ifac-default");

@@ -71,6 +71,21 @@ fn stock_announce_decodes_and_round_trips_exactly() {
         announce.name(),
         Some(b"Stock Propagation Oracle".as_slice())
     );
+    // The capture predates LXMF 1.3.1's implementation keys, which 1.3.2 requires.
+    assert!(!announce.names_implementation());
+
+    // As stock 1.3.2 sends it, the same announce round-trips exactly.
+    let Value::Array(mut parts) = decode_one(&bytes).unwrap() else {
+        unreachable!()
+    };
+    let Value::Map(metadata) = &mut parts[6] else {
+        unreachable!()
+    };
+    metadata.push((Value::from(0xFE_u8), Value::from("lxmd")));
+    metadata.push((Value::from(0x00_u8), Value::from("1.3.2")));
+    let named = encode_value(&Value::Array(parts)).unwrap();
+    let announce = PropagationAnnounce::decode(&named).unwrap();
+    assert!(announce.names_implementation());
     let encoded = announce.encode().unwrap();
     assert_eq!(PropagationAnnounce::decode(&encoded).unwrap(), announce);
     let Value::Array(parts) = decode_one(&encoded).unwrap() else {
@@ -78,7 +93,7 @@ fn stock_announce_decodes_and_round_trips_exactly() {
     };
     assert_eq!(
         encode_value(&Value::Array(parts[..7].to_vec())).unwrap(),
-        bytes
+        named
     );
 }
 
