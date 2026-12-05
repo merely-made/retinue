@@ -49,9 +49,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut node = None;
     let mut recipient_cost = None;
     while node.is_none() || recipient_cost.is_none() {
-        let candidate = tokio::time::timeout(Duration::from_secs(60), endpoint.next_announcement())
-            .await
-            .map_err(|_| "timed out waiting for the stock node and recipient announces")??;
+        let candidate =
+            tokio::time::timeout(stamp_policy::announce_wait(), endpoint.next_announcement())
+                .await
+                .map_err(|_| "timed out waiting for the stock node and recipient announces")??;
         if candidate.destination == recipient_destination {
             let cost = DeliveryAnnounce::decode(&candidate.app_data)?.stamp_cost;
             println!(

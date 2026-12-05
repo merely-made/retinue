@@ -48,7 +48,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    let stock = tokio::time::timeout(Duration::from_secs(30), endpoint.next_announcement())
+    let stock = tokio::time::timeout(stamp_policy::announce_wait(), endpoint.next_announcement())
         .await
         .map_err(|_| "timed out waiting for stock LXMF delivery announce")??;
     println!(
