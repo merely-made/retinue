@@ -215,14 +215,17 @@ async fn newer_equal_and_worse_routes_replace_the_incumbent() {
 
 /// An endpoint whose routes live a minute, so a test can age one past its TTL.
 fn short_ttl_endpoint(seed: u8) -> Endpoint {
-    Endpoint::with_announce_freshness_policy(
+    let ep = Endpoint::with_announce_freshness_policy(
         PrivateIdentity::from_secret_bytes(&[seed; 64]),
         AnnounceFreshnessPolicy {
             route_ttl: Duration::from_secs(60),
             ..AnnounceFreshnessPolicy::default()
         },
     )
-    .unwrap()
+    .unwrap();
+    // These announces carry no stamp; admission is what is under test, not enforcement.
+    ep.set_network_stamp_policy(crate::network_stamp::NetworkStampPolicy::rns_1_6_1());
+    ep
 }
 
 fn expire_route(ep: &Endpoint, destination: AddressHash) {
@@ -397,6 +400,7 @@ async fn freshness_capacity_eviction_is_visible() {
         policy,
     )
     .unwrap();
+    ep.set_network_stamp_policy(crate::network_stamp::NetworkStampPolicy::rns_1_6_1());
     let iface = ep.attach_interface().id();
     let peer = PrivateIdentity::from_secret_bytes(&[0x4A; 64]);
     let (a_packet, a) = freshness_announce(&peer, "freshness-capacity-a", 0, 1, 10, 1);

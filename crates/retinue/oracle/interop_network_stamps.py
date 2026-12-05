@@ -3,8 +3,9 @@
 Each case uses an isolated loopback-only stock profile and a prebuilt Rust peer.
 Cases cover both emission directions, authenticated app data/ratchets, stamped
 path discovery, links in both directions, and legacy/insufficient announce refusal.
-The 1.6.1 cases run Retinue on its default policy against an enforcing stock peer,
-across a restart, and with a destination stamp mined by stock RNS.
+The default-policy cases run Retinue's defaults against stock 1.6.2's defaults, which
+enforce, across a restart, and with a destination stamp mined by stock RNS. The other
+cases set stock's switches in code, so they keep 1.6.1's transition rules on any stock.
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ CASES = ("enforced", "legacy", "stock-refuses-legacy", "retinue-refuses-legacy",
          "retinue-refuses-low-path", "stock-refuses-low-path", "retinue-refuses-low-link",
          "defaults-enforced", "defaults-restart", "stock-mined-stamp")
 SLOW_CASES = {"defaults-enforced": 300, "defaults-restart": 300, "stock-mined-stamp": 120}
-STOCK_VERSIONS = ("1.6.0", "1.6.1")
+STOCK_VERSIONS = ("1.6.0", "1.6.1", "1.6.2")
 RUST_SECRET = bytes([0x47]) * 64
 STOCK_APP = b"stock\xc1authenticated"
 RUST_APP = b"rust\xc1authenticated"
@@ -98,13 +99,18 @@ def stock_config(root: Path, port: int, emit: bool, enforce: bool, required: flo
 
 
 def start_stock(root: Path, port: int, emit: bool, enforce: bool, required: float,
-                value: float, path_cost: float):
+                value: float, path_cost: float, stock_defaults: bool = False):
     import RNS
     stock_config(root, port, emit, enforce, required, value, path_cost)
     RNS.Reticulum(configdir=str(root))
-    # 1.6.1 stamps by default and its config can only switch stamping on.
+    # 1.6.1 stamps by default, 1.6.2 also enforces and always stamps links, and the
+    # config can only switch these on. The matrix pins them to 1.6.1's transition rules.
     RNS.Transport.STAMP_DESTINATIONS = emit
     RNS.Transport.STAMP_PRS = emit
+    if not stock_defaults:
+        RNS.Transport.STAMPS_ENFORCED = enforce
+        RNS.Transport.LR_STAMPS_ENFORCED = enforce
+        RNS.Transport.ALWAYS_STAMP_LRS = False
     assert wait(lambda: any(i.online for i in RNS.Transport.interfaces))
 
 
@@ -130,7 +136,7 @@ def mine(root: Path) -> None:
 
 
 def defaults(binary: Path, name: str, root: Path) -> dict:
-    """Retinue's default policy against stock 1.6.1 defaults with enforcement on."""
+    """Retinue's default policy against stock 1.6.2 defaults, which enforce."""
     import RNS
     results = {}
     storage = root / "rust-storage"
@@ -158,10 +164,10 @@ def defaults(binary: Path, name: str, root: Path) -> dict:
         rust_destination = bytes.fromhex(peer.matching(r"DEST ([0-9a-f]{32})")[1])
         if name == "stock-mined-stamp":
             stored = stamp_file(storage, rust_destination).read_bytes()
-            start_stock(root, port, True, True, 8.0, 8.0, 2.5)
+            start_stock(root, port, True, True, 8.0, 8.0, 2.5, stock_defaults=True)
         else:
             # Stock defaults: destination 23.5, path request 15.8 required.
-            start_stock(root, port, True, True, 23.5, 25.0, 15.8)
+            start_stock(root, port, True, True, 23.5, 25.0, 15.8, stock_defaults=True)
         assert RNS.Transport.STAMPS_ENFORCED and RNS.Transport.LR_STAMPS_ENFORCED
         stock = RNS.Destination(RNS.Identity.from_bytes(bytes([0x38]) * 64),
                                 RNS.Destination.IN, RNS.Destination.SINGLE,
@@ -208,7 +214,7 @@ def case(binary: Path, name: str, root: Path) -> dict:
     import RNS
     assert RNS.__version__ in STOCK_VERSIONS, RNS.__version__
     if name in SLOW_CASES:
-        assert RNS.__version__ == "1.6.1", "default-policy cases need stock 1.6.1"
+        assert RNS.__version__ == "1.6.2", "default-policy cases need stock 1.6.2"
         return defaults(binary, name, root)
     rust_emit = name not in ("legacy", "stock-refuses-legacy")
     rust_enforce = name == "enforced" or name.startswith("retinue-refuses")

@@ -121,9 +121,10 @@ pub fn generate_link_seed(
     None
 }
 
-/// Operator-selected network stamp policy. Defaults match RNS 1.6.1: stamp emitted
-/// announces, path requests and requested link requests, but do not enforce admission
-/// until explicitly enabled.
+/// Operator-selected network stamp policy. Defaults match RNS 1.6.2: stamp emitted
+/// announces, path requests and every link request, and enforce admission. Stock 1.6.2
+/// enforces a link stamp at the destination's link cost, or the default cost when none
+/// was announced, so an unstamped link request to stock is refused.
 ///
 /// `generation_timeout` bounds path and link request stamps, as RNS's `pr_stamp_timeout`
 /// and `lr_stamp_timeout` do. A destination stamp is generated once and runs to
@@ -150,14 +151,24 @@ pub struct NetworkStampPolicy {
     pub generation_capacity: usize,
 }
 impl NetworkStampPolicy {
+    /// RNS 1.6.1's transition defaults: stamp announces, path requests and requested
+    /// link requests, enforce nothing.
+    pub fn rns_1_6_1() -> Self {
+        Self {
+            always_stamp_links: false,
+            enforce: false,
+            ..Self::default()
+        }
+    }
+
     /// RNS 1.6.0's transition defaults: link stamps when a peer asks for them, no
-    /// destination or path-request stamps. Retinue's tests and oracle peers written for
-    /// 1.6.0 keep these explicitly.
+    /// destination or path-request stamps, no enforcement. Retinue's tests and oracle
+    /// peers written for 1.6.0 keep these explicitly.
     pub fn rns_1_6_0() -> Self {
         Self {
             stamp_destinations: false,
             stamp_path_requests: false,
-            ..Self::default()
+            ..Self::rns_1_6_1()
         }
     }
 }
@@ -168,8 +179,8 @@ impl Default for NetworkStampPolicy {
             stamp_destinations: true,
             stamp_path_requests: true,
             stamp_link_requests: true,
-            always_stamp_links: false,
-            enforce: false,
+            always_stamp_links: true,
+            enforce: true,
             destination_cost: StampCost::from_fp(6016),
             destination_value: StampCost::from_fp(6400),
             path_cost: StampCost::from_fp(4045),

@@ -95,7 +95,8 @@ index, and a staging step builds the flashable packages (see its README).
   MPL-2.0 and move to retinue 0.3. Earlier releases are MPL-2.0.
 - **Reticulum.** The live oracle is pinned to RNS 1.6.0 and LXMF 1.3.0.
   The wheels came over Reticulum and were checked against the publisher's
-  signing identity. The Windows loopback qualification passed 35 Retinue
+  signing identity. Network stamp defaults now follow RNS 1.6.2, read from PyPI and not
+  yet signed-pinned (see the [protocol refresh](design_docs/2026-11-17_reticulum_protocol_refresh.md#rns-162-and-lxmf-132-2026-12-05)). The Windows loopback qualification passed 35 Retinue
   and 18 Outrider gates. See the [wire compatibility plan](design_docs/2026-11-02_wire_compatibility_plan.md)
   for the receipt. The [protocol refresh](design_docs/2026-11-17_reticulum_protocol_refresh.md)
   adds configurable network stamps and fractional LXMF costs, qualified against
