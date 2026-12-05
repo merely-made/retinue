@@ -137,7 +137,8 @@ def main() -> int:
                 print(f"  [lxmd] {raw.rstrip()}")
 
         threading.Thread(target=pump_daemon, daemon=True).start()
-        if not node_seen.wait(timeout=45):
+        # lxmd 1.3.2 on RNS 1.6.2 mines a destination stamp in Python before announcing.
+        if not node_seen.wait(timeout=240):
             print("stock learned propagation node: FAIL")
             return 1
         announced = msgpack.unpackb(node["app_data"])

@@ -73,7 +73,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or(0);
     let delivered = DeliveredCache::default();
     let (mut fresh, mut duplicates) = (0, 0);
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    // Stock 1.6.1 and later mine a destination stamp before announcing, in Python, so the
+    // first message can be minutes away. `OUTRIDER_RECEIVE_SECS` overrides the wait.
+    let wait = std::env::var("OUTRIDER_RECEIVE_SECS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(300);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(wait);
     while fresh == 0 || duplicates < expect_duplicates {
         let accepted = tokio::time::timeout_at(deadline, endpoint.accept_resource())
             .await

@@ -178,7 +178,7 @@ def main() -> int:
             "lxmd",
             [],
         )
-        if not node_seen.wait(timeout=45):
+        if not node_seen.wait(timeout=240):  # lxmd mines a 1.6.2 destination stamp first
             print("stock learned propagation node: FAIL")
             return 1
         if not wait_until(lambda: value(fetch_lines, "FETCH_READY ") is not None, 45):

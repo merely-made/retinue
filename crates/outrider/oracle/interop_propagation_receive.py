@@ -180,7 +180,7 @@ def main() -> int:
                 print(f"  [lxmd] {raw.rstrip()}")
 
         threading.Thread(target=pump_daemon, daemon=True).start()
-        if not node_seen.wait(timeout=45):
+        if not node_seen.wait(timeout=240):  # lxmd mines a 1.6.2 destination stamp first
             print("stock learned propagation node: FAIL")
             return 1
 

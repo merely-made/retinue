@@ -49,7 +49,7 @@ def main() -> int:
                 proc = subprocess.Popen([sys.executable, "-u", str(HERE / gate)], cwd=HERE,
                                         env=env, stdout=log, stderr=subprocess.STDOUT)
                 try:
-                    results[name] = proc.wait(timeout=240)
+                    results[name] = proc.wait(timeout=600)
                 except subprocess.TimeoutExpired:
                     if os.name == "nt":
                         subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
