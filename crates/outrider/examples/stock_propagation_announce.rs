@@ -1,5 +1,8 @@
 //! Black-box oracle receiver for a stock LXMF propagation-node announce.
 
+#[path = "support/stamp_policy.rs"]
+mod stamp_policy;
+
 use std::io::Cursor;
 use std::sync::Arc;
 use std::time::Duration;
@@ -12,7 +15,7 @@ use retinue::identity::PrivateIdentity;
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let endpoint = Arc::new(Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&[0x28; 64]),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stamp_policy::stock_policy(),
     ));
     let address = endpoint.listen_tcp("127.0.0.1:0".parse()?).await?;
     println!("LISTENING {}", address.port());

@@ -1,5 +1,8 @@
 //! Black-box propagation oracle: Outrider submits, stock lxmd stores and serves.
 
+#[path = "support/stamp_policy.rs"]
+mod stamp_policy;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -21,7 +24,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let recipient = PrivateIdentity::from_secret_bytes(&RECEIVER_SEED);
     let endpoint = Arc::new(Endpoint::with_network_stamp_policy(
         sender.clone(),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stamp_policy::stock_policy(),
     ));
     let address = endpoint.listen_tcp("127.0.0.1:0".parse()?).await?;
     endpoint.enable_routing();
@@ -46,9 +49,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut node = None;
     let mut recipient_cost = None;
     while node.is_none() || recipient_cost.is_none() {
-        let candidate = tokio::time::timeout(Duration::from_secs(60), endpoint.next_announcement())
-            .await
-            .map_err(|_| "timed out waiting for the stock node and recipient announces")??;
+        let candidate =
+            tokio::time::timeout(stamp_policy::announce_wait(), endpoint.next_announcement())
+                .await
+                .map_err(|_| "timed out waiting for the stock node and recipient announces")??;
         if candidate.destination == recipient_destination {
             let cost = DeliveryAnnounce::decode(&candidate.app_data)?.stamp_cost;
             println!(

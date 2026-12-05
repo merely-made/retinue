@@ -39,6 +39,15 @@ SENDER_SEED = bytes([0x77] * 64)
 DELIVERY_DEADLINE = 30
 
 
+def wait_until(condition, timeout: float) -> bool:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if condition():
+            return True
+        time.sleep(0.1)
+    return condition()
+
+
 def main() -> int:
     print(f"LXMF {LXMF.__version__} / RNS {RNS.__version__}")
     executable = os.environ.get("OUTRIDER_DIRECT_RECEIVE")
@@ -158,7 +167,13 @@ def main() -> int:
             return False
 
         first_delivered = second_delivered = False
-        if sent.wait(timeout=60):
+        # Stock 1.6.1 and later mine a destination stamp before the source's announce goes
+        # out, so a message sent as soon as Outrider is heard can beat it and arrive
+        # unverifiable. Wait until Outrider has heard the source, as a resend check needs.
+        source_heard = f"ANNOUNCE {source.hash.hex()} "
+        if sent.wait(timeout=60) and wait_until(
+            lambda: any(line.startswith(source_heard) for line in list(lines)), 240
+        ):
             send()
             first_delivered = delivered(messages[0])
             # The same message again, as a stock retry would carry it.

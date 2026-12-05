@@ -326,9 +326,19 @@ mod tests {
             metadata: Vec::new(),
         };
         let encoded = propagation.encode().unwrap();
+        // Encoding adds the implementation name and version that LXMF 1.3.2 requires.
+        let sent = PropagationAnnounce::decode(&encoded).unwrap();
+        assert!(sent.names_implementation());
+        assert_eq!(
+            PropagationAnnounce {
+                metadata: Vec::new(),
+                ..sent.clone()
+            },
+            propagation
+        );
         assert_eq!(
             classify(&fact(&outrider::propagation_name(), 1, encoded.clone())),
-            AnnounceKind::Propagation(propagation)
+            AnnounceKind::Propagation(sent)
         );
         assert_eq!(
             classify(&fact(&outrider::propagation_name(), 1, vec![0xc1])),

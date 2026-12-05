@@ -30,12 +30,15 @@ impl<const PEERS: usize, const ACTIONS: usize, const LINKS: usize, const ROUTES:
             refused_payloads: 0,
             transport: TransportConfig::none(),
             // A node cannot mine a destination stamp in this clock-free layer; its shell
-            // provisions one and opts in. Path stamps likewise wait for the shell.
+            // provisions one and opts in. Path stamps likewise wait for the shell. It
+            // starts on RNS 1.6.1's transition rules: stamping every link request and
+            // enforcing, as 1.6.2 does, is the shell's choice, since a link stamp costs
+            // one X25519 key per attempt.
             stamp_policy: crate::network_stamp::NetworkStampPolicy {
                 stamp_destinations: false,
                 stamp_path_requests: false,
                 max_attempts: super::DEFAULT_LINK_STAMP_ATTEMPTS,
-                ..Default::default()
+                ..crate::network_stamp::NetworkStampPolicy::rns_1_6_1()
             },
             destination_stamp: None,
             routes: BoundedVec::new(),

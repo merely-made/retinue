@@ -178,7 +178,7 @@ def main() -> int:
     threading.Thread(target=pump_daemon, daemon=True).start()
     exit_code = 1
     try:
-        if not node_seen.wait(timeout=45):
+        if not node_seen.wait(timeout=240):  # lxmd mines a 1.6.2 destination stamp first
             print("stock learned propagation node: FAIL")
             return 1
         node_hash = state["node"]

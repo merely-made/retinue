@@ -127,7 +127,7 @@ def main() -> int:
 
         RNS.Transport.register_announce_handler(PropagationAnnounce())
 
-        if not node_seen.wait(timeout=45):
+        if not node_seen.wait(timeout=240):  # lxmd mines a 1.6.2 destination stamp first
             print("stock learned capture node: FAIL")
             return 1
         destination = RNS.Destination(

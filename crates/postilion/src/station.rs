@@ -57,7 +57,15 @@ impl Station {
         let params = tulle::lora::LoRaParams::try_from(profile).map_err(|_| Error::Profile)?;
         let resource_config = radio_resource_config(&params, config.resource_timeout);
 
-        let endpoint = Arc::new(Endpoint::new(identity.clone()));
+        let endpoint = Arc::new(Endpoint::with_network_stamp_policy(
+            identity.clone(),
+            config.network_stamps,
+        ));
+        if let Some(storage) = &config.stamp_storage {
+            endpoint.set_destination_stamp_store(retinue::endpoint::StampDirectory::in_storage(
+                storage,
+            ));
+        }
         // The board carries 255 on the air whatever the host protocol claims, so link traffic
         // is bounded here rather than discovered as a refusal later.
         endpoint.set_link_mtu(255);

@@ -1,5 +1,8 @@
 //! Capture one stock LXMF propagation fetch request through Retinue.
 
+#[path = "support/stamp_policy.rs"]
+mod stamp_policy;
+
 use outrider::PropagationCost;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -18,7 +21,7 @@ const NODE_SEED: [u8; 64] = [0x70; 64];
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let endpoint = Arc::new(Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&NODE_SEED),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stamp_policy::stock_policy(),
     ));
     let address = endpoint.listen_tcp("127.0.0.1:0".parse()?).await?;
     let announce = PropagationAnnounce {

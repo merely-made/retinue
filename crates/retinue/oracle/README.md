@@ -35,7 +35,7 @@ py -m venv .venv
 ```
 
 Set `$wheel_dir` to the directory holding the two verified wheels below.
-`requirements.txt` names and hash-pins the RNS 1.6.0 and LXMF 1.3.0 wheels.
+`requirements.txt` names and hash-pins the RNS 1.6.2 and LXMF 1.3.2 wheels.
 The [wire compatibility plan](../../../design_docs/2026-11-02_wire_compatibility_plan.md)
 records the measured scope and the remaining work.
 
@@ -50,8 +50,8 @@ a received file while it is open.
 ```powershell
 $signer = 'bc7291552be7a58f361522990465165c'
 $upstream = 'rns://7649a50d84610232d1416b41d2896aff/reticulum'
-rngit release --rnsconfig $rns_config --config $rngit_config "$upstream/reticulum" fetch '1.6.0:rns-*.whl' --signer $signer
-rngit release --rnsconfig $rns_config --config $rngit_config "$upstream/lxmf" fetch '1.3.0:lxmf-*.whl' --signer $signer
+rngit release --rnsconfig $rns_config --config $rngit_config "$upstream/reticulum" fetch '1.6.2:rns-*.whl' --signer $signer
+rngit release --rnsconfig $rns_config --config $rngit_config "$upstream/lxmf" fetch '1.3.2:lxmf-*.whl' --signer $signer
 ```
 
 Use `latest:` to discover a new release; keep its signed manifest and qualify
@@ -59,6 +59,17 @@ the exact wheel before moving the pin. A signed release fetched over Reticulum
 and a local Rust/Python wire test are separate pieces of evidence. Set explicit
 config directories even for `rngit release --offline`: some versions start the
 Reticulum instance before doing the local verification.
+
+### Stock stamp rules for the live gates
+
+Stock RNS 1.6.2 enforces network stamps by default, and its config can only switch
+stamping on. `run_live.py` and Outrider's `interop_fractional_costs.py` therefore run each
+gate with `stock_rules_hook/` on `PYTHONPATH`, which sets stock's stamp switches to the
+release named by `RETINUE_STOCK_RULES` (default `1.6.0`, what the gates' Rust peers were
+written for) in the gate and in any `lxmd` it starts. The same release reaches the Rust
+examples as `RETINUE_STOCK_RNS`. Set `RETINUE_STOCK_RULES=1.6.2` to run the gates under
+stock's own defaults. The stamp matrix below sets the switches itself and refuses to run
+with `RETINUE_STOCK_RULES` set.
 
 ### Network stamps and fractional costs
 
