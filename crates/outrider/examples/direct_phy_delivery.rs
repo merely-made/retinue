@@ -4,6 +4,9 @@
 //! Resource-backed message. The receiver authenticates the sender and enforces
 //! the cost advertised by its `lxmf.delivery` destination.
 
+#[path = "support/stamp_policy.rs"]
+mod stamp_policy;
+
 use outrider::StampCost;
 use std::sync::Arc;
 use std::time::Duration;
@@ -171,11 +174,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let right_identity = PrivateIdentity::from_secret_bytes(&[0x42; 64]);
     let left = Arc::new(Endpoint::with_network_stamp_policy(
         left_identity.clone(),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stamp_policy::stock_policy(),
     ));
     let right = Arc::new(Endpoint::with_network_stamp_policy(
         right_identity.clone(),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stamp_policy::stock_policy(),
     ));
     left.set_link_mtu(255);
     right.set_link_mtu(255);

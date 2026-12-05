@@ -94,6 +94,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Ok(dbm) = std::env::var("SIGNALMAN_TX_POWER_DBM") {
         config.tx_power_dbm = dbm.trim().parse()?;
     }
+    // Network stamps follow stock RNS 1.6.2 unless the operator names another release.
+    if let Ok(version) = std::env::var("SIGNALMAN_STAMP_POLICY") {
+        config.network_stamps = retinue::network_stamp::NetworkStampPolicy::for_rns(&version)
+            .ok_or_else(|| {
+                format!("SIGNALMAN_STAMP_POLICY={version}: want 1.6.0, 1.6.1 or 1.6.2")
+            })?;
+    }
+    // Keeps the mined destination stamp, so a restart announces without mining again.
+    config.stamp_storage = std::env::var_os("SIGNALMAN_STAMP_STORAGE").map(Into::into);
     let mut station = Station::open(config).await?;
 
     println!("radio: {port} online ({radio:?})");

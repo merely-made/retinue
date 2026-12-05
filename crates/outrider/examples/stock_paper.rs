@@ -4,6 +4,9 @@
 //! `stock_paper decode <uri> <sender public key hex>` reads one addressed to this identity.
 //! Driven by `oracle/interop_paper.py`, which judges stock's side.
 
+#[path = "support/stamp_policy.rs"]
+mod stamp_policy;
+
 use outrider::{DeliveryAnnounce, LxmfPayload, PropagationMessage, prepare_paper_with};
 use retinue::endpoint::Endpoint;
 use retinue::identity::{Identity, PrivateIdentity};
@@ -49,10 +52,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         ["decode", uri, sender] => {
             // Opened as a fetched message is, through the registered delivery destination.
-            let endpoint = Endpoint::with_network_stamp_policy(
-                me.clone(),
-                retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
-            );
+            let endpoint =
+                Endpoint::with_network_stamp_policy(me.clone(), stamp_policy::stock_policy());
             outrider::register_delivery(&endpoint, &DeliveryAnnounce::named(b"Outrider Paper"))?;
             let (message, _) = PropagationMessage::from_uri(uri, outrider::PAPER_MDU)?
                 .decrypt_for(&endpoint, outrider::DEFAULT_MAX_MESSAGE_BYTES)?;

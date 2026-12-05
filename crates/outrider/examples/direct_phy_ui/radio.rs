@@ -1,5 +1,8 @@
 //! The two direct-PHY radios, each driving its own Retinue endpoint.
 
+#[path = "../support/stamp_policy.rs"]
+mod stamp_policy;
+
 use std::io;
 use std::sync::Arc;
 use std::time::Duration;
@@ -59,11 +62,11 @@ impl RadioPair {
 
         let left = Arc::new(Endpoint::with_network_stamp_policy(
             left_identity.clone(),
-            retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+            stamp_policy::stock_policy(),
         ));
         let right = Arc::new(Endpoint::with_network_stamp_policy(
             right_identity.clone(),
-            retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+            stamp_policy::stock_policy(),
         ));
         let frame_limit = left_radio.max_frame_len().min(right_radio.max_frame_len());
         let logical_mtu = frame_limit - ifac.as_ref().map_or(0, Ifac::size);

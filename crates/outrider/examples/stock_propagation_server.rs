@@ -4,6 +4,9 @@
 //! changes and `LINK_CLOSED` as each link ends, so a gate can match the stock side's view
 //! against the node's.
 
+#[path = "support/stamp_policy.rs"]
+mod stamp_policy;
+
 #[path = "support/mixed_bridge.rs"]
 mod mixed_bridge;
 
@@ -108,7 +111,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     ));
     let endpoint = Arc::new(Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&NODE_SEED),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stamp_policy::stock_policy(),
     ));
     let address = endpoint.listen_tcp("127.0.0.1:0".parse()?).await?;
     let bridged = mixed_bridge::attach_bridge(&endpoint).await?;

@@ -4,6 +4,9 @@
 //! The first submission works from a stale copy of the node's announce whose cost reads 0,
 //! as a client holding an announce from before the node raised its cost would.
 
+#[path = "support/stamp_policy.rs"]
+mod stamp_policy;
+
 use outrider::PropagationCost;
 use outrider::StampCost;
 use std::sync::Arc;
@@ -82,7 +85,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let sender = PrivateIdentity::from_secret_bytes(&SENDER_SEED);
     let endpoint = Arc::new(Endpoint::with_network_stamp_policy(
         sender.clone(),
-        retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
+        stamp_policy::stock_policy(),
     ));
     let address = endpoint.listen_tcp("127.0.0.1:0".parse()?).await?;
     endpoint.enable_routing();

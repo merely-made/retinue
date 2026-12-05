@@ -9,7 +9,7 @@ resources. An outrider rides ahead of the party to scout and carry word.
 Not affiliated with or endorsed by the Reticulum or LXMF projects.
 
 **Status: codec, opportunistic/direct delivery, and captured propagation lane implemented.**
-The current oracle uses signed LXMF 1.3.0 and RNS 1.6.0 wheels. The
+The current oracle uses signed LXMF 1.3.2 and RNS 1.6.2 wheels. The
 [protocol refresh](../../design_docs/2026-11-17_reticulum_protocol_refresh.md)
 adds fractional delivery and propagation costs, with reciprocal stock exchanges.
 Public delivery cost fields use `StampCost`; configured propagation amounts

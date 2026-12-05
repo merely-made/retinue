@@ -107,8 +107,11 @@ fractional admission.
 
 Read from the PyPI wheels `rns-1.6.2-py3-none-any.whl` (`37257114…db200e16`) and
 `lxmf-1.3.2-py3-none-any.whl` (`4246d790…69e8f9`), diffed against 1.6.1 and 1.3.1.
-Neither has been checked against a signed manifest, so `requirements.txt` still pins
-1.6.0 and 1.3.0.
+The same day both came over Reticulum through `rngit`, with manifests signed by
+`bc7291552be7a58f361522990465165c` (`rns_1.6.2.rsm` `aa02cfee…ba68b50c04`,
+`lxmf_1.3.2.rsm` `ae6cbec7…ea06ce62915`); both wheels are byte-identical to PyPI's.
+`requirements.txt` now pins them. Receipt:
+`Code/testing/murm/testing/receipts/rns-1.6.2-signed-intake`.
 
 What changed upstream, and what Retinue does about it:
 
@@ -147,7 +150,14 @@ What changed upstream, and what Retinue does about it:
 
 The interop matrix pins stock's enforcement switches in code so its fixed cases keep
 1.6.1's rules on any stock version. Its default-policy cases now need stock 1.6.2.
-None of this has been run against stock 1.6.2 yet.
+
+Outrider's oracle examples take the defaults of the stock release named by
+`RETINUE_STOCK_RNS`, 1.6.2 when unset (`examples/support/stamp_policy.rs`). Postilion's
+`StationConfig` carries `network_stamps`, 1.6.2's by default, and an optional
+`stamp_storage` that keeps the mined destination stamp across restarts. The Signalman
+terminal sets them from `SIGNALMAN_STAMP_POLICY` and `SIGNALMAN_STAMP_STORAGE`.
+In-process tests keep `rns_1_6_0()`: they test delivery, not stamps, and a 1.6.2
+destination stamp costs about 2^23.5 hashes.
 
 ## Evidence
 
