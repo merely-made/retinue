@@ -36,7 +36,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(StampCost::from_fp(args[i].parse()?))
     };
     let policy = if args[1] == "default" {
-        // The stock 1.6.1 defaults; only enforcement is chosen.
+        // The stock 1.6.2 defaults; only enforcement is chosen.
         NetworkStampPolicy {
             enforce: args[2] == "enforce",
             ..Default::default()
@@ -53,7 +53,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             link_cost: cost(5)?,
             generation_timeout: Duration::from_secs(3),
             max_attempts: 10_000_000,
-            ..Default::default()
+            ..NetworkStampPolicy::rns_1_6_1()
         }
     };
     endpoint.set_network_stamp_policy(policy);
