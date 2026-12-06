@@ -107,13 +107,6 @@ holders = [
 ]
 
 [[duplicate]]
-crate = "getrandom"
-copies = ["0.2.17 from crates.io", "0.4.3 from crates.io"]
-holders = [
-  { holds = "0.2.17", holder = "ring 0.17.14", class = "latest" },
-]
-
-[[duplicate]]
 crate = "heapless"
 copies = ["0.8.0 from crates.io", "0.9.4 from crates.io"]
 holders = [
@@ -173,7 +166,7 @@ holders = [
   { holds = "2.0.119", holder = "embassy-executor-macros 0.8.0", class = "latest" },
   { holds = "2.0.119", holder = "enumset_derive 0.15.1", class = "latest" },
   { holds = "2.0.119", holder = "esp-hal-procmacros 0.23.0", class = "latest" },
-  { holds = "2.0.119", holder = "jiff-static 0.2.46", class = "drops it", newer = "1.0.3" },
+  { holds = "2.0.119", holder = "jiff-static 0.2.46", class = "drops it", newer = "1.1.0" },
   { holds = "2.0.119", holder = "riscv-macros 0.3.0", class = "still needs it", newer = "0.4.1" },
   { holds = "2.0.119", holder = "riscv-rt-macros 0.6.1", class = "still needs it", newer = "0.7.0" },
   { holds = "2.0.119", holder = "strum_macros 0.27.2", class = "still needs it", newer = "0.28.0" },
@@ -189,11 +182,4 @@ crate = "windows-link"
 copies = ["0.100.0 from crates.io", "0.2.1 from crates.io"]
 holders = [
   { holds = "0.2.1", holder = "windows-sys 0.61.2", class = "drops it", newer = "0.101.0" },
-]
-
-[[duplicate]]
-crate = "windows-sys"
-copies = ["0.52.0 from crates.io", "0.61.2 from crates.io"]
-holders = [
-  { holds = "0.52.0", holder = "ring 0.17.14", class = "latest" },
 ]
