@@ -401,4 +401,11 @@ impl Endpoint {
         super::discovery::broadcast_path_request(&self.shared, dest, &tag);
         true
     }
+
+    /// Whether a live route to `dest` is known. A path request is answered with an announce,
+    /// which fills it; poll this after [`request_path`](Self::request_path) to learn when a
+    /// link request will go out the routed interface rather than by broadcast.
+    pub fn has_path(&self, dest: AddressHash) -> bool {
+        self.shared.path_iface(dest).is_some()
+    }
 }
