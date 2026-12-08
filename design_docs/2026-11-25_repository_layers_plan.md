@@ -24,7 +24,7 @@ inside the current repositories first? Answer: "Three layers (Recommended)".
 | Layer | What it owns | Members | Rust lines |
 | --- | --- | --- | --- |
 | Replication | What a signed log is, how it is stored, processed, verified and reconciled. No carrier. | `p2mere-core`, `-store`, `-sync` (the protocol), `-stream`, `-encryption`, `-auth`, `-spaces`; `stickleback` from Eidetic | ~63k |
-| Peer | Carriers, sessions, admission, release-log carriage, conversations | `mere-transport`; `p2mere-net` and `p2mere-discovery` as the iroh carrier and gossip; `murm-sync` as the one session layer; `murm-webrtc`, `murm-i2p`, `retained-repair`, `transport-conformance`; `murm-resolve`, `murm-holder`; `murm`, `mere-comms`, `murm-ocapn` | ~66k |
+| Peer | Carriers, sessions, admission, release-log carriage, conversations | `mere-transport` (with `IrohTransport` as the iroh carrier); `murm-overlay` (address book, gossip, discovery manager, mDNS, moved from `p2mere-net`) over `p2mere-discovery`; `murm-sync` as the one session layer; (Amended 2026-12-08 by murm_under_p2mere A4, D12 and D14: this row named `p2mere-net` as the iroh carrier and gossip.) `murm-webrtc`, `murm-i2p`, `retained-repair`, `transport-conformance`; `murm-resolve`, `murm-holder`; `murm`, `mere-comms`, `murm-ocapn` | ~66k |
 | Mesh | Reticulum, LXMF, radios, boards, device apps | `retinue`, `outrider`, `pipit`, `retinue-sim`, `truchman`, oracles, fuzz; `tulle`, `selvage`, `seneschal`, `radio-hand`, `radio-face`, `radio-mirror`, `postilion`, `station-custody`; firmware, vendor, `linkboy`, `signalman`, `signalman-desktop`, benches, `iroh-control` | ~200k, plus 36k vendored |
 
 Edges between layers:
@@ -215,6 +215,10 @@ Read from `origin/main` across `Code/repos`.
   Murm can sit beside it: admitted external ALPN handlers, a store-agnostic
   address book, the shutdown drain, per-instance sync ids. Release-log D8
   ranks coherence across carriers other than iroh as stack-defining.
+  (Resolved 2026-12-07 by murm_under_p2mere B4: `JoinedSpace` runs on
+  `StreamSync` live mode on any carrier, the overlay's sync manager and its
+  `LogSync` patches are deleted, and the kept `net` modules are
+  `murm-overlay`.)
 - **The log domain is split four ways.** P2mere holds the model and the sync
   protocol. Stickleback holds validated storage, causal processing and
   `verify_edition_chain`, and is the only Eidetic crate that depends on
@@ -374,10 +378,13 @@ Left by the cut:
   to it arrive by hand or not at all.
 - **One session layer.** `StreamSync` has no live mode, and `JoinedSpace`
   still runs `p2mere-net`'s iroh-bound log sync. One layer with iroh as one
-  carrier would retire the `net` patches above.
+  carrier would retire the `net` patches above. (Landed 2026-12-07,
+  murm_under_p2mere B2 and B4.)
 - **Order.** `p2mere-net` can leave P2mere only once Graphshell, Isocosm and
   Knot-editor stop naming it directly (consolidation T2–T5). Stickleback
-  does not move (D5).
+  does not move (D5). (Overtaken 2026-12-02 by murm_under_p2mere D12: the
+  kept modules moved into Murm before those consumers moved, and the fork
+  dropped its `net` crate.)
 - **Not yet judged.** Whether Gemot's `verify_site_log` duplicates
   Stickleback's editions. Whether Signalman's own message layer (about 1k
   lines, plus a 246-line adapter) duplicates `mere-comms`.
