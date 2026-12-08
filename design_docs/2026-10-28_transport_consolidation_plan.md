@@ -23,11 +23,16 @@ family's other admitted services onto its setup gate.
 
 ## Boundary
 
-- **Transport is Murm's:** binding endpoints (the iroh `Endpoint`, p2panda-net's
-  `Endpoint`, `Gossip` and `LogSync`), ALPN registration, tickets and peer routes,
-  relays, blob carriage on the wire, WebRTC, Reticulum and I2P carriers, and
-  transport diagnostics. `mere-transport`'s `P2pandaTransport` is the endpoint
-  authority; `Transport` gives ALPN-scoped byte streams.
+- **Transport is Murm's:** binding endpoints (the iroh `Endpoint`, and the
+  address book, gossip, discovery and mDNS that ride on it), ALPN registration,
+  tickets and peer routes, relays, blob carriage on the wire, WebRTC, Reticulum
+  and I2P carriers, and transport diagnostics. `mere-transport`'s
+  `IrohTransport` is the iroh endpoint authority; `murm-overlay` holds the
+  address book, gossip, discovery and mDNS as tenants on the endpoint it binds;
+  `Transport` gives ALPN-scoped byte streams. (Amended 2026-12-08 by
+  murm_under_p2mere A4: this sentence named `P2pandaTransport`, which bound the
+  endpoint inside p2panda-net. A4 deleted it, D12 and D14 moved p2panda-net's
+  kept modules into `murm-overlay`, and B4 deleted its `LogSync` path.)
 - **p2panda-core is not transport.** `Operation`, `Header`, `Hash`, `SigningKey`,
   `Topic`, the CBOR codec, prune flags and the p2panda-store traits are the
   replication vocabulary that Stickleback and the domain crates speak. Gemot,
@@ -36,7 +41,11 @@ family's other admitted services onto its setup gate.
   model behind a network crate.
 - **Network sessions are Murm's.** T7 moves `JoinedSpace`, `SyncedSpace` and
   the transport address book from Stickleback into `murm-sync`. A host injects
-  `(Endpoint, Gossip)` from `P2pandaTransport::sync_parts()`. Eidetic retains
+  `(Endpoint, Gossip)` from `P2pandaTransport::sync_parts()` (since
+  murm_under_p2mere B4, 2026-12-07: a `SpaceHost` and `GossipPeers` from the
+  iroh overlay host's `space_parts()`, or off iroh a `SpaceHost` with a
+  `PeerList` or `AnnouncedPeers`; `JoinedSpace` runs `StreamSync` on any
+  carrier). Eidetic retains
   its store and policy-before-insert processor; domain closures still decide
   admission. This revises the source home of the earlier join ceremony while
   preserving its single implementation and shutdown ordering.
