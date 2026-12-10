@@ -31,8 +31,9 @@ pub trait ReadingSigner: Send + Sync {
     /// Proof of whose key this is, carried beside every reading and not read
     /// here.
     fn attestation(&self) -> Vec<u8>;
-    /// An Ed25519 signature over exactly `message`.
-    fn sign(&self, message: &[u8]) -> [u8; 64];
+    /// An Ed25519 signature over exactly `message`, or why its holder
+    /// refused ([`SealError::Refused`]).
+    fn sign(&self, message: &[u8]) -> Result<[u8; 64], SealError>;
 }
 
 #[derive(Serialize, Deserialize)]
@@ -71,6 +72,8 @@ pub enum SealError {
     BadSignature,
     /// The record is not a station reading.
     WrongSchema(String),
+    /// The signer refused: its key is held elsewhere and was not reached.
+    Refused(String),
 }
 
 impl fmt::Display for SealError {
@@ -80,6 +83,7 @@ impl fmt::Display for SealError {
             Self::BadKey => f.write_str("the signing key is not an Ed25519 public key"),
             Self::BadSignature => f.write_str("the signature does not cover this reading"),
             Self::WrongSchema(schema) => write!(f, "{schema} is not {SCHEMA}"),
+            Self::Refused(error) => write!(f, "the readings key did not sign: {error}"),
         }
     }
 }
@@ -126,7 +130,7 @@ impl SignedReading {
         })
         .map_err(malformed)?;
         Ok(Self {
-            signature: signer.sign(&message(&record)),
+            signature: signer.sign(&message(&record))?,
             key: signer.key(),
             attestation: signer.attestation(),
             record,

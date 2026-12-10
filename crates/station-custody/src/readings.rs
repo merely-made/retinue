@@ -16,11 +16,12 @@
 //! costs the station its route and nothing else.
 
 use std::fmt;
+use std::sync::Arc;
 
 use insigne::{CheckFault, DerivedKeyAttestation};
 use p2panda_core::cbor::{decode_cbor_strict, encode_cbor};
 use personae::carry::DeviceId;
-use personae::{Ed25519Keypair, IdentityError, IdentityProvider};
+use personae::{IdentityError, IdentityProvider};
 
 /// The wallet namespace readings keys are derived under.
 pub(crate) const READINGS_NAMESPACE: &str = "mere/signalman/station-readings/v1/";
@@ -30,12 +31,14 @@ pub(crate) fn readings_salt(device_id: DeviceId) -> Vec<u8> {
     [READINGS_NAMESPACE.as_bytes(), device_id.as_uuid().as_bytes()].concat()
 }
 
-/// Signs the readings one station records.
+/// Signs the readings one station records, where `keys` holds the key: in
+/// djinn for a real station (dramatis persona document D106).
 #[derive(Clone)]
 pub struct SitedStationReadingSigner {
     device_id: DeviceId,
-    keypair: Ed25519Keypair,
+    public_key: [u8; 32],
     attestation: DerivedKeyAttestation,
+    keys: Arc<dyn IdentityProvider>,
 }
 
 impl fmt::Debug for SitedStationReadingSigner {
@@ -49,20 +52,21 @@ impl fmt::Debug for SitedStationReadingSigner {
 
 impl SitedStationReadingSigner {
     /// The readings key of station `device_id`, from a provider holding it:
-    /// what [`crate::DjinnStationAuthority::release_readings`] returns, or a
+    /// what [`crate::DjinnStationAuthority::readings_keys`] returns, or a
     /// wallet in tests.
     ///
     /// # Errors
     /// When the provider does not hold that key or cannot attest it.
     pub fn derive(
-        provider: &dyn IdentityProvider,
+        provider: Arc<dyn IdentityProvider>,
         device_id: DeviceId,
     ) -> Result<Self, IdentityError> {
-        let salt = readings_salt(device_id);
+        let attestation = provider.attest_derived_key(&readings_salt(device_id))?;
         Ok(Self {
             device_id,
-            keypair: provider.derive_keypair(&salt)?,
-            attestation: provider.attest_derived_key(&salt)?,
+            public_key: *attestation.derived(),
+            attestation,
+            keys: provider,
         })
     }
 
@@ -73,7 +77,7 @@ impl SitedStationReadingSigner {
 
     /// The Ed25519 public key its signatures verify against.
     pub fn public_key(&self) -> [u8; 32] {
-        self.keypair.public_key().to_bytes()
+        self.public_key
     }
 
     /// The master's attestation of this key, as it travels beside a reading.
@@ -85,8 +89,17 @@ impl SitedStationReadingSigner {
     }
 
     /// An Ed25519 signature over exactly `message`.
-    pub fn sign(&self, message: &[u8]) -> [u8; 64] {
-        self.keypair.sign(message).to_bytes()
+    ///
+    /// # Errors
+    /// When the key's holder refuses or signs with another key.
+    pub fn sign(&self, message: &[u8]) -> Result<[u8; 64], IdentityError> {
+        let (key, signature) = self.keys.sign_derived(&readings_salt(self.device_id), message)?;
+        if key != self.public_key {
+            return Err(IdentityError::DerivationFailed(
+                "the readings key's holder signed with another key".into(),
+            ));
+        }
+        Ok(signature)
     }
 }
 
@@ -153,7 +166,7 @@ mod tests {
     use ostiary::declaration::{SaltPattern, SaltUse};
     use personae::InMemoryProvider;
     use station_route::{
-        BoardId, Cadence, Measure, Reading, ReadingSigner, StationConfig, StationRoute,
+        BoardId, Cadence, Measure, Reading, ReadingSigner, SealError, StationConfig, StationRoute,
     };
 
     use super::*;
@@ -172,8 +185,8 @@ mod tests {
             self.0.attestation().unwrap()
         }
 
-        fn sign(&self, message: &[u8]) -> [u8; 64] {
-            self.0.sign(message)
+        fn sign(&self, message: &[u8]) -> Result<[u8; 64], SealError> {
+            self.0.sign(message).map_err(|error| SealError::Refused(error.to_string()))
         }
     }
 
@@ -182,7 +195,7 @@ mod tests {
     }
 
     fn readings(seed: u8, device_id: DeviceId) -> SitedStationReadingSigner {
-        SitedStationReadingSigner::derive(&wallet(seed), device_id).unwrap()
+        SitedStationReadingSigner::derive(Arc::new(wallet(seed)), device_id).unwrap()
     }
 
     fn issuer(seed: u8) -> [u8; 32] {
@@ -212,7 +225,7 @@ mod tests {
         let issuer = issuer(0x5a);
         // The credential names the same wallet a verifier checks against.
         let credential =
-            SitedStationCredential::derive_for_device(&wallet(0x5a), device_id).unwrap();
+            SitedStationCredential::derive_for_device(Arc::new(wallet(0x5a)), device_id).unwrap();
         assert_eq!(credential.issuer_public_key(), issuer);
         verify_reading_key(&signed.attestation, &signed.key, issuer, device_id).unwrap();
 
@@ -256,7 +269,7 @@ mod tests {
         let salt = readings_salt(device_id);
         assert!(salt.starts_with(READINGS_NAMESPACE.as_bytes()));
         let declared = SaltUse::wallet(SaltPattern::Prefix(READINGS_NAMESPACE.into()));
-        assert!(declaration().custody.salts.contains(&declared));
+        assert!(declaration().custody.acts.contains(&declared));
         let released = station_salts(device_id);
         assert!(!released.is_empty());
         assert!(released.iter().all(|other| !other.starts_with(READINGS_NAMESPACE.as_bytes())));

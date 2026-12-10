@@ -31,10 +31,10 @@ impl DjinnStationAuthority {
         &self,
         device: DeviceId,
         realm: &str,
-    ) -> Result<RetainedKeys, CustodyClientError> {
+    ) -> Result<StationKeys, CustodyClientError> {
         let salt = personae::sennet::station_salt(device.as_uuid().as_bytes(), realm)
             .map_err(CustodyClientError::Release)?;
-        self.with_client(|client| client.release(KeySource::Wallet, vec![salt]))
+        self.released(vec![salt])
     }
     /// Verify a scoped release and start watching custody before returning a
     /// public node number. A lock/loss permanently closes this connection.

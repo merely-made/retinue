@@ -66,7 +66,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         ostiary::declaration::CustodyOperation::Sign,
                     ]
                     .into(),
-                    salts: vec![ostiary::declaration::SaltUse::wallet(
+                    secrets: vec![ostiary::declaration::SaltUse::wallet(
                         ostiary::declaration::SaltPattern::Prefix("mere.signalman.".into()),
                     )],
                     ..Default::default()

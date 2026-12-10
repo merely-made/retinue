@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 #[path = "station_claim/lifecycle.rs"]
 mod lifecycle;
 
-use personae::RetainedKeys;
+use personae::IdentityProvider;
 use postilion::control::first_owner::{
     ClaimOutcome, FirstOwnerController, UsbFirstOwnerConfig, UsbFirstOwnerTransport,
     v4_usb_claim_plan,
@@ -201,9 +201,9 @@ fn initialize_controller_scope(authority_root: &Path) -> Result<(), Box<dyn Erro
 }
 
 /// `init`, with the release supplied: djinn's in production, a test's own.
-fn initialize_controller_scope_with(
+fn initialize_controller_scope_with<P: IdentityProvider>(
     authority_root: &Path,
-    release: impl FnOnce(&[u8]) -> Result<RetainedKeys, Box<dyn Error>>,
+    release: impl FnOnce(&[u8]) -> Result<P, Box<dyn Error>>,
 ) -> Result<(), Box<dyn Error>> {
     let scope = uuid::Uuid::new_v4();
     let provider = release(scope.as_bytes())?;
@@ -221,8 +221,8 @@ fn initialize_controller_scope_with(
     Ok(())
 }
 
-/// The controller's keys for `scope`, released by djinn from the wallet.
-fn released_controller(scope: &[u8]) -> Result<RetainedKeys, Box<dyn Error>> {
+/// The controller's secrets for `scope`, released by djinn from the wallet.
+fn released_controller(scope: &[u8]) -> Result<station_custody::StationKeys, Box<dyn Error>> {
     DjinnStationAuthority::default()
         .release_controller(scope)
         .map_err(|error| match error.is_pending() {
@@ -368,12 +368,9 @@ mod tests {
     #[test]
     fn init_creates_one_scope_from_released_controller_keys() {
         let root = tempdir().unwrap();
-        let wallet = personae::InMemoryProvider::from_seed([0x4a; 32]);
-        let release = |scope: &[u8]| -> Result<RetainedKeys, Box<dyn Error>> {
-            Ok(RetainedKeys::capture(
-                &wallet,
-                &station_custody::controller_salts(scope),
-            )?)
+        // The wallet stands in for djinn's release of the controller secrets.
+        let release = |_scope: &[u8]| -> Result<personae::InMemoryProvider, Box<dyn Error>> {
+            Ok(personae::InMemoryProvider::from_seed([0x4a; 32]))
         };
 
         initialize_controller_scope_with(root.path(), release).unwrap();

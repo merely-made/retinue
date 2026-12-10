@@ -22,6 +22,7 @@ use postilion::management::ManagementSnapshot;
 use station_custody::{DjinnStationAuthority, SIGNALMAN_APP, SitedStationReadingSigner};
 use station_route::{
     Approved, BoardId, Cadence, Measure, Offer, Pending, Reading, ReadingSigner, RequestId,
+    SealError,
     ServeError, offering,
     StationConfig, StationRoute,
 };
@@ -207,19 +208,19 @@ impl ReadingSigner for ReadingsKey {
         self.attestation.clone()
     }
 
-    fn sign(&self, message: &[u8]) -> [u8; 64] {
-        self.key.sign(message)
+    fn sign(&self, message: &[u8]) -> Result<[u8; 64], SealError> {
+        self.key.sign(message).map_err(|error| SealError::Refused(error.to_string()))
     }
 }
 
 /// Ask Djinn for the readings key, apart from the station's own (D6), and
-/// set the route up signing with it.
+/// set the route up signing with it there (dramatis persona document D106).
 fn mount(settings: &StationSettings, opened: &OpenedStation) -> Result<Mounted, String> {
-    let released = opened
+    let keys = opened
         .authority
-        .release_readings(opened.device_id)
-        .map_err(|error| format!("Djinn did not release the readings key: {error}"))?;
-    let key = SitedStationReadingSigner::derive(&released, opened.device_id)
+        .readings_keys(opened.device_id)
+        .map_err(|error| format!("Djinn did not grant the readings key: {error}"))?;
+    let key = SitedStationReadingSigner::derive(Arc::new(keys), opened.device_id)
         .map_err(|error| format!("the readings key could not be derived: {error}"))?;
     let attestation = key
         .attestation()

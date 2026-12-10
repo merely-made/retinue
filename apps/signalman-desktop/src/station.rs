@@ -346,7 +346,7 @@ async fn open_station_with_authority(
     let released = authority
         .release_station(device_id)
         .map_err(|error| format!("station identity is pending: {error}"))?;
-    let credential = SitedStationCredential::derive_for_device(&released, device_id)
+    let credential = SitedStationCredential::derive_for_device(Arc::new(released), device_id)
         .map_err(|error| format!("station credential derivation failed: {error}"))?;
     let now_ms = unix_time_ms().map_err(|error| format!("station clock failed: {error}"))?;
     credential
