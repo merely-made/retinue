@@ -54,12 +54,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     let storage_key = djinn
         .release_storage(storage_salt.clone())
         .map_err(pending)?
-        .derive_keypair(&storage_salt)?
-        .to_seed();
-    let storage = SealedRecordStorage::open_with_key(&args.station_root, storage_key);
+        .derive_secret(&storage_salt)?;
+    let storage = SealedRecordStorage::open_with_key(&args.station_root, *storage_key);
     refuse_existing_head(storage.clone(), &args.record)?;
 
-    let credential = SitedStationCredential::derive_for_device(&released, device_id)?;
+    let credential =
+        SitedStationCredential::derive_for_device(std::sync::Arc::new(released), device_id)?;
     let grant = credential.issue_remote_auth_grant(
         &djinn,
         device_id,

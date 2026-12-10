@@ -6,10 +6,11 @@
 
 //! The wallet acts a station port asks of djinn (dramatis repo plan, D17).
 //!
-//! Station custody holds no wallet. It derives a station's credential from the
-//! station-scoped keys djinn releases ([`station_salts`]), and asks djinn to
-//! sign the station's grant and to revoke it; the wallet's seed never leaves
-//! djinn. [`StationAuthority`] is that seam, and [`DjinnStationAuthority`] is
+//! Station custody holds no wallet. It builds a station's credential from the
+//! station-scoped secrets djinn releases ([`station_salts`]), has djinn sign
+//! with the station's control and readings keys ([`StationKeys`]), and asks
+//! djinn to sign the station's grant and to revoke it; the wallet's seed and
+//! every keypair stay in djinn (dramatis persona document D92, D106). [`StationAuthority`] is that seam, and [`DjinnStationAuthority`] is
 //! its one production implementation, over graphshell's custody client.
 
 use std::io;
@@ -24,34 +25,40 @@ use ostiary::declaration::{
     AppDeclaration, CustodyOperation, CustodyUse, NamePattern, SaltPattern, SaltUse,
 };
 use sporran::station_grant::{SitedStationGrantError, SitedStationGrantRequest};
-use personae::RetainedKeys;
 use personae::carry::{DeviceGrantSet, DeviceId, RemoteAuthRevocationOutcome};
 
 mod sennet;
+mod station_keys;
 mod tucket;
 pub use sennet::ReleasedSennetStation;
+pub use station_keys::StationKeys;
 pub use tucket::{ReleasedTucketStation, StationCustodyLease, TucketCustodyLease};
 
 /// The application name Signalman connects to djinn as.
 pub const SIGNALMAN_APP: &str = "signalman";
 
-/// The wallet namespaces a sited station's keys come from: the Reticulum
-/// station and controller roots, a station's control, storage and readings,
-/// and the Tucket and Sennet station seeds (`personae::reticulum`, `tucket`,
-/// `sennet`; the readings namespace is this crate's).
-const STATION_NAMESPACES: [&str; 7] = [
+/// The wallet namespaces djinn releases as secrets: the Reticulum station
+/// and controller roots, a station's storage, and the Tucket and Sennet
+/// station seeds (`personae::reticulum`, `tucket`, `sennet`; D106).
+const SECRET_NAMESPACES: [&str; 5] = [
     "mere.castellan.reticulum.station/v1",
     "mere.castellan.reticulum.controller/v1",
-    "mere/signalman/sited-station-control/v1/",
     "mere/signalman/sited-station-storage/v1/",
-    crate::readings::READINGS_NAMESPACE,
     "mere.signalman.tucket.station/v1/",
     "mere.signalman.sennet.station/v1/",
 ];
 
+/// The wallet namespaces whose keys djinn attests and signs with: a
+/// station's control and readings (the readings namespace is this crate's).
+const SIGNING_NAMESPACES: [&str; 2] = [
+    "mere/signalman/sited-station-control/v1/",
+    crate::readings::READINGS_NAMESPACE,
+];
+
 /// What Signalman declares on every custody hello (Mere's capability door
-/// D24): its status and lock, wallet releases from the station namespaces,
-/// and the station grant and device revocation djinn performs for it.
+/// D24): its status and lock, wallet secrets and signatures from the station
+/// namespaces, and the station grant and device revocation djinn performs
+/// for it.
 pub fn declaration() -> AppDeclaration {
     AppDeclaration {
         routes: vec![NamePattern::exact(castellan_client::custody::CUSTODY_ROUTE)],
@@ -60,11 +67,17 @@ pub fn declaration() -> AppDeclaration {
                 CustodyOperation::Status,
                 CustodyOperation::WatchLock,
                 CustodyOperation::Release,
+                CustodyOperation::Attest,
+                CustodyOperation::Sign,
                 CustodyOperation::IssueStationGrant,
                 CustodyOperation::RevokeDevice,
             ]
             .into(),
-            salts: STATION_NAMESPACES
+            secrets: SECRET_NAMESPACES
+                .iter()
+                .map(|namespace| SaltUse::wallet(SaltPattern::Prefix((*namespace).into())))
+                .collect(),
+            acts: SIGNING_NAMESPACES
                 .iter()
                 .map(|namespace| SaltUse::wallet(SaltPattern::Prefix((*namespace).into())))
                 .collect(),
@@ -74,15 +87,12 @@ pub fn declaration() -> AppDeclaration {
     }
 }
 
-/// The salts a station's credential derives from: its Reticulum material and
-/// its control signer. These are what djinn releases for one station. The
-/// readings key is released apart ([`DjinnStationAuthority::release_readings`]),
-/// so a station opens whether or not that key is granted.
+/// The salts djinn releases for one station: its Reticulum identity. Its
+/// control key signs in djinn and is not released (D106); its readings key
+/// is asked for apart ([`DjinnStationAuthority::readings_keys`]), so a
+/// station opens whether or not that key is granted.
 pub fn station_salts(device_id: DeviceId) -> Vec<Vec<u8>> {
-    let scope = device_id.as_uuid().as_bytes();
-    let mut salts = personae::reticulum::station_salts(scope).to_vec();
-    salts.push(personae::reticulum::station_control_salt(scope));
-    salts
+    personae::reticulum::station_salts(device_id.as_uuid().as_bytes()).to_vec()
 }
 
 /// The salts a first-owner controller derives from, for one scope.
@@ -126,10 +136,16 @@ impl DjinnStationAuthority {
         &self,
         device_id: DeviceId,
         realm: &str,
-    ) -> Result<RetainedKeys, CustodyClientError> {
+    ) -> Result<StationKeys, CustodyClientError> {
         let salt = personae::tucket::station_salt(device_id.as_uuid().as_bytes(), realm)
             .map_err(CustodyClientError::Release)?;
-        self.with_client(|client| client.release(KeySource::Wallet, vec![salt]))
+        self.released(vec![salt])
+    }
+
+    /// The secrets for `salts`, released by djinn from the wallet.
+    fn released(&self, salts: Vec<Vec<u8>>) -> Result<StationKeys, CustodyClientError> {
+        let secrets = self.with_client(|client| client.release(KeySource::Wallet, salts))?;
+        Ok(StationKeys::new(secrets, self.clone()))
     }
     /// djinn at an explicit first-party endpoint.
     pub fn at(endpoint: impl Into<String>) -> Self {
@@ -185,33 +201,38 @@ impl DjinnStationAuthority {
         self.with_client(|client| client.status())
     }
 
-    /// The station-scoped keys for `device_id`, released by djinn (D11).
-    pub fn release_station(&self, device_id: DeviceId) -> Result<RetainedKeys, CustodyClientError> {
-        self.with_client(|client| client.release(KeySource::Wallet, station_salts(device_id)))
+    /// The station-scoped keys for `device_id` (D11): its Reticulum identity
+    /// released as secrets, its control key signing in djinn (D106).
+    pub fn release_station(&self, device_id: DeviceId) -> Result<StationKeys, CustodyClientError> {
+        self.released(station_salts(device_id))
     }
 
-    /// The readings key for `device_id`, in a release of its own: a grant
-    /// that does not cover it refuses this call and no other.
-    pub fn release_readings(
+    /// The keys that sign `device_id`'s readings in djinn, asked for on
+    /// their own: a grant that does not cover the readings key refuses its
+    /// attestation and no other call. Nothing is released.
+    pub fn readings_keys(
         &self,
         device_id: DeviceId,
-    ) -> Result<RetainedKeys, CustodyClientError> {
+    ) -> Result<StationKeys, CustodyClientError> {
         let salt = crate::readings::readings_salt(device_id);
-        self.with_client(|client| client.release(KeySource::Wallet, vec![salt]))
+        let attestation = self.with_client(|client| client.attest(KeySource::Wallet, salt))?;
+        let master = personae::Ed25519PublicKey::from_bytes(attestation.master())
+            .map_err(CustodyClientError::Release)?;
+        let none = castellan_client::custody_client::Secrets { master, secrets: Vec::new() };
+        Ok(StationKeys::new(none, self.clone()))
     }
 
-    /// The key for one station-scoped `salt` (a bench head's storage key).
-    pub fn release_storage(&self, salt: Vec<u8>) -> Result<RetainedKeys, CustodyClientError> {
-        self.with_client(|client| client.release(KeySource::Wallet, vec![salt]))
+    /// The secret for one station-scoped `salt` (a bench head's storage key).
+    pub fn release_storage(&self, salt: Vec<u8>) -> Result<StationKeys, CustodyClientError> {
+        self.released(vec![salt])
     }
 
-    /// The controller-scoped keys for `controller_scope`.
+    /// The controller-scoped secrets for `controller_scope`.
     pub fn release_controller(
         &self,
         controller_scope: &[u8],
-    ) -> Result<RetainedKeys, CustodyClientError> {
-        let salts = controller_salts(controller_scope);
-        self.with_client(|client| client.release(KeySource::Wallet, salts))
+    ) -> Result<StationKeys, CustodyClientError> {
+        self.released(controller_salts(controller_scope))
     }
 }
 
@@ -296,8 +317,11 @@ pub(crate) mod test_support {
                 request.clone(),
                 |spec| {
                     let actions: Vec<&str> = spec.scopes.iter().map(String::as_str).collect();
+                    // The wallet signs as the device authority and, as the
+                    // seed once did, for any persona the grant names.
                     let set = personae::carry::issue_device_grant_set(
-                        self.seed,
+                        &self.provider(),
+                        |_| Ok::<_, personae::delegation::DelegationError>(self.provider()),
                         spec.device_id,
                         spec.delegatee_pubkey,
                         &actions,
@@ -318,7 +342,13 @@ pub(crate) mod test_support {
         }
 
         fn revoke_device(&self, device_id: DeviceId) -> io::Result<RemoteAuthRevocationOutcome> {
-            let statements = revoke_device_certificates(&self.root, self.seed, device_id, 1)?;
+            let statements = revoke_device_certificates(
+                &self.root,
+                &self.provider(),
+                |_| Ok::<_, personae::delegation::DelegationError>(self.provider()),
+                device_id,
+                1,
+            )?;
             let mut roster = load_device_roster(&self.root)?.unwrap_or_else(DeviceRoster::new);
             let already_revoked = roster.revoked.contains(&device_id);
             if !already_revoked {

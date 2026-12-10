@@ -45,7 +45,8 @@ mod readings;
 
 pub use authority::{
     DjinnStationAuthority, ReleasedSennetStation, ReleasedTucketStation, SIGNALMAN_APP, declaration,
-    StationAuthority, StationCustodyLease, TucketCustodyLease, controller_salts, station_salts,
+    StationAuthority, StationCustodyLease, StationKeys, TucketCustodyLease, controller_salts,
+    station_salts,
 };
 pub use control::{
     SITED_STATION_CONTROL_ACK_TITLE, SITED_STATION_CONTROL_TITLE, SitedStationControl,
@@ -235,15 +236,15 @@ pub struct SitedStationCredential {
 }
 
 impl SitedStationCredential {
-    fn derive(provider: &dyn IdentityProvider, device_id: DeviceId) -> Result<Self, IdentityError> {
-        let material = ReticulumStationMaterial::derive(provider, device_id.as_uuid().as_bytes())?;
+    fn derive(provider: Arc<dyn IdentityProvider>, device_id: DeviceId) -> Result<Self, IdentityError> {
+        let material = ReticulumStationMaterial::derive(&provider, device_id.as_uuid().as_bytes())?;
         let mut secret = material.secret_bytes();
         let identity = PrivateIdentity::from_secret_bytes(&secret);
         secret.zeroize();
         Ok(Self {
             identity,
             issuer_public_key: provider.master_public_key().to_bytes(),
-            control_signer: SitedStationControlSigner::derive(provider, device_id)?,
+            control_signer: SitedStationControlSigner::derive(&provider, device_id)?,
         })
     }
 
@@ -252,7 +253,7 @@ impl SitedStationCredential {
     /// The id is persisted only in the host's wallet grant and roster. It is
     /// not a radio location or a device-local account file.
     pub fn derive_for_device(
-        provider: &dyn IdentityProvider,
+        provider: Arc<dyn IdentityProvider>,
         device_id: DeviceId,
     ) -> Result<Self, IdentityError> {
         Self::derive(provider, device_id)
@@ -744,11 +745,11 @@ mod tests {
 
     #[test]
     fn controller_claims_through_a_carrier_without_exposing_or_reusing_station_identity() {
-        let provider = InMemoryProvider::from_seed([0x44; 32]);
+        let provider: Arc<dyn IdentityProvider> = Arc::new(InMemoryProvider::from_seed([0x44; 32]));
         let scope = b"first-owner-controller:west-wall";
         let credential = FirstOwnerCredential::derive(&provider, scope).unwrap();
         let station =
-            SitedStationCredential::derive_for_device(&provider, DeviceId::new()).unwrap();
+            SitedStationCredential::derive_for_device(provider.clone(), DeviceId::new()).unwrap();
         let mut phy = postilion::profile(250_000);
         phy.frequency_hz = 906_875_000;
         phy.tx_power_dbm = 17;
@@ -793,10 +794,10 @@ mod tests {
 
     #[test]
     fn one_persona_and_station_scope_keep_the_same_reticulum_address() {
-        let provider = InMemoryProvider::from_seed([0x44; 32]);
+        let provider: Arc<dyn IdentityProvider> = Arc::new(InMemoryProvider::from_seed([0x44; 32]));
         let device_id = DeviceId::new();
-        let first = SitedStationCredential::derive_for_device(&provider, device_id).unwrap();
-        let second = SitedStationCredential::derive_for_device(&provider, device_id).unwrap();
+        let first = SitedStationCredential::derive_for_device(provider.clone(), device_id).unwrap();
+        let second = SitedStationCredential::derive_for_device(provider.clone(), device_id).unwrap();
 
         assert_eq!(
             first.public_identity().hash(),
@@ -806,9 +807,9 @@ mod tests {
 
     #[test]
     fn station_scopes_cannot_share_a_reticulum_address_accidentally() {
-        let provider = InMemoryProvider::from_seed([0x44; 32]);
-        let first = SitedStationCredential::derive_for_device(&provider, DeviceId::new()).unwrap();
-        let second = SitedStationCredential::derive_for_device(&provider, DeviceId::new()).unwrap();
+        let provider: Arc<dyn IdentityProvider> = Arc::new(InMemoryProvider::from_seed([0x44; 32]));
+        let first = SitedStationCredential::derive_for_device(provider.clone(), DeviceId::new()).unwrap();
+        let second = SitedStationCredential::derive_for_device(provider.clone(), DeviceId::new()).unwrap();
 
         assert_ne!(
             first.public_identity().hash(),
@@ -820,9 +821,9 @@ mod tests {
     fn credential_provisions_a_sealed_head_without_exporting_its_identity() {
         let storage_root = tempdir().unwrap();
         let storage = SealedRecordStorage::open_with_key(storage_root.path(), [0x43; 32]);
-        let provider = InMemoryProvider::from_seed([0x44; 32]);
+        let provider: Arc<dyn IdentityProvider> = Arc::new(InMemoryProvider::from_seed([0x44; 32]));
         let device_id = DeviceId::new();
-        let credential = SitedStationCredential::derive_for_device(&provider, device_id).unwrap();
+        let credential = SitedStationCredential::derive_for_device(provider.clone(), device_id).unwrap();
 
         let head = credential
             .provision_head(storage.clone(), "station/ridge-north.json")
@@ -836,9 +837,9 @@ mod tests {
 
     #[test]
     fn station_config_is_a_typed_injection_not_an_identity_path() {
-        let provider = InMemoryProvider::from_seed([0x44; 32]);
+        let provider: Arc<dyn IdentityProvider> = Arc::new(InMemoryProvider::from_seed([0x44; 32]));
         let credential =
-            SitedStationCredential::derive_for_device(&provider, DeviceId::new()).unwrap();
+            SitedStationCredential::derive_for_device(provider.clone(), DeviceId::new()).unwrap();
         let config = credential.station_config("COM7", "Ridge north");
 
         assert_eq!(config.port, "COM7");
@@ -853,9 +854,9 @@ mod tests {
     fn station_lease_is_egress_only_renews_before_expiry_and_then_fails_closed() {
         let root = tempdir().unwrap();
         let wallet = TestWallet::new(root.path(), 0x5a);
-        let provider = wallet.provider();
+        let provider: Arc<dyn IdentityProvider> = Arc::new(wallet.provider());
         let device_id = DeviceId::new();
-        let credential = SitedStationCredential::derive_for_device(&provider, device_id).unwrap();
+        let credential = SitedStationCredential::derive_for_device(provider.clone(), device_id).unwrap();
 
         let grant = credential
             .issue_remote_auth_grant(wallet.as_ref(), device_id, "Ridge north", 100, 200)
@@ -908,9 +909,9 @@ mod tests {
     fn station_lease_fails_closed_when_the_host_revokes_the_device() {
         let root = tempdir().unwrap();
         let wallet = TestWallet::new(root.path(), 0x5a);
-        let provider = wallet.provider();
+        let provider: Arc<dyn IdentityProvider> = Arc::new(wallet.provider());
         let device_id = DeviceId::new();
-        let credential = SitedStationCredential::derive_for_device(&provider, device_id).unwrap();
+        let credential = SitedStationCredential::derive_for_device(provider.clone(), device_id).unwrap();
         credential
             .issue_remote_auth_grant(wallet.as_ref(), device_id, "Ridge north", 100, 200)
             .unwrap();
@@ -929,9 +930,9 @@ mod tests {
     fn a_replacement_written_after_the_last_accepted_deadline_cannot_revive_a_lease() {
         let root = tempdir().unwrap();
         let wallet = TestWallet::new(root.path(), 0x5a);
-        let provider = wallet.provider();
+        let provider: Arc<dyn IdentityProvider> = Arc::new(wallet.provider());
         let device_id = DeviceId::new();
-        let credential = SitedStationCredential::derive_for_device(&provider, device_id).unwrap();
+        let credential = SitedStationCredential::derive_for_device(provider.clone(), device_id).unwrap();
         credential
             .issue_remote_auth_grant(wallet.as_ref(), device_id, "Ridge north", 100, 200)
             .unwrap();
@@ -958,9 +959,9 @@ mod tests {
     fn commissioning_refuses_a_credential_from_another_persona() {
         let root = tempdir().unwrap();
         let wallet = TestWallet::new(root.path(), 0x5a);
-        let foreign_provider = InMemoryProvider::from_seed([0x77; 32]);
+        let foreign_provider: Arc<dyn IdentityProvider> = Arc::new(InMemoryProvider::from_seed([0x77; 32]));
         let credential =
-            SitedStationCredential::derive_for_device(&foreign_provider, DeviceId::new()).unwrap();
+            SitedStationCredential::derive_for_device(foreign_provider.clone(), DeviceId::new()).unwrap();
 
         let error = credential
             .issue_remote_auth_grant(wallet.as_ref(), DeviceId::new(), "Ridge north", 100, 200)

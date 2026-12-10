@@ -574,9 +574,9 @@ mod tests {
         let wallet = tempdir().unwrap();
         let storage_root = tempdir().unwrap();
         let custodian = TestWallet::new(wallet.path(), 0x5a);
-        let provider = custodian.provider();
+        let provider: std::sync::Arc<dyn personae::IdentityProvider> = std::sync::Arc::new(custodian.provider());
         let device_id = DeviceId::new();
-        let credential = SitedStationCredential::derive_for_device(&provider, device_id).unwrap();
+        let credential = SitedStationCredential::derive_for_device(provider.clone(), device_id).unwrap();
         let grant = credential
             .issue_remote_auth_grant(custodian.as_ref(), device_id, "Ridge north", 100, 200)
             .unwrap();
@@ -615,9 +615,9 @@ mod tests {
         let wallet = tempdir().unwrap();
         let storage_root = tempdir().unwrap();
         let custodian = TestWallet::new(wallet.path(), 0x5a);
-        let provider = custodian.provider();
+        let provider: std::sync::Arc<dyn personae::IdentityProvider> = std::sync::Arc::new(custodian.provider());
         let device_id = DeviceId::new();
-        let credential = SitedStationCredential::derive_for_device(&provider, device_id).unwrap();
+        let credential = SitedStationCredential::derive_for_device(provider.clone(), device_id).unwrap();
         let grant = credential
             .issue_remote_auth_grant(custodian.as_ref(), device_id, "Ridge north", 100, 200)
             .unwrap();
@@ -648,9 +648,9 @@ mod tests {
         let wallet = tempdir().unwrap();
         let storage_root = tempdir().unwrap();
         let custodian = TestWallet::new(wallet.path(), 0x5a);
-        let provider = custodian.provider();
+        let provider: std::sync::Arc<dyn personae::IdentityProvider> = std::sync::Arc::new(custodian.provider());
         let device_id = DeviceId::new();
-        let credential = SitedStationCredential::derive_for_device(&provider, device_id).unwrap();
+        let credential = SitedStationCredential::derive_for_device(provider.clone(), device_id).unwrap();
         let grant = credential
             .issue_remote_auth_grant(custodian.as_ref(), device_id, "Ridge north", 100, 200)
             .unwrap();

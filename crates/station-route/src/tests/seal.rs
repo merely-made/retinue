@@ -34,13 +34,13 @@ impl ReadingSigner for Key {
         b"whose key this is".to_vec()
     }
 
-    fn sign(&self, message: &[u8]) -> [u8; 64] {
+    fn sign(&self, message: &[u8]) -> Result<[u8; 64], SealError> {
         let message = match self.fault {
             Fault::None => message,
             Fault::Lies => b"another message",
             Fault::DropsContext => &message[READING_CONTEXT.len()..],
         };
-        self.key.sign(message).to_bytes()
+        Ok(self.key.sign(message).to_bytes())
     }
 }
 

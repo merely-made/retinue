@@ -13,6 +13,7 @@
 //! its delegated identity and this receiver snapshot at rest.
 
 use std::fmt;
+use std::sync::Arc;
 
 use insigne::CheckFault;
 use insigne::DerivedKeyAttestation;
@@ -21,7 +22,7 @@ use sporran::station_grant::{SitedStationGrant, SitedStationGrantError};
 use sporran::{DeviceGrantError, decode_device_grant_set, encode_device_grant_set};
 use personae::carry::DeviceId;
 use personae::{
-    Ed25519Keypair, Ed25519PublicKey, Ed25519Signature, IdentityError, IdentityProvider,
+    Ed25519PublicKey, Ed25519Signature, IdentityError, IdentityProvider,
 };
 use retinue::identity::{Identity, PrivateIdentity};
 use serde::{Deserialize, Serialize};
@@ -40,32 +41,35 @@ const MAX_CONTROL_FRAME_BYTES: usize = 4096;
 /// attestation of that child, allowing a headless station to validate commands
 /// from the Persona that signed its current grant without holding the master
 /// secret.
+/// The key stays where `keys` holds it, in djinn for a real station (D106).
 #[derive(Clone)]
 pub struct SitedStationControlSigner {
     device_id: DeviceId,
-    keypair: Ed25519Keypair,
+    public_key: [u8; 32],
     attestation: DerivedKeyAttestation,
+    keys: Arc<dyn IdentityProvider>,
 }
 
 impl fmt::Debug for SitedStationControlSigner {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SitedStationControlSigner")
             .field("device_id", &self.device_id)
-            .field("public_key", &self.keypair.public_key().to_bytes())
+            .field("public_key", &self.public_key)
             .finish_non_exhaustive()
     }
 }
 
 impl SitedStationControlSigner {
     pub(crate) fn derive(
-        provider: &dyn IdentityProvider,
+        provider: &Arc<dyn IdentityProvider>,
         device_id: DeviceId,
     ) -> Result<Self, IdentityError> {
-        let salt = control_salt(device_id);
+        let attestation = provider.attest_derived_key(&control_salt(device_id))?;
         Ok(Self {
             device_id,
-            keypair: provider.derive_keypair(&salt)?,
-            attestation: provider.attest_derived_key(&salt)?,
+            public_key: *attestation.derived(),
+            attestation,
+            keys: Arc::clone(provider),
         })
     }
 
@@ -119,8 +123,14 @@ impl SitedStationControlSigner {
             attestation: self.attestation.clone(),
             command,
         };
-        let signature = self.keypair.sign(&encode(&body)?).to_bytes().to_vec();
-        Ok(SitedStationControl { body, signature })
+        let (key, signature) = self
+            .keys
+            .sign_derived(&control_salt(self.device_id), &encode(&body)?)
+            .map_err(SitedStationControlError::Identity)?;
+        if key != self.public_key {
+            return Err(SitedStationControlError::InvalidControlSignature);
+        }
+        Ok(SitedStationControl { body, signature: signature.to_vec() })
     }
 }
 
@@ -870,16 +880,16 @@ mod tests {
 
     fn commissioned() -> (
         Commissioned,
-        InMemoryProvider,
+        Arc<dyn IdentityProvider>,
         DeviceId,
         SitedStationCredential,
         SitedStationGrant,
     ) {
         let dir = tempdir().unwrap();
         let wallet = TestWallet::new(dir.path(), 0x5a);
-        let provider = wallet.provider();
+        let provider: Arc<dyn IdentityProvider> = Arc::new(wallet.provider());
         let device_id = DeviceId::new();
-        let credential = SitedStationCredential::derive_for_device(&provider, device_id).unwrap();
+        let credential = SitedStationCredential::derive_for_device(provider.clone(), device_id).unwrap();
         let grant = credential
             .issue_remote_auth_grant(wallet.as_ref(), device_id, "Ridge north", 100, 200)
             .unwrap();
@@ -1022,9 +1032,9 @@ mod tests {
         );
         assert_eq!(receiver.authorize_at(200).unwrap(), 300);
 
-        let intruder = InMemoryProvider::random();
+        let intruder: Arc<dyn IdentityProvider> = Arc::new(InMemoryProvider::random());
         let wrong_credential =
-            SitedStationCredential::derive_for_device(&intruder, device_id).unwrap();
+            SitedStationCredential::derive_for_device(intruder.clone(), device_id).unwrap();
         let error = receiver
             .receive(
                 &wrong_credential.control_signer().grant(&renewed).unwrap(),
