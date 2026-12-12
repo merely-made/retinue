@@ -471,3 +471,13 @@ Choose V4 heap from measured high-water and refusal behavior. Decide unsigned, b
   established: opening the port resets the board and an unclaimed V4 then
   waits out its 20 s claim window. Boards were put back: T114 and SB1 in the
   modem channel, SB2 in the node channel.
+- 2026-12-12: that cause is established and fixed. With only its two control
+  slots blanked, SB1 also stopped answering (12 of 12 opens, then 1 of 12), and
+  its first reply came 19.8 s after every open, so each reopen restarts the
+  window. `d0d98008143` lets an RNode detect frame end the window as `status`
+  does, when both journals are blank. Detected opens with the stock RNS opening
+  bytes: 1 of 12 on SB2 before; after, 12 of 12 on each board, claimed and
+  unclaimed, at 2 s and 0.5 s after opening, worst reply 42 ms. RNS 1.6.2 through
+  both boards in the RNode channel: 3 links of 3, 15 echoes of 15. Other first
+  bytes, `channel node` among them, still wait the window out on an unclaimed
+  board.
