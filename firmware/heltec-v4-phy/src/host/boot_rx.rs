@@ -17,6 +17,11 @@ const QUERIES: [&[u8]; 12] = [
     b"ui\r\n",
 ];
 
+/// A stock RNode host opens with this read-only frame, its other probes following in the
+/// same write, and gives up within a fraction of a second. First-owner frames open with
+/// their version byte, 1, so they never match.
+const RNODE_DETECT: &[u8] = &[0xC0, 0x08, 0x73, 0xC0];
+
 pub struct BootRx<R> {
     inner: R,
     bytes: [u8; 64],
@@ -48,10 +53,12 @@ impl<R: Read> BootRx<R> {
             if !ordinary_eligible {
                 return Ok(false);
             }
-            if QUERIES.contains(&packet) {
+            if QUERIES.contains(&packet) || packet.starts_with(RNODE_DETECT) {
                 return Ok(true);
             }
-            if !QUERIES.iter().any(|query| query.starts_with(packet)) {
+            if !QUERIES.iter().any(|query| query.starts_with(packet))
+                && !RNODE_DETECT.starts_with(packet)
+            {
                 return Ok(false);
             }
         }
