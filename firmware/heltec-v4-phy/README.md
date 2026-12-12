@@ -15,11 +15,14 @@ The UART low-power image retains its startup announcement.
 
 An uncommissioned board also watches for a physical first-owner gesture for
 20 seconds after boot. When both control journals are blank, a read-only USB
-query (`status`, `name`, `region`, `channel`, `sync` or `ui`) selects ordinary
-service immediately; the request is retained and answered by the normal
-parser. First-owner frames retain the full physical-gesture requirement, and
-pending/corrupt state cannot use this shortcut. Use the first-owner client
-before opening an ordinary modem client when commissioning on that boot.
+query (`status`, `name`, `region`, `channel`, `sync` or `ui`) or an RNode
+detect frame selects ordinary service immediately. The bytes are retained and
+passed to the selected channel; only the RNode channel answers a detect. Opening
+the port can reset the board, so a stock RNode host would otherwise meet the
+window at every open. Any other first bytes leave the window running. First-owner
+frames retain the full physical-gesture requirement, and pending/corrupt state
+cannot use this shortcut. Use the first-owner client before opening an ordinary
+modem client when commissioning on that boot.
 
 Build it with the Espressif Rust toolchain:
 
