@@ -75,7 +75,7 @@ holders = [
 crate = "objc2"
 copies = ["0.5.3 from crates.io", "0.6.5 from crates.io"]
 holders = [
-  { holds = "0.5.3", holder = "accesskit_macos 0.27.2", class = "latest" },
+  { holds = "0.5.3", holder = "accesskit_macos 0.27.3", class = "latest" },
   { holds = "0.5.3", holder = "objc2-app-kit 0.2.2", class = "goes with it" },
   { holds = "0.5.3", holder = "objc2-foundation 0.2.2", class = "goes with it" },
 ]
@@ -84,14 +84,14 @@ holders = [
 crate = "objc2-app-kit"
 copies = ["0.2.2 from crates.io", "0.3.2 from crates.io"]
 holders = [
-  { holds = "0.2.2", holder = "accesskit_macos 0.27.2", class = "latest" },
+  { holds = "0.2.2", holder = "accesskit_macos 0.27.3", class = "latest" },
 ]
 
 [[duplicate]]
 crate = "objc2-foundation"
 copies = ["0.2.2 from crates.io", "0.3.2 from crates.io"]
 holders = [
-  { holds = "0.2.2", holder = "accesskit_macos 0.27.2", class = "latest" },
+  { holds = "0.2.2", holder = "accesskit_macos 0.27.3", class = "latest" },
   { holds = "0.2.2", holder = "objc2-app-kit 0.2.2", class = "goes with it" },
 ]
 
@@ -103,27 +103,10 @@ holders = [
 ]
 
 [[duplicate]]
-crate = "read-fonts"
-copies = ["0.46.0 from crates.io", "0.47.0 from crates.io"]
-holders = [
-  { holds = "0.46.0", holder = "harfrust 0.15.0", class = "drops it", newer = "0.16.2" },
-  { holds = "0.46.0", holder = "skrifa 0.49.0", class = "goes with it" },
-]
-
-[[duplicate]]
 crate = "redox_syscall"
 copies = ["0.5.18 from crates.io", "0.9.5 from crates.io"]
 holders = [
   { holds = "0.5.18", holder = "parking_lot_core 0.9.12", class = "drops it", newer = "0.10.0" },
-]
-
-[[duplicate]]
-crate = "skrifa"
-copies = ["0.49.0 from crates.io", "0.50.0 from crates.io"]
-holders = [
-  { holds = "0.49.0", holder = "genet-parley 0.11.1", class = "family" },
-  { holds = "0.49.0", holder = "netrender 0.3.0", class = "family" },
-  { holds = "0.49.0", holder = "paint_list_render 0.3.0", class = "family" },
 ]
 
 [[duplicate]]
@@ -135,15 +118,15 @@ holders = [
   { holds = "2.0.119", holder = "enumn 0.1.14", class = "latest" },
   { holds = "2.0.119", holder = "jni-macros 0.22.4", class = "latest" },
   { holds = "2.0.119", holder = "jni-sys-macros 0.4.1", class = "latest" },
-  { holds = "2.0.119", holder = "logos-codegen 0.16.1", class = "latest" },
+  { holds = "2.0.119", holder = "matrix-pickle-derive 0.2.3", class = "latest" },
   { holds = "2.0.119", holder = "munge_macro 0.4.7", class = "latest" },
   { holds = "2.0.119", holder = "nalgebra-macros 0.3.0", class = "latest" },
   { holds = "2.0.119", holder = "num-derive 0.4.2", class = "goes with it" },
   { holds = "2.0.119", holder = "num_enum_derive 0.7.6", class = "latest" },
   { holds = "2.0.119", holder = "phf_macros 0.14.0", class = "latest" },
   { holds = "2.0.119", holder = "profiling-procmacros 1.0.18", class = "latest" },
+  { holds = "2.0.119", holder = "prost-derive 0.14.6", class = "latest" },
   { holds = "2.0.119", holder = "thiserror-impl 1.0.69", class = "goes with it" },
-  { holds = "2.0.119", holder = "tracing-attributes 0.1.31", class = "latest" },
   { holds = "2.0.119", holder = "windows-implement 0.60.2", class = "still needs it", newer = "0.101.0" },
   { holds = "2.0.119", holder = "windows-interface 0.59.3", class = "still needs it", newer = "0.101.0" },
   { holds = "2.0.119", holder = "zbus-lockstep-macros 0.5.2", class = "drops it", newer = "0.8.0" },
@@ -191,16 +174,16 @@ holders = [
   { holds = "0.61.2", holder = "cambium-desktop 0.1.0", class = "family" },
   { holds = "0.61.2", holder = "cambium-dialog 3.21.3", class = "family" },
   { holds = "0.61.2", holder = "errno 0.3.15", class = "latest" },
-  { holds = "0.61.2", holder = "mio 1.2.5", class = "latest" },
+  { holds = "0.61.2", holder = "mio 1.2.6", class = "latest" },
   { holds = "0.61.2", holder = "rustix 1.1.6", class = "latest" },
-  { holds = "0.61.2", holder = "serial2 0.2.39", class = "latest" },
-  { holds = "0.61.2", holder = "serial2-tokio 0.1.26", class = "latest" },
-  { holds = "0.61.2", holder = "socket2 0.6.5", class = "latest" },
+  { holds = "0.61.2", holder = "serial2 0.2.40", class = "latest" },
+  { holds = "0.61.2", holder = "serial2-tokio 0.1.27", class = "latest" },
+  { holds = "0.61.2", holder = "socket2 0.6.7", class = "latest" },
   { holds = "0.61.2", holder = "stacker 0.1.25", class = "latest" },
   { holds = "0.61.2", holder = "tempfile 3.27.0", class = "latest" },
-  { holds = "0.61.2", holder = "tokio 1.54.1", class = "latest" },
+  { holds = "0.61.2", holder = "tokio 1.54.2", class = "latest" },
   { holds = "0.61.2", holder = "uds_windows 1.2.1", class = "latest" },
   { holds = "0.61.2", holder = "winapi-util 0.1.11", class = "latest" },
-  { holds = "0.61.2", holder = "winit-win32 0.31.0-beta.4", class = "latest" },
+  { holds = "0.61.2", holder = "winit-win32 0.31.0-beta.5", class = "latest" },
   { holds = "0.61.2", holder = "zbus 5.19.0", class = "still needs it", newer = "6.6.0" },
 ]
