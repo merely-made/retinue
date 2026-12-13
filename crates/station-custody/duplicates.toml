@@ -28,7 +28,8 @@ crate = "syn"
 copies = ["2.0.119 from crates.io", "3.0.10 from crates.io"]
 holders = [
   { holds = "2.0.119", holder = "curve25519-dalek-derive 0.1.1", class = "latest" },
+  { holds = "2.0.119", holder = "matrix-pickle-derive 0.2.3", class = "latest" },
   { holds = "2.0.119", holder = "munge_macro 0.4.7", class = "latest" },
-  { holds = "2.0.119", holder = "tracing-attributes 0.1.31", class = "latest" },
+  { holds = "2.0.119", holder = "prost-derive 0.14.6", class = "latest" },
   { holds = "2.0.119", holder = "zeroize_derive 1.5.0", class = "latest" },
 ]
