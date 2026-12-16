@@ -56,9 +56,9 @@ mod tests {
             MessagePeer::new([1; 16], Some([1; 32])),
             MessagePeer::new([2; 16], Some([2; 32])),
             100,
-            [3; 32],
             "hello",
         )
+        .unwrap()
     }
 
     #[test]

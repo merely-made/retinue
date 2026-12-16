@@ -14,7 +14,7 @@ use retinue::identity::PrivateIdentity;
 use retinue::lossy::{LossModel, connect};
 use signalman::message::{
     ApplyOutcome, MessageBook, MessageEvent, MessagePeer, MessageStatus, MessageTransport,
-    QueuedReason, VoiceMessage, fetched_voice_event, incoming_event,
+    QueuedReason, VoiceMessage, fetched_payload_event, incoming_event,
 };
 use signalman::voice::{VoiceClip, VoiceEncoding};
 
@@ -62,11 +62,10 @@ async fn direct_voice_keeps_field_seven_through_postilions_authenticated_event()
         peer(&sender_identity),
         peer(&recipient_identity),
         (NOW * 1_000.0) as u64,
-        [0x53; 32],
         clip.clone(),
     )
     .unwrap();
-    let payload = message.encode_payload(NOW).unwrap();
+    let payload = message.payload().unwrap();
     let receive = tokio::spawn({
         let recipient = Arc::clone(&recipient);
         async move {
@@ -208,7 +207,6 @@ async fn file_backed_voice_crosses_a_propagation_node_once_and_retains_receipts(
         sender_peer,
         recipient_peer,
         (NOW * 1000.0) as u64,
-        [0x77; 32],
         clip.clone(),
     )
     .unwrap();
@@ -222,7 +220,7 @@ async fn file_backed_voice_crosses_a_propagation_node_once_and_retains_receipts(
         })
         .unwrap();
 
-    let payload = message.encode_payload(NOW).unwrap();
+    let payload = message.payload().unwrap();
     let (audio_mode, attached_clip) =
         outrider::voice::audio_at(&payload, outrider::voice::FieldKey::AUDIO).unwrap();
     assert_eq!(audio_mode, outrider::voice::AM_CUSTOM);
@@ -322,7 +320,7 @@ async fn file_backed_voice_crosses_a_propagation_node_once_and_retains_receipts(
     assert_eq!(fetched.messages.len(), 1);
 
     let fetched = &fetched.messages[0];
-    let event = fetched_voice_event(
+    let event = fetched_payload_event(
         &fetched.message.payload,
         MessagePeer::new(
             fetched.message.source,
@@ -335,8 +333,7 @@ async fn file_backed_voice_crosses_a_propagation_node_once_and_retains_receipts(
         fetched.message.message_id,
         transfer_mode,
         (NOW * 1000.0) as u64 + 2,
-    )
-    .unwrap();
+    );
     let mut recipient_book = MessageBook::default();
     assert_eq!(recipient_book.apply(&event).unwrap(), ApplyOutcome::Applied);
     let record = recipient_book.get(app_id).unwrap();
@@ -373,7 +370,6 @@ fn cancellation_is_terminal_and_never_becomes_fetched() {
         MessagePeer::new([1; 16], Some([1; 32])),
         MessagePeer::new([2; 16], Some([2; 32])),
         100,
-        [3; 32],
         clip,
     )
     .unwrap();

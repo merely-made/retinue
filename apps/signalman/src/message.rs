@@ -15,11 +15,9 @@ pub use book::{
     ApplyOutcome, MessageBook, MessageDirection, MessageEvent, MessageRecord, MessageStatus,
     MessageTransport, QueuedReason,
 };
-pub use content::{
-    Message, MessageId, MessagePeer, TextMessage, VOICE_WIRE_TITLE, VoiceMessage, WIRE_TITLE,
-};
+pub use content::{Message, MessageId, MessagePeer, TextMessage, VoiceMessage};
 pub use error::MessageError;
 pub use observe::{
-    MessageObservation, fetched_voice_event, incoming_event, incoming_voice_event,
+    MessageObservation, fetched_payload_event, incoming_event, incoming_payload_event,
     observe_station_event, sent_event,
 };

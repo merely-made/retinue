@@ -8,7 +8,6 @@ use super::{DesktopState, parse_address};
 
 impl DesktopState {
     pub fn replace_message_store(&mut self, store: MessageStore) {
-        self.next_message_nonce = u64::try_from(store.log_len()).unwrap_or(u64::MAX);
         if self.message_local.is_none() {
             self.message_local = store.known_local_peer();
         }
@@ -66,8 +65,6 @@ impl DesktopState {
                 self.selected_message = Some(MessageId(
                     bytes.try_into().expect("Signalman message id is 32 bytes"),
                 ));
-                self.next_message_nonce =
-                    u64::try_from(self.message_store.log_len()).unwrap_or(u64::MAX);
                 self.message_draft = cambium::TextInput::default();
                 self.message_notice =
                     Some("Message persisted and queued for LXMF carriage.".into());

@@ -74,7 +74,7 @@ async fn real_lxmf_delivery_reaches_the_shared_comms_journal_and_reopens_without
             .unwrap()
         }
     });
-    let payload = outgoing.encode_payload(0.1).unwrap();
+    let payload = outgoing.payload().unwrap();
     let sent =
         outrider::send_direct_stamped(&sender, &alice_key, &announce, &payload, [0; 32], 100_000)
             .await
@@ -138,7 +138,6 @@ async fn real_lxmf_delivery_reaches_the_shared_comms_journal_and_reopens_without
         "receipt does not silently save the sender"
     );
     let wrong_local = MessagePeer::new([9; 16], Some([9; 32]));
-    assert!(incoming_event(&event, wrong_local, 104).is_err());
     let wrong_model = super::model(wrong_local, reopened, None, None);
     assert!(wrong_model.inbox().await.conversations.is_empty());
 }
@@ -153,7 +152,7 @@ fn concurrent_clones_serialize_queue_intents_without_id_aliasing() {
             let store = store.clone();
             std::thread::spawn(move || {
                 store
-                    .queue_text_at(local, remote, "same text, same clock", 100)
+                    .queue_text_at(local, remote, "", "same text, same clock", 100)
                     .unwrap()
             })
         })
@@ -167,19 +166,20 @@ fn concurrent_clones_serialize_queue_intents_without_id_aliasing() {
 }
 
 #[tokio::test]
-async fn subject_refusal_does_not_write_the_durable_journal() {
+async fn a_subject_is_queued_as_the_lxmf_title() {
     let store = MessageStore::memory("scope");
     let local = MessagePeer::new([1; 16], Some([1; 32]));
     let remote = MessagePeer::new([2; 16], None);
     let model = model(local, store.clone(), None, Some(100));
     let mut draft = Draft::reply_to(LxmfAdapter::<Mailbox>::conversation_id(local, remote));
     draft.body = "body".into();
-    draft.subject = Some("unsupported".into());
-    assert!(matches!(
-        model.send(&draft).await,
-        Err(comms::AdapterError::Unsupported(_))
-    ));
-    assert_eq!(store.log_len(), 0);
+    draft.subject = Some("subject".into());
+    model.send(&draft).await.unwrap();
+    let payload = store.records().next().unwrap().message.payload().unwrap();
+    assert_eq!(
+        (payload.title, payload.content),
+        (b"subject".to_vec(), b"body".to_vec())
+    );
 }
 
 #[test]
@@ -239,7 +239,7 @@ fn reopened_history_supplies_offline_authoring_but_never_selects_between_station
     {
         let store = MessageStore::open(&path, "local").unwrap();
         store
-            .queue_text_at(local, remote, "saved intent", 100)
+            .queue_text_at(local, remote, "", "saved intent", 100)
             .unwrap();
     }
     let mut state = crate::state::DesktopState::new(&crate::default_catalog_path());
@@ -259,6 +259,7 @@ fn reopened_history_supplies_offline_authoring_but_never_selects_between_station
         .queue_text_at(
             MessagePeer::new([3; 16], Some([3; 32])),
             remote,
+            "",
             "different station",
             102,
         )

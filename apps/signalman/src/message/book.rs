@@ -215,7 +215,7 @@ impl MessageBook {
         status: MessageStatus,
         observed_unix_ms: u64,
     ) -> Result<ApplyOutcome, MessageError> {
-        message.validate()?;
+        message.validate(direction == MessageDirection::Outgoing)?;
         let id = message.id();
         if let Some(existing) = self.messages.get(&id) {
             if existing.message == *message && existing.direction == direction {
