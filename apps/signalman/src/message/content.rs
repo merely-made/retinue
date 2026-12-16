@@ -1,53 +1,34 @@
-//! Authored text and voice messages, their identities, and their wire forms.
+//! Authored text and voice messages, their identities, and their LXMF forms.
+//!
+//! A message is plain LXMF, as stock clients write it: the content carries the
+//! text, the title is free text and empty unless the author gives one, and a
+//! voice clip rides LXMF's audio field. A message's identity is its LXMF
+//! message hash, SHA-256 over destination, source, and the packed timestamp,
+//! title, content and fields. An outgoing message knows it before carriage and
+//! a received one keeps the hash its sender signed. LXMF's signature carries
+//! sender authority, so the body repeats none of it.
 
 use outrider::LxmfPayload;
-use retinue::hash::{AddressHash, full_hash};
+use outrider::codec::prepare;
+use retinue::hash::AddressHash;
 use serde::{Deserialize, Serialize};
 
 use super::MessageError;
 use crate::voice::{VoiceClip, VoiceClipFacts};
 
-pub const WIRE_TITLE: &[u8] = b"signalman.message.v1";
-pub const VOICE_WIRE_TITLE: &[u8] = b"signalman.voice.v1";
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct MessageId(pub [u8; 32]);
 
 impl MessageId {
-    /// Derive an application identity before transmission. The caller supplies
-    /// the nonce so composing an outgoing intent never depends on hidden I/O.
-    pub fn derive(
+    /// The LXMF message hash of `payload` sent from `sender` to `recipient`.
+    pub fn of_payload(
         sender: MessagePeer,
         recipient: MessagePeer,
-        authored_unix_ms: u64,
-        nonce: [u8; 32],
-        text: &str,
-    ) -> Self {
-        let mut bytes = Vec::with_capacity(16 + 16 + 8 + 32 + text.len());
-        bytes.extend_from_slice(&sender.destination);
-        bytes.extend_from_slice(&recipient.destination);
-        bytes.extend_from_slice(&authored_unix_ms.to_be_bytes());
-        bytes.extend_from_slice(&nonce);
-        bytes.extend_from_slice(&(text.len() as u64).to_be_bytes());
-        bytes.extend_from_slice(text.as_bytes());
-        Self(full_hash(&bytes))
-    }
-
-    fn derive_voice(
-        sender: MessagePeer,
-        recipient: MessagePeer,
-        authored_unix_ms: u64,
-        nonce: [u8; 32],
-        clip_hash: [u8; 32],
-    ) -> Self {
-        let mut bytes = Vec::with_capacity(16 + 16 + 8 + 32 + 32 + 22);
-        bytes.extend_from_slice(b"signalman.voice.v1\0");
-        bytes.extend_from_slice(&sender.destination);
-        bytes.extend_from_slice(&recipient.destination);
-        bytes.extend_from_slice(&authored_unix_ms.to_be_bytes());
-        bytes.extend_from_slice(&nonce);
-        bytes.extend_from_slice(&clip_hash);
-        Self(full_hash(&bytes))
+        payload: &LxmfPayload,
+    ) -> Result<Self, MessageError> {
+        prepare(recipient.destination, sender.destination, payload)
+            .map(|prepared| Self(prepared.message_id))
+            .map_err(MessageError::Lxmf)
     }
 }
 
@@ -78,14 +59,35 @@ impl From<AddressHash> for MessagePeer {
     }
 }
 
+/// LXMF timestamps are seconds as a float. An outgoing one is derived from the
+/// authored millisecond so the same record always packs to the same hash.
+fn lxmf_timestamp(authored_unix_ms: u64) -> f64 {
+    authored_unix_ms as f64 / 1000.0
+}
+
+/// A received timestamp in milliseconds, for display and ordering only. `as`
+/// saturates, so a hostile value lands at zero or the maximum.
+fn authored_unix_ms(timestamp: f64) -> u64 {
+    (timestamp * 1000.0).round() as u64
+}
+
+fn text_of(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TextMessage {
     pub id: MessageId,
     pub sender: MessagePeer,
     pub recipient: MessagePeer,
     pub authored_unix_ms: u64,
-    nonce: [u8; 32],
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
     pub text: String,
+    /// Present only on records written before Signalman sent plain LXMF. Their
+    /// id is the old envelope hash and is kept as written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    nonce: Option<[u8; 32]>,
 }
 
 impl TextMessage {
@@ -93,73 +95,79 @@ impl TextMessage {
         sender: MessagePeer,
         recipient: MessagePeer,
         authored_unix_ms: u64,
-        nonce: [u8; 32],
         text: impl Into<String>,
-    ) -> Self {
-        let text = text.into();
-        let id = MessageId::derive(sender, recipient, authored_unix_ms, nonce, &text);
-        Self {
-            id,
+    ) -> Result<Self, MessageError> {
+        Self::compose_titled(sender, recipient, authored_unix_ms, String::new(), text)
+    }
+
+    pub fn compose_titled(
+        sender: MessagePeer,
+        recipient: MessagePeer,
+        authored_unix_ms: u64,
+        title: impl Into<String>,
+        text: impl Into<String>,
+    ) -> Result<Self, MessageError> {
+        let mut message = Self {
+            id: MessageId([0; 32]),
             sender,
             recipient,
             authored_unix_ms,
-            nonce,
-            text,
-        }
-    }
-
-    pub fn encode_wire(&self) -> Result<Vec<u8>, MessageError> {
-        serde_json::to_vec(&WireEnvelope::V1(self.clone())).map_err(MessageError::Wire)
-    }
-
-    pub fn decode_wire(bytes: &[u8]) -> Result<Self, MessageError> {
-        let WireEnvelope::V1(message) =
-            serde_json::from_slice(bytes).map_err(MessageError::Wire)?;
-        let expected = MessageId::derive(
-            message.sender,
-            message.recipient,
-            message.authored_unix_ms,
-            message.nonce,
-            &message.text,
-        );
-        if message.id != expected {
-            return Err(MessageError::InvalidMessageId);
-        }
+            title: title.into(),
+            text: text.into(),
+            nonce: None,
+        };
+        message.id = MessageId::of_payload(sender, recipient, &message.payload())?;
         Ok(message)
     }
 
-    fn validate(&self) -> Result<(), MessageError> {
-        let expected = MessageId::derive(
-            self.sender,
-            self.recipient,
-            self.authored_unix_ms,
-            self.nonce,
-            &self.text,
-        );
-        if self.id != expected {
+    /// A received LXMF message as text. `id` is the hash the transport proved.
+    pub fn received(
+        sender: MessagePeer,
+        recipient: MessagePeer,
+        id: [u8; 32],
+        payload: &LxmfPayload,
+    ) -> Self {
+        Self {
+            id: MessageId(id),
+            sender,
+            recipient,
+            authored_unix_ms: authored_unix_ms(payload.timestamp),
+            title: text_of(&payload.title),
+            text: text_of(&payload.content),
+            nonce: None,
+        }
+    }
+
+    pub fn payload(&self) -> LxmfPayload {
+        LxmfPayload::text(
+            lxmf_timestamp(self.authored_unix_ms),
+            self.title.as_bytes(),
+            self.text.as_bytes(),
+        )
+    }
+
+    fn validate_outgoing(&self) -> Result<(), MessageError> {
+        if self.nonce.is_some() {
+            return Ok(());
+        }
+        if MessageId::of_payload(self.sender, self.recipient, &self.payload())? != self.id {
             return Err(MessageError::InvalidMessageId);
         }
         Ok(())
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "version", content = "message")]
-enum WireEnvelope {
-    #[serde(rename = "1")]
-    V1(TextMessage),
-}
-
-/// A Pipit clip whose routing and authorship remain outside the clip itself.
+/// A Pipit clip carried in LXMF's audio field under the custom-codec mode.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VoiceMessage {
     pub id: MessageId,
     pub sender: MessagePeer,
     pub recipient: MessagePeer,
     pub authored_unix_ms: u64,
-    nonce: [u8; 32],
-    clip_hash: [u8; 32],
     pub clip: VoiceClip,
+    /// Present only on records written before Signalman sent plain LXMF.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    nonce: Option<[u8; 32]>,
 }
 
 impl VoiceMessage {
@@ -167,80 +175,58 @@ impl VoiceMessage {
         sender: MessagePeer,
         recipient: MessagePeer,
         authored_unix_ms: u64,
-        nonce: [u8; 32],
         clip: VoiceClip,
     ) -> Result<Self, MessageError> {
-        clip.validate()?;
-        let clip_hash = full_hash(clip.encoded());
-        let id = MessageId::derive_voice(sender, recipient, authored_unix_ms, nonce, clip_hash);
-        Ok(Self {
-            id,
+        let mut message = Self {
+            id: MessageId([0; 32]),
             sender,
             recipient,
             authored_unix_ms,
-            nonce,
-            clip_hash,
             clip,
+            nonce: None,
+        };
+        message.id = MessageId::of_payload(sender, recipient, &message.payload()?)?;
+        Ok(message)
+    }
+
+    /// A received LXMF message whose audio field holds a Pipit clip.
+    pub fn received(
+        sender: MessagePeer,
+        recipient: MessagePeer,
+        id: [u8; 32],
+        payload: &LxmfPayload,
+    ) -> Result<Self, MessageError> {
+        Ok(Self {
+            id: MessageId(id),
+            sender,
+            recipient,
+            authored_unix_ms: authored_unix_ms(payload.timestamp),
+            clip: VoiceClip::from_payload(payload)?,
+            nonce: None,
         })
     }
 
-    /// Build one LXMF payload without duplicating the clip in Signalman's
-    /// metadata body. The clip bytes live only in audio field 7.
-    pub fn encode_payload(&self, lxmf_timestamp: f64) -> Result<LxmfPayload, MessageError> {
-        self.validate()?;
-        let wire = VoiceWireEnvelope::V1(VoiceWireV1 {
-            id: self.id,
-            sender: self.sender,
-            recipient: self.recipient,
-            authored_unix_ms: self.authored_unix_ms,
-            nonce: self.nonce,
-            clip_hash: self.clip_hash,
-        });
+    /// One LXMF payload with an empty title and content; the clip bytes live
+    /// only in audio field 7.
+    pub fn payload(&self) -> Result<LxmfPayload, MessageError> {
         let mut payload = LxmfPayload::text(
-            lxmf_timestamp,
-            VOICE_WIRE_TITLE,
-            serde_json::to_vec(&wire).map_err(MessageError::Wire)?,
+            lxmf_timestamp(self.authored_unix_ms),
+            Vec::new(),
+            Vec::new(),
         );
         self.clip.attach(&mut payload)?;
         Ok(payload)
-    }
-
-    pub fn decode_payload(payload: &LxmfPayload) -> Result<Self, MessageError> {
-        if payload.title.as_slice() != VOICE_WIRE_TITLE {
-            return Err(MessageError::WrongVoiceWireTitle);
-        }
-        let VoiceWireEnvelope::V1(wire) =
-            serde_json::from_slice(&payload.content).map_err(MessageError::Wire)?;
-        let clip = VoiceClip::from_payload(payload)?;
-        let message = Self {
-            id: wire.id,
-            sender: wire.sender,
-            recipient: wire.recipient,
-            authored_unix_ms: wire.authored_unix_ms,
-            nonce: wire.nonce,
-            clip_hash: wire.clip_hash,
-            clip,
-        };
-        message.validate()?;
-        Ok(message)
     }
 
     pub fn facts(&self) -> VoiceClipFacts {
         self.clip.facts()
     }
 
-    fn validate(&self) -> Result<(), MessageError> {
+    fn validate(&self, outgoing: bool) -> Result<(), MessageError> {
         self.clip.validate()?;
-        let clip_hash = full_hash(self.clip.encoded());
-        if self.clip_hash != clip_hash
-            || self.id
-                != MessageId::derive_voice(
-                    self.sender,
-                    self.recipient,
-                    self.authored_unix_ms,
-                    self.nonce,
-                    clip_hash,
-                )
+        if outgoing
+            && self.nonce.is_none()
+            && MessageId::of_payload(self.sender, self.recipient, &self.payload()?)? != self.id
         {
             return Err(MessageError::InvalidMessageId);
         }
@@ -248,25 +234,8 @@ impl VoiceMessage {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "version", content = "message")]
-enum VoiceWireEnvelope {
-    #[serde(rename = "1")]
-    V1(VoiceWireV1),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct VoiceWireV1 {
-    id: MessageId,
-    sender: MessagePeer,
-    recipient: MessagePeer,
-    authored_unix_ms: u64,
-    nonce: [u8; 32],
-    clip_hash: [u8; 32],
-}
-
-/// Text and voice share one event log without changing the serialized shape
-/// of the text records S4 already wrote.
+/// Text and voice share one event log. Untagged, so text records keep the
+/// shape they were first written in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Message {
@@ -275,6 +244,21 @@ pub enum Message {
 }
 
 impl Message {
+    /// Read any authenticated LXMF message. A Pipit clip in the audio field
+    /// makes it voice; everything else, stock audio codecs included, is read
+    /// as its title and content.
+    pub fn received(
+        sender: MessagePeer,
+        recipient: MessagePeer,
+        id: [u8; 32],
+        payload: &LxmfPayload,
+    ) -> Self {
+        match VoiceMessage::received(sender, recipient, id, payload) {
+            Ok(voice) => voice.into(),
+            Err(_) => TextMessage::received(sender, recipient, id, payload).into(),
+        }
+    }
+
     pub fn id(&self) -> MessageId {
         match self {
             Self::Text(message) => message.id,
@@ -310,29 +294,22 @@ impl Message {
         }
     }
 
-    /// Build the complete LXMF payload for the station boundary.
-    ///
-    /// Both forms validate their authored identity before carriage. Voice
-    /// retains its encoded clip only in LXMF audio field 7; text remains the
-    /// versioned body S4 already persists.
-    pub fn encode_payload(&self, lxmf_timestamp: f64) -> Result<LxmfPayload, MessageError> {
+    /// The LXMF payload for the station boundary. Its hash is this message's
+    /// id, except on records kept from before plain LXMF.
+    pub fn payload(&self) -> Result<LxmfPayload, MessageError> {
         match self {
-            Self::Text(message) => {
-                message.validate()?;
-                Ok(LxmfPayload::text(
-                    lxmf_timestamp,
-                    WIRE_TITLE,
-                    message.encode_wire()?,
-                ))
-            }
-            Self::Voice(message) => message.encode_payload(lxmf_timestamp),
+            Self::Text(message) => Ok(message.payload()),
+            Self::Voice(message) => message.payload(),
         }
     }
 
-    pub(super) fn validate(&self) -> Result<(), MessageError> {
+    /// An outgoing record must hash to its id; a received one keeps the id its
+    /// transport proved.
+    pub(super) fn validate(&self, outgoing: bool) -> Result<(), MessageError> {
         match self {
-            Self::Text(message) => message.validate(),
-            Self::Voice(message) => message.validate(),
+            Self::Text(message) if outgoing => message.validate_outgoing(),
+            Self::Text(_) => Ok(()),
+            Self::Voice(message) => message.validate(outgoing),
         }
     }
 }

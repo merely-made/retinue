@@ -6,7 +6,6 @@ use retinue::endpoint::PayloadMode;
 
 use super::{
     Message, MessageError, MessageEvent, MessageId, MessagePeer, MessageStatus, QueuedReason,
-    TextMessage, VOICE_WIRE_TITLE, VoiceMessage, WIRE_TITLE,
 };
 
 /// A station event reduced to Signalman's correspondence vocabulary.
@@ -44,7 +43,9 @@ pub fn observe_station_event(
 }
 
 /// Convert an authenticated Postilion receive event into a replay event.
-/// The wire's sender facts must match the facts Postilion proved.
+///
+/// Postilion has already checked the LXMF signature against the sender's
+/// announced identity, so any stock message is accepted as it stands.
 pub fn incoming_event(
     event: &Event,
     local: MessagePeer,
@@ -60,86 +61,51 @@ pub fn incoming_event(
     else {
         return Err(MessageError::NotMessageEvent);
     };
-    let message: Message = if payload.title.as_slice() == WIRE_TITLE {
-        TextMessage::decode_wire(&payload.content)?.into()
-    } else if payload.title.as_slice() == VOICE_WIRE_TITLE {
-        VoiceMessage::decode_payload(payload)?.into()
-    } else {
-        return Err(MessageError::WrongWireTitle);
-    };
-    if message.sender().destination != *from.as_bytes()
-        || message.sender().identity != Some(*sender_identity)
-        || message.recipient().destination != local.destination
-        || message
-            .recipient()
-            .identity
-            .is_some_and(|identity| Some(identity) != local.identity)
-    {
-        return Err(MessageError::WireAuthorityMismatch);
-    }
-    Ok(MessageEvent::IncomingReceived {
-        message,
-        transport_id: *message_id,
-        mode: (*mode).into(),
+    let sender = MessagePeer::new(*from.as_bytes(), Some(*sender_identity));
+    Ok(incoming_payload_event(
+        payload,
+        sender,
+        local,
+        *message_id,
+        *mode,
         observed_unix_ms,
-    })
+    ))
 }
 
-/// Turn a field-7 voice payload into a direct receive fact after the caller
-/// supplies the identity and destination facts its transport proved.
-pub fn incoming_voice_event(
+/// A direct receive fact for a payload whose sender and message hash the
+/// caller's transport proved.
+pub fn incoming_payload_event(
     payload: &LxmfPayload,
     authenticated_sender: MessagePeer,
     local: MessagePeer,
     transport_id: [u8; 32],
     mode: PayloadMode,
     observed_unix_ms: u64,
-) -> Result<MessageEvent, MessageError> {
-    let message = authenticated_voice(payload, authenticated_sender, local)?;
-    Ok(MessageEvent::IncomingReceived {
-        message: message.into(),
+) -> MessageEvent {
+    MessageEvent::IncomingReceived {
+        message: Message::received(authenticated_sender, local, transport_id, payload),
         transport_id,
         mode: mode.into(),
         observed_unix_ms,
-    })
+    }
 }
 
 /// The same authenticated payload after a propagation fetch. This keeps the
 /// visible receipt distinct from direct delivery.
-pub fn fetched_voice_event(
+pub fn fetched_payload_event(
     payload: &LxmfPayload,
     authenticated_sender: MessagePeer,
     local: MessagePeer,
     transport_id: [u8; 32],
     mode: PayloadMode,
     observed_unix_ms: u64,
-) -> Result<MessageEvent, MessageError> {
-    let message = authenticated_voice(payload, authenticated_sender, local)?;
-    Ok(MessageEvent::IncomingFetched {
-        message: message.into(),
+) -> MessageEvent {
+    MessageEvent::IncomingFetched {
+        message: Message::received(authenticated_sender, local, transport_id, payload),
         transport_id,
         mode: mode.into(),
         observed_unix_ms,
-    })
-}
-
-fn authenticated_voice(
-    payload: &LxmfPayload,
-    authenticated_sender: MessagePeer,
-    local: MessagePeer,
-) -> Result<VoiceMessage, MessageError> {
-    let message = VoiceMessage::decode_payload(payload)?;
-    if message.sender.destination != authenticated_sender.destination
-        || message.sender.identity != authenticated_sender.identity
-        || message.recipient.destination != local.destination
-        || message
-            .recipient
-            .identity
-            .is_some_and(|identity| Some(identity) != local.identity)
-    {
-        return Err(MessageError::WireAuthorityMismatch);
     }
-    Ok(message)
 }
 
 pub fn sent_event(id: MessageId, sent: &Sent, observed_unix_ms: u64) -> MessageEvent {

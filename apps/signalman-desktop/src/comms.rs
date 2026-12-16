@@ -23,6 +23,7 @@ impl LxmfMailbox for Mailbox {
         &self,
         local: MessagePeer,
         peer: MessagePeer,
+        title: &str,
         text: &str,
     ) -> Result<MessageId, comms::AdapterError> {
         let now = self.now_ms.map(Ok).unwrap_or_else(|| {
@@ -36,7 +37,7 @@ impl LxmfMailbox for Mailbox {
         })?;
         let id = self
             .store
-            .queue_text_at(local, peer, text, now)
+            .queue_text_at(local, peer, title, text, now)
             .map_err(|error| comms::AdapterError::Backend(error.to_string()))?;
         if let Some(station) = &self.station {
             let book = self.store.book();

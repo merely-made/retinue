@@ -83,7 +83,7 @@ pub(super) async fn send(
             complete: false,
         });
         wake();
-        match message.encode_payload(observed() as f64 / 1000.0) {
+        match message.payload() {
             Err(error) => MessageStatus::Failed(format!("message payload refused: {error}")),
             Ok(payload) => {
                 let prefix = hex::encode(message.recipient().destination);
@@ -118,10 +118,10 @@ mod tests {
         TextMessage::compose(
             MessagePeer::new([1; 16], Some([1; 32])),
             MessagePeer::new([2; 16], None),
-            100,
-            [n; 32],
+            100 + u64::from(n),
             "hello",
         )
+        .unwrap()
         .into()
     }
     #[test]

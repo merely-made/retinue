@@ -140,7 +140,6 @@ struct VoiceDraft {
     sender: MessagePeer,
     recipient: MessagePeer,
     authored_unix_ms: u64,
-    nonce: [u8; 32],
     encoding: VoiceEncoding,
 }
 
@@ -251,7 +250,6 @@ pub struct DesktopState {
     pub message_contact_name: cambium::TextInput,
     pub selected_message: Option<MessageId>,
     pub message_notice: Option<String>,
-    next_message_nonce: u64,
     pub voice_inputs: Vec<AudioDeviceChoice>,
     pub voice_outputs: Vec<AudioDeviceChoice>,
     pub voice_input: cambium::SelectState,
@@ -373,7 +371,6 @@ impl DesktopState {
             message_contact_name: cambium::TextInput::default(),
             selected_message: None,
             message_notice: None,
-            next_message_nonce: 0,
             voice_inputs: Vec::new(),
             voice_outputs: Vec::new(),
             voice_input: cambium::SelectState::new(0).with_label("Voice input device"),

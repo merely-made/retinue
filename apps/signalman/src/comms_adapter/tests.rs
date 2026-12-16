@@ -12,10 +12,12 @@ impl LxmfMailbox for Mailbox {
         &self,
         local: MessagePeer,
         peer: MessagePeer,
+        title: &str,
         text: &str,
     ) -> Result<crate::message::MessageId, AdapterError> {
         let mut book = self.0.lock().unwrap();
-        let message = TextMessage::compose(local, peer, 100, [book.len() as u8; 32], text);
+        let message =
+            TextMessage::compose_titled(local, peer, 100 + book.len() as u64, title, text).unwrap();
         let id = message.id;
         book.apply(&MessageEvent::OutgoingQueued {
             message: message.into(),
@@ -80,15 +82,9 @@ async fn router_queues_then_reads_the_same_owner_and_exact_delivery_fact() {
 }
 
 #[tokio::test]
-async fn unsupported_or_wrong_station_drafts_refuse_before_queue_mutation() {
+async fn wrong_station_or_empty_drafts_refuse_before_queue_mutation() {
     let mailbox = Mailbox::default();
     let adapter = LxmfAdapter::new(peer(1), mailbox.clone());
-    let mut unsupported = draft(peer(1), peer(2));
-    unsupported.subject = Some("subject".into());
-    assert!(matches!(
-        adapter.send(&unsupported).await,
-        Err(AdapterError::Unsupported(_))
-    ));
     assert_eq!(
         adapter.send(&draft(peer(3), peer(2))).await,
         Err(AdapterError::NotFound)
@@ -115,7 +111,9 @@ async fn unsupported_or_wrong_station_drafts_refuse_before_queue_mutation() {
 #[tokio::test]
 async fn another_station_history_cannot_be_read_or_misrouted() {
     let mailbox = Mailbox::default();
-    mailbox.queue_text(peer(3), peer(2), "other owner").unwrap();
+    mailbox
+        .queue_text(peer(3), peer(2), "", "other owner")
+        .unwrap();
     let adapter = LxmfAdapter::new(peer(1), mailbox);
     assert!(adapter.conversations().await.unwrap().is_empty());
     assert_eq!(
@@ -129,9 +127,9 @@ async fn another_station_history_cannot_be_read_or_misrouted() {
 #[test]
 fn diagnostics_preserve_failure_detail_and_scope_without_inventing_delivery() {
     let mailbox = Mailbox::default();
-    let id = mailbox.queue_text(peer(1), peer(2), "mine").unwrap();
+    let id = mailbox.queue_text(peer(1), peer(2), "", "mine").unwrap();
     mailbox
-        .queue_text(peer(3), peer(2), "another station")
+        .queue_text(peer(3), peer(2), "", "another station")
         .unwrap();
     let adapter = LxmfAdapter::new(peer(1), mailbox.clone());
     let before = adapter.diagnostics().unwrap();
@@ -163,4 +161,22 @@ fn diagnostics_preserve_failure_detail_and_scope_without_inventing_delivery() {
         before.queued_offline, 1,
         "the prior report stays a snapshot"
     );
+}
+
+#[tokio::test]
+async fn a_subject_travels_as_the_lxmf_title() {
+    let mailbox = Mailbox::default();
+    let adapter = LxmfAdapter::new(peer(1), mailbox.clone());
+    let mut titled = draft(peer(1), peer(2));
+    titled.subject = Some("subject".into());
+    adapter.send(&titled).await.unwrap();
+    let messages = adapter
+        .messages(titled.conversation.as_ref().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(messages[0].subject.as_deref(), Some("subject"));
+    let book = mailbox.0.lock().unwrap();
+    let payload = book.iter().next().unwrap().message.payload().unwrap();
+    assert_eq!(payload.title, b"subject");
+    assert_eq!(payload.content, b"hello");
 }

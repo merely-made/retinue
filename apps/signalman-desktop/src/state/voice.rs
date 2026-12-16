@@ -69,14 +69,10 @@ impl DesktopState {
             self.message_notice = Some("Select an available voice input device.".into());
             return;
         };
-        let mut nonce = [0_u8; 32];
-        nonce[..8].copy_from_slice(&self.next_message_nonce.to_be_bytes());
-        nonce[8..16].copy_from_slice(&observed_unix_ms.to_be_bytes());
         self.pending_voice_draft = Some(VoiceDraft {
             sender,
             recipient: MessagePeer::new(destination, None),
             authored_unix_ms: observed_unix_ms,
-            nonce,
             encoding: self.selected_voice_encoding(),
         });
         self.pending_audio = Some(AudioRequest::StartCapture {
@@ -219,7 +215,6 @@ impl DesktopState {
             draft.sender,
             draft.recipient,
             draft.authored_unix_ms,
-            draft.nonce,
             clip,
         ) {
             Ok(message) => message,
@@ -235,7 +230,6 @@ impl DesktopState {
             observed_unix_ms,
         }) {
             Ok(_) => {
-                self.next_message_nonce = self.next_message_nonce.saturating_add(1);
                 self.selected_message = Some(id);
                 self.message_notice = Some(format!(
                     "Voice drop persisted offline and queued: {} ms captured from {} at {} Hz, {} channel{}.",

@@ -131,6 +131,7 @@ impl MessageStore {
         &self,
         local: MessagePeer,
         peer: MessagePeer,
+        title: &str,
         text: &str,
         now_ms: u64,
     ) -> Result<signalman::message::MessageId, MessageStoreError> {
@@ -138,12 +139,19 @@ impl MessageStore {
             .inner
             .lock()
             .map_err(|_| MessageStoreError::Unavailable)?;
-        let mut nonce = [0; 32];
-        let sequence =
-            u64::try_from(store.log.len()).map_err(|_| MessageStoreError::SequenceExhausted)?;
-        nonce[..8].copy_from_slice(&sequence.to_be_bytes());
-        nonce[8..16].copy_from_slice(&now_ms.to_be_bytes());
-        let message = signalman::message::TextMessage::compose(local, peer, now_ms, nonce, text);
+        // The id is the LXMF hash, so the same text to the same peer in the same
+        // millisecond would alias an earlier intent. Each intent stays its own
+        // message by moving its timestamp a millisecond on.
+        let mut authored = now_ms;
+        let message = loop {
+            let message = signalman::message::TextMessage::compose_titled(
+                local, peer, authored, title, text,
+            )?;
+            if store.book.get(message.id).is_none() {
+                break message;
+            }
+            authored = authored.saturating_add(1);
+        };
         let id = message.id;
         store.append(MessageEvent::OutgoingQueued {
             message: message.into(),
@@ -294,8 +302,6 @@ fn hex_bytes(bytes: &[u8]) -> String {
 pub enum MessageStoreError {
     #[error("the message journal owner is unavailable")]
     Unavailable,
-    #[error("the message journal sequence is exhausted")]
-    SequenceExhausted,
     #[error(transparent)]
     Store(#[from] StoreError),
     #[error(transparent)]
@@ -318,7 +324,7 @@ mod tests {
     fn unknown_authenticated_sender_remains_outside_gaz_until_owner_saves_it() {
         let local = MessagePeer::new([1; 16], Some([1; 32]));
         let unknown = MessagePeer::new([2; 16], Some([2; 32]));
-        let message = TextMessage::compose(unknown, local, 10, [3; 32], "hello");
+        let message = TextMessage::compose(unknown, local, 10, "hello").unwrap();
         let store = MessageStore::memory("local");
         store
             .append(MessageEvent::IncomingReceived {
@@ -342,9 +348,9 @@ mod tests {
             MessagePeer::new([1; 16], Some([1; 32])),
             MessagePeer::new([2; 16], None),
             10,
-            [3; 32],
             "hello",
-        );
+        )
+        .unwrap();
         let event = MessageEvent::OutgoingQueued {
             message: message.into(),
             reason: QueuedReason::Offline,
@@ -364,9 +370,9 @@ mod tests {
             MessagePeer::new([1; 16], Some([1; 32])),
             MessagePeer::new([2; 16], None),
             10,
-            [3; 32],
             "survives restart",
-        );
+        )
+        .unwrap();
         let id = message.id;
         {
             let first = MessageStore::open(&path, "local").unwrap();
@@ -395,7 +401,6 @@ mod tests {
             MessagePeer::new([1; 16], Some([1; 32])),
             MessagePeer::new([2; 16], None),
             10,
-            [3; 32],
             clip.clone(),
         )
         .unwrap();

@@ -1,8 +1,9 @@
 //! LXMF correspondence over Signalman's existing message authority.
 //!
-//! The initial application profile is Signalman's versioned text payload, not
-//! every stock LXMF body or field. The host owns durable queueing and radio
-//! execution. This adapter projects that journal and never creates another one.
+//! Messages are plain LXMF: a draft's subject is the title and its body the
+//! content, and a received title, when not empty, is the subject. The host owns
+//! durable queueing and radio execution. This adapter projects that journal and
+//! never creates another one.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -27,6 +28,7 @@ pub trait LxmfMailbox: Send + Sync {
         &self,
         local: MessagePeer,
         recipient: MessagePeer,
+        title: &str,
         text: &str,
     ) -> Result<crate::message::MessageId, AdapterError>;
     fn petname(&self, _peer: MessagePeer) -> Option<String> {
@@ -149,15 +151,15 @@ impl<B: LxmfMailbox> ProtocolAdapter for LxmfAdapter<B> {
             }
             let text = record.message.text().ok_or_else(|| AdapterError::Unsupported(
                 "this Comms adapter presents Signalman text; voice remains in the Signalman voice face".into()))?;
-            let timestamp = match &record.message {
-                crate::message::Message::Text(text) => text.authored_unix_ms,
+            let (timestamp, title) = match &record.message {
+                crate::message::Message::Text(text) => (text.authored_unix_ms, &text.title),
                 crate::message::Message::Voice(_) => unreachable!("text checked above"),
             };
             messages.push(Message {
                 id: MessageId(hex::encode(record.message.id().0)),
                 author: self.identity_for(record.message.sender()),
                 body: MessageBody::PlainText(text.to_owned()),
-                subject: None,
+                subject: (!title.is_empty()).then(|| title.clone()),
                 timestamp_ms: Some(timestamp),
                 direction: match record.direction {
                     MessageDirection::Outgoing => Direction::Outgoing,
@@ -179,18 +181,20 @@ impl<B: LxmfMailbox> ProtocolAdapter for LxmfAdapter<B> {
                 "a known station authoring identity is required".into(),
             ));
         }
-        if draft.subject.is_some() {
-            return Err(AdapterError::Unsupported(
-                "Signalman's text profile does not carry subjects".into(),
-            ));
-        }
         if draft.is_empty() {
             return Err(AdapterError::Unsupported(
                 "an empty radio text is not queued".into(),
             ));
         }
         Ok(MessageId(hex::encode(
-            self.mailbox.queue_text(self.local, peer, &draft.body)?.0,
+            self.mailbox
+                .queue_text(
+                    self.local,
+                    peer,
+                    draft.subject.as_deref().unwrap_or_default(),
+                    &draft.body,
+                )?
+                .0,
         )))
     }
 

@@ -5,14 +5,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use outrider::{
-    DeliveryAnnounce, LxmfPayload, announce_delivery, delivery_destination,
-    receive_direct_with_stamp_cost, register_delivery, send_direct_stamped,
+    DeliveryAnnounce, announce_delivery, delivery_destination, receive_direct_with_stamp_cost,
+    register_delivery, send_direct_stamped,
 };
 use postilion::{Event, Sent};
 use retinue::endpoint::Endpoint;
 use retinue::identity::PrivateIdentity;
 use signalman::message::{
-    MessageBook, MessageEvent, MessagePeer, MessageStatus, QueuedReason, TextMessage, WIRE_TITLE,
+    MessageBook, MessageEvent, MessagePeer, MessageStatus, QueuedReason, TextMessage,
     incoming_event, sent_event,
 };
 
@@ -150,7 +150,7 @@ async fn sender(dir: &Path, address: std::net::SocketAddr) {
         *delivery_destination(receiver_identity.public()).as_bytes(),
         Some(*receiver_identity.public().ed25519_bytes()),
     );
-    let message = TextMessage::compose(sender, recipient, 100, [0x77; 32], "two process hello");
+    let message = TextMessage::compose(sender, recipient, 100, "two process hello").unwrap();
     let app_id = message.id;
     let queued = MessageEvent::OutgoingQueued {
         message: message.clone().into(),
@@ -161,7 +161,9 @@ async fn sender(dir: &Path, address: std::net::SocketAddr) {
     book.apply(&queued).unwrap();
     progress(dir, "sender", "persisted");
 
-    let payload = LxmfPayload::text(1.0, WIRE_TITLE, message.encode_wire().unwrap());
+    let payload = signalman::message::Message::from(message.clone())
+        .payload()
+        .unwrap();
     let direct = tokio::time::timeout(
         Duration::from_secs(12),
         send_direct_stamped(
@@ -236,6 +238,7 @@ fn two_process_text_exchange_matches_transport_and_conversation_receipts() {
 
     assert_eq!(sent["app"], received["app"]);
     assert_eq!(sent["transport"], received["transport"]);
+    assert_eq!(sent["app"], sent["transport"], "the id is the LXMF hash");
     assert_eq!(sent["text"], "two process hello");
     assert_eq!(received["text"], "two process hello");
     assert_eq!(sent["status"], "handed to radio");
