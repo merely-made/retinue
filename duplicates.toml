@@ -18,7 +18,7 @@ holders = [
 
 [[duplicate]]
 crate = "block-buffer"
-copies = ["0.10.4 from crates.io", "0.12.2 from crates.io"]
+copies = ["0.10.4 from crates.io", "0.12.3 from crates.io"]
 holders = [
   { holds = "0.10.4", holder = "digest 0.10.7", class = "goes with it" },
 ]
@@ -193,15 +193,13 @@ holders = [
   { holds = "2.0.119", holder = "riscv-macros 0.3.0", class = "still needs it", newer = "0.4.1" },
   { holds = "2.0.119", holder = "riscv-rt-macros 0.6.1", class = "still needs it", newer = "0.7.0" },
   { holds = "2.0.119", holder = "strum_macros 0.27.2", class = "still needs it", newer = "0.28.0" },
-  { holds = "2.0.119", holder = "windows-implement 0.100.0", class = "still needs it", newer = "0.101.0" },
-  { holds = "2.0.119", holder = "windows-interface 0.100.0", class = "still needs it", newer = "0.101.0" },
   { holds = "2.0.119", holder = "xtensa-lx-rt-proc-macros 0.5.0", class = "latest" },
   { holds = "2.0.119", holder = "zerocopy-derive 0.8.66", class = "latest" },
 ]
 
 [[duplicate]]
 crate = "windows-link"
-copies = ["0.100.0 from crates.io", "0.2.1 from crates.io"]
+copies = ["0.101.0 from crates.io", "0.2.1 from crates.io"]
 holders = [
   { holds = "0.2.1", holder = "windows-sys 0.61.2", class = "drops it", newer = "0.101.0" },
 ]
