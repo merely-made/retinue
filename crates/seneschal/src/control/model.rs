@@ -42,7 +42,6 @@ pub struct ControllerId(pub [u8; ID_LEN]);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VerifiedController(pub(crate) ControllerId);
 impl VerifiedController {
-    #[allow(dead_code)]
     pub(crate) const fn from_verified_key(id: ControllerId) -> Self {
         Self(id)
     }
