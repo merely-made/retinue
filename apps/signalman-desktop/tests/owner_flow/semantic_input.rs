@@ -1,5 +1,3 @@
-//! Controls by role and label, the keyboard, the text seam, and close.
-
 use cambium_genet_winit_host::CloseRequest;
 use genet_probe::Selector;
 use linkboy::{BoardFamily, OwnerStage};
@@ -8,8 +6,6 @@ use winit::keyboard::NamedKey;
 
 use crate::{SIZE, harness, label_of, settle, silent_state, state, to_review};
 
-/// Controls are activated by role and label — the same resolution a
-/// `genet-probe` scenario uses — rather than by coordinate.
 #[test]
 fn controls_activate_by_role_and_label() {
     let mut h = harness(state());
@@ -36,9 +32,6 @@ fn controls_activate_by_role_and_label() {
     );
 }
 
-/// A silent port carries no board identity. The owner may name the physical
-/// board they are holding, after which the page offers only that family's
-/// revision and evidence path. Neither family is chosen by selecting COM9.
 #[test]
 fn a_silent_device_offers_explicit_v4_and_t114_declarations() {
     let mut h = harness(silent_state());
@@ -104,21 +97,17 @@ fn a_silent_device_offers_explicit_v4_and_t114_declarations() {
     assert_eq!(h.state().view().device.as_deref(), Some("serial-dfu:COM9"));
 }
 
-/// Keyboard order: Tab reaches every control on the device page, in the order
-/// the page reads, and Enter activates the focused one. Nothing here uses the
-/// pointer.
 #[test]
 fn the_device_page_is_operable_from_the_keyboard_alone() {
     let mut h = harness(state());
 
-    // The reachable controls, in document order.
     let mut order = Vec::new();
     for _ in 0..12 {
         h.tab(true);
         let Some(node) = h.focus() else { break };
         let label = h.with_dom(|dom| label_of(dom, node));
         if order.contains(&label) {
-            break; // wrapped
+            break;
         }
         order.push(label);
     }
@@ -133,15 +122,13 @@ fn the_device_page_is_operable_from_the_keyboard_alone() {
             "Map".to_string(),
             "Browse".to_string(),
             "COM7 — HeltecV4, region US915, channel modem".to_string(),
-            String::new(), // the revision field: an input, labelled by its <label>
+            String::new(),
             "Rescan".to_string(),
             "Use this device".to_string(),
         ],
         "Tab reaches the section switch and every device-page control in page order",
     );
 
-    // The loop stopped one Tab past the end, so focus has wrapped to the first
-    // control. Shift+Tab from there wraps backwards to the last one.
     h.tab(false);
     let back = h.with_dom(|dom| label_of(dom, h.focus().expect("focus held")));
     assert_eq!(
@@ -149,17 +136,16 @@ fn the_device_page_is_operable_from_the_keyboard_alone() {
         "Shift+Tab walks backwards, wrapping at the start",
     );
 
-    // Walk forward to Rescan and activate it with Enter — no pointer involved.
-    h.tab(true); // wraps to Appearance
-    h.tab(true); // Devices
-    h.tab(true); // Network
-    h.tab(true); // Messages
-    h.tab(true); // Radio
-    h.tab(true); // Map
-    h.tab(true); // Browse
-    h.tab(true); // the device row
-    h.tab(true); // the revision field
-    h.tab(true); // Rescan
+    h.tab(true);
+    h.tab(true);
+    h.tab(true);
+    h.tab(true);
+    h.tab(true);
+    h.tab(true);
+    h.tab(true);
+    h.tab(true);
+    h.tab(true);
+    h.tab(true);
     assert_eq!(
         h.with_dom(|dom| label_of(dom, h.focus().expect("focus held"))),
         "Rescan",
@@ -168,28 +154,24 @@ fn the_device_page_is_operable_from_the_keyboard_alone() {
     assert_eq!(h.state().pending, Some(Request::Rescan));
 }
 
-/// The revision field really edits: typing reaches it through the host's
-/// `focused_text` seam, and what it holds is what the flow reads.
 #[test]
 fn the_revision_field_takes_typing_through_the_text_seam() {
     let mut h = harness(state());
     assert!(h.click_on(&Selector::class("revision-wrap")) || true);
-    // Focus it by Tab: the field is inside the `revision-wrap` wrapper.
-    h.tab(true); // Appearance
-    h.tab(true); // Devices
-    h.tab(true); // Network
-    h.tab(true); // Messages
-    h.tab(true); // Radio
-    h.tab(true); // Map
-    h.tab(true); // Browse
-    h.tab(true); // device row
-    h.tab(true); // revision field
+    h.tab(true);
+    h.tab(true);
+    h.tab(true);
+    h.tab(true);
+    h.tab(true);
+    h.tab(true);
+    h.tab(true);
+    h.tab(true);
+    h.tab(true);
     h.key_char("4");
     h.key_char(".");
     h.key_char("2");
     assert_eq!(h.state().board_revision.text(), "4.2");
 
-    // And the flow then accepts it: no revision refusal.
     h.update(|state| {
         state.select_device(0);
         state.refusal.clear();
@@ -198,9 +180,6 @@ fn the_revision_field_takes_typing_through_the_text_seam() {
     assert_eq!(revision, "4.2");
 }
 
-/// An active worker owns an unfinished physical operation, so both native and
-/// in-app close keep the window available and explain why. Once that operation
-/// is terminal, ordinary close is allowed again.
 #[test]
 fn active_install_vetoes_native_and_command_close_until_terminal() {
     let mut h = harness(state());
@@ -228,13 +207,9 @@ fn active_install_vetoes_native_and_command_close_until_terminal() {
     assert!(h.close_requested(), "terminal install permits close");
 }
 
-/// The face cannot execute. There is no path from a view handler to
-/// `execute_plan`: the only plan it can obtain comes from the flow's own
-/// `start_install` gate, and the face supplies only a host wake callback.
 #[test]
 fn the_application_cannot_execute_a_plan_it_did_not_get_from_the_flow() {
     let mut h = harness(state());
-    // Before approval, the gate refuses.
     to_review(&mut h);
     h.update(|state| {
         let err = state
@@ -243,6 +218,5 @@ fn the_application_cannot_execute_a_plan_it_did_not_get_from_the_flow() {
             .expect_err("begin_install refuses before the changes are approved");
         assert!(matches!(err, linkboy::FlowError::WrongStage { .. }));
     });
-    // And there is no approved plan to hand anywhere until the owner approves.
     assert_eq!(h.state().stage(), OwnerStage::ReviewChanges);
 }

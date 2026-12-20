@@ -398,7 +398,6 @@ mod tests {
         let mut bytes = [0; MAX_SNAPSHOT_LEN];
         let length = encode_snapshot(&minimal, &mut bytes).unwrap();
 
-        // Header is 12 bytes; byte 12 is node-name length and byte 13 is text.
         bytes[13] = 0xff;
         assert_eq!(
             decode_snapshot(&bytes[..length]),

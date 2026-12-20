@@ -1,10 +1,3 @@
-//! Radio-free, carrier-neutral wall-node control contract.
-//!
-//! The semantic request lives inside `retinue::command::Command`; the outer command retains
-//! target, signer, counter, signature, and verification authority. This module is the bounded
-//! inner opcode grammar, replies, capability facts, and the durable journal those requests move.
-//! The async runtime that orders journal writes against flash and radio stays with the board.
-
 mod arguments;
 mod codec;
 mod durable;

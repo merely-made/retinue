@@ -1,12 +1,3 @@
-"""Outrider submits through an lxmd node that announces float limits.
-
-lxmd reads its size limits as floats, so a configured node announces e.g. 256.5 KB rather
-than an integer. Outrider must decode that announce, honour the limit and submit. The
-acceptance result is stock state: the node's announce really carries floats, its message
-store holds the submission, a stock recipient fetches it, and after the fetch the node's
-store is empty again and a second stock fetch returns nothing.
-"""
-
 from __future__ import annotations
 
 import atexit
@@ -81,7 +72,6 @@ def main() -> int:
         f"enabled=yes\ntarget_host=127.0.0.1\ntarget_port={port}\n")
     (client_rns / "config").write_text(interface_config, encoding="utf-8")
     (node_rns / "config").write_text(interface_config, encoding="utf-8")
-    # lxmd.py 170-177 lets the message size override the transfer size, so set both.
     (node_config / "config").write_text(
         "[propagation]\nenable_node=yes\nnode_name=Stock Float Oracle\nannounce_at_start=yes\n"
         "autopeer=no\n"
@@ -137,7 +127,6 @@ def main() -> int:
                 print(f"  [lxmd] {raw.rstrip()}")
 
         threading.Thread(target=pump_daemon, daemon=True).start()
-        # lxmd 1.3.2 on RNS 1.6.2 mines a destination stamp in Python before announcing.
         if not node_seen.wait(timeout=240):
             print("stock learned propagation node: FAIL")
             return 1
@@ -145,7 +134,6 @@ def main() -> int:
         floats_ok = announced[3] == TRANSFER_KB and announced[4] == SYNC_KB and all(
             isinstance(announced[i], float) for i in (3, 4))
 
-        # Outrider seals to the recipient's announced ratchet, so it waits for that announce.
         submit_deadline = time.time() + 180
         while time.time() < submit_deadline and sender.poll() is None:
             if any(line.startswith("SUBMITTED ") for line in lines):

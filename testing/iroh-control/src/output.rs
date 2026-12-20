@@ -1,5 +1,3 @@
-//! Reserve a new receipt without replacing existing evidence.
-
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::Path;

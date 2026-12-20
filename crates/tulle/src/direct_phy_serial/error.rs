@@ -1,5 +1,3 @@
-//! Errors from the direct-PHY control lanes.
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReconfigureError {
     InvalidProfile(String),

@@ -1,7 +1,3 @@
-//! Bounded physical work owned by one confirmed protocol activation.
-//!
-//! Protocol state lives elsewhere. This queue fences issued actions across
-//! switches and refuses departure while a physical operation is in flight.
 use heapless::{Deque, Vec};
 use selvage::personality::PersonalityId;
 
@@ -15,7 +11,6 @@ pub struct Activation {
 pub struct WorkId {
     pub activation: Activation,
     pub sequence: u64,
-    /// Protocol-owned operation, if this transmission belongs to one.
     pub operation: Option<u64>,
 }
 
@@ -110,7 +105,6 @@ impl<const N: usize> WorkQueue<N> {
     pub fn first_deadline(&self) -> Option<u64> {
         self.queued.front().map(|w| w.tx.deadline)
     }
-    /// ACK/expiry may cancel a queued retry, never physical in-flight custody.
     pub fn cancel_operation(
         &mut self,
         now: u64,
@@ -130,7 +124,6 @@ impl<const N: usize> WorkQueue<N> {
         Ok(cancelled)
     }
 
-    /// Call only after the radio owner confirms this instance's profile and RX.
     pub fn activate(&mut self, now: u64, instance: PersonalityId) -> Result<Activation, WorkError> {
         self.time(now)?;
         if self.active.is_some() || !self.queued.is_empty() || self.inflight.is_some() {
@@ -161,8 +154,6 @@ impl<const N: usize> WorkQueue<N> {
         self.enqueue_at(now, token, operation, now, deadline, frame)
     }
 
-    /// Queue physical work that cannot begin before a protocol-selected time.
-    /// The activation, capacity, expiry and completion fences are unchanged.
     pub fn enqueue_at(
         &mut self,
         now: u64,
@@ -205,8 +196,6 @@ impl<const N: usize> WorkQueue<N> {
         Ok(id)
     }
 
-    /// Claim one frame. The caller must recheck its deadline against a bounded
-    /// physical TX duration. The queue retains it until matching completion.
     pub fn begin(
         &mut self,
         now: u64,
@@ -235,8 +224,6 @@ impl<const N: usize> WorkQueue<N> {
         Ok(Some(work))
     }
 
-    /// Completion means the hardware operation ended, not remote delivery.
-    /// A late completion is still required to settle custody before switching.
     pub fn complete(&mut self, now: u64, id: WorkId) -> Result<(), WorkError> {
         self.time(now)?;
         if self.inflight != Some(id) {
@@ -248,8 +235,6 @@ impl<const N: usize> WorkQueue<N> {
         Ok(())
     }
 
-    /// Expired queued actions are explicitly returned to their protocol owner.
-    /// An in-flight operation cannot be silently revoked on a timer.
     pub fn expire(&mut self, now: u64) -> Result<Vec<WorkId, N>, WorkError> {
         self.time(now)?;
         let mut lost = Vec::new();
@@ -266,8 +251,6 @@ impl<const N: usize> WorkQueue<N> {
         Ok(lost)
     }
 
-    /// Fence the outgoing activation. Permission never overrides physical
-    /// in-flight custody. All discarded queued actions are reported.
     pub fn deactivate(&mut self, now: u64, allow_loss: bool) -> Result<Vec<WorkId, N>, WorkError> {
         self.time(now)?;
         if self.inflight.is_some() {

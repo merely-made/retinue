@@ -1,18 +1,3 @@
-"""Offline AutoInterface vectors from stock RNS: no network, no root.
-
-Builds stock `AutoInterface` objects with `devices = none0`, so nothing is adopted and no
-socket opens, and records what retinue's `auto` module must reproduce byte for byte:
-
-  * the discovery group address for 5 scopes x 2 address types x 3 group ids;
-  * `descope_linklocal` for the zone, KAME and long-zero-run cases;
-  * the canonical text and peering token for a spread of link-local addresses.
-
-Writes tests/fixtures/auto_vectors.json; `auto::tests::stock_vectors` asserts it. With
-`--check` it compares against the committed file instead and fails on any difference.
-
-    .venv/bin/python -u interop_auto_vectors.py [--check]
-"""
-
 from __future__ import annotations
 
 import ipaddress
@@ -46,7 +31,6 @@ def stock(group: str | None = None, scope: str | None = None, kind: str | None =
 
 
 def link_locals() -> list[str]:
-    """Link-locals with zero runs in every position, as Python's ipaddress prints them."""
     rng = random.Random(0xA070)
     out = ["fe80::1", "fe80::aede:48ff:fe00:1122", "fe80::1:0:0:0", "fe80::1:0:0:1"]
     while len(out) < 24:
@@ -76,7 +60,6 @@ def vectors() -> dict:
 
 
 def start_rns() -> Path:
-    """A stock instance with no interfaces: Interface() reads its defaults from it."""
     import RNS
 
     config_dir = Path(tempfile.mkdtemp(prefix="retinue-auto-vectors-"))
@@ -104,7 +87,6 @@ def run() -> int:
     text = json.dumps(got, indent=1) + "\n"
     if "--check" in sys.argv:
         expected = json.loads(FIXTURE.read_text(encoding="utf-8"))
-        # The producer version is provenance; the wire vectors must match.
         ok = {k: v for k, v in expected.items() if k != "rns"} == {
             k: v for k, v in got.items() if k != "rns"
         }

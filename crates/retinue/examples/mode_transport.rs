@@ -1,10 +1,3 @@
-//! A retinue transport that dials stock TCP servers, one interface mode each, for the
-//! interface-mode gate (`oracle/interop_interface_modes.py`).
-//!
-//! RETINUE_PEERS is a comma list of `port:mode` (modes: full, access_point, roaming,
-//! boundary, gateway, internal, point_to_point). Prints `MODE_TRANSPORT_UP <own destination>`
-//! once every peer is attached; each `announce` line on stdin then announces that destination.
-
 #[path = "support/stock.rs"]
 mod stock;
 

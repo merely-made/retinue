@@ -1,12 +1,3 @@
-//! R3 link establishment, replayed against a real RNS 1.3.8 session.
-//!
-//! The fixtures are deterministic from a fixed initiator ephemeral seed (RNS's ephemeral
-//! key is random per run, but it is captured in the proof). This test reproduces the whole
-//! derivation and decrypts a link data packet RNS encrypted to us. If the proof parsing,
-//! the signature check, the ECDH, the HKDF, or the token format is wrong, it fails.
-//!
-//! Regenerate with `oracle/.venv/Scripts/python.exe -u oracle/capture_link_session.py`.
-
 use retinue::destination::DestinationName;
 use retinue::hash::AddressHash;
 use retinue::identity::PrivateIdentity;
@@ -19,7 +10,6 @@ fn fixture(name: &str) -> Vec<u8> {
         .unwrap_or_else(|e| panic!("missing fixture {name}: {e}. Run capture_link_session.py."))
 }
 
-/// Values from `link_session.json`, pinned here so the test is self-contained.
 const DEST_IDENTITY_SEED: &str = concat!(
     "f0ecbba49e783dee14ffc6c9f1e1251efa7d7629e0fa32413c5c59ec2e0f6d6c",
     "f0ecbba49e783dee14ffc6c9f1e1251efa7d7629e0fa32413c5c59ec2e0f6d6c",
@@ -37,20 +27,14 @@ fn hex64(s: &str) -> [u8; 64] {
     b
 }
 
-/// The destination's public identity, which is all we need to open a link to it and to
-/// verify its proof. In practice this comes from an announce.
 fn peer_identity() -> retinue::Identity {
     *PrivateIdentity::from_secret_bytes(&hex64(DEST_IDENTITY_SEED)).public()
 }
 
-/// The `retinue.test` destination hash under that identity, which the link is opened to.
 fn destination_hash() -> AddressHash {
     DestinationName::new("retinue", ["test"]).destination_hash(&peer_identity())
 }
 
-/// Reproduce establishment from the fixed inputs and the captured proof, then use the
-/// resulting link to decrypt the data packet RNS sent. This is the whole R3 crypto path in
-/// one test.
 #[test]
 fn we_establish_a_link_and_decrypt_rns_link_data() {
     let (pending, request) = PendingLink::open(
@@ -63,7 +47,6 @@ fn we_establish_a_link_and_decrypt_rns_link_data() {
         },
     );
 
-    // Sanity: the request we build must yield the link id RNS agreed on.
     assert_eq!(pending.link_id().to_string(), LINK_ID);
     let _ = request;
 
@@ -81,7 +64,6 @@ fn we_establish_a_link_and_decrypt_rns_link_data() {
     assert_eq!(plaintext, EXPECTED_REPLY);
 }
 
-/// A proof with a flipped signature byte must not establish a link.
 #[test]
 fn a_tampered_proof_is_rejected() {
     let (pending, _) = PendingLink::open(
@@ -95,13 +77,11 @@ fn a_tampered_proof_is_rejected() {
     );
 
     let mut raw = fixture("link_proof.bin");
-    raw[19 + 5] ^= 0xFF; // inside the signature
+    raw[19 + 5] ^= 0xFF;
     let proof = Packet::decode(&raw).unwrap();
     assert!(pending.prove(&proof).is_err());
 }
 
-/// Independent literal encoding of 0.125 as MessagePack float64. The float32
-/// form is valid MessagePack but leaves the tested rns-net 0.7.0 peer inactive.
 #[test]
 fn activation_rtt_uses_interoperable_float64() {
     let (pending, _) = PendingLink::open(

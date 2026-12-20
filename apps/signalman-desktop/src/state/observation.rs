@@ -1,5 +1,3 @@
-//! Availability captures, the observation collector and retention settings.
-
 use crate::availability::AvailabilityCapture;
 
 use super::{DesktopState, ObservationRequest};

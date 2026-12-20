@@ -1,50 +1,9 @@
-//! A deterministic packet loss / delay oracle for testing reliability without radio.
-//!
-//! Reticulum's reliability machinery — link `Channel`/`Buffer`, resource windowing,
-//! retries and cancellation, dynamic window sizing, part timeouts — earns its keep
-//! only on a medium that drops, reorders, and delays. The interop oracle is Python
-//! RNS over TCP loopback, which does none of that, so a green test there proves
-//! nothing about the paths that matter: every retry branch is dead code that passes
-//! because it never runs.
-//!
-//! This connects two [`Endpoint`]s through a **seeded, reproducible** loss model, so
-//! those paths run at a desk, before any hardware exists. Same seed + same packet
-//! sequence yields the same drops and delays, so a failure reproduces exactly.
-//!
-//! It plugs into the transport-agnostic [`Endpoint::attach_interface`] seam — the
-//! same seam TCP and (later) serial/RNode use — and drops/delays whole packets,
-//! which is the granularity link reliability and resource transfer actually care
-//! about.
-//!
-//! ```no_run
-//! # #[cfg(feature = "tokio")]
-//! # async fn demo() {
-//! # use retinue::endpoint::Endpoint;
-//! # use retinue::identity::PrivateIdentity;
-//! # use retinue::lossy::{self, LossModel};
-//! let a = Endpoint::new(PrivateIdentity::from_secret_bytes(&[1u8; 64]));
-//! let b = Endpoint::new(PrivateIdentity::from_secret_bytes(&[2u8; 64]));
-//! // 20% packet loss and up to 40ms jitter each way, both reproducible.
-//! lossy::connect(
-//!     &a,
-//!     &b,
-//!     LossModel::new(1).drop_per_mille(200).max_delay_ms(40),
-//!     LossModel::new(2).drop_per_mille(200).max_delay_ms(40),
-//! );
-//! # }
-//! ```
-
 #[cfg(feature = "tokio")]
 use std::time::Duration;
 
 #[cfg(feature = "tokio")]
 use crate::endpoint::{Endpoint, InterfaceSink};
 
-/// A seeded, deterministic loss model: a probability of dropping each packet and a
-/// bounded random delay applied to those that survive.
-///
-/// Default is lossless (a faithful pass-through), so `LossModel::new(seed)` alone
-/// turns [`connect`] into an ordinary in-memory link — useful as the control.
 #[derive(Clone)]
 pub struct LossModel {
     state: u64,
@@ -53,11 +12,7 @@ pub struct LossModel {
 }
 
 impl LossModel {
-    /// A lossless model with the given seed. Build loss onto it with the setters.
     pub fn new(seed: u64) -> Self {
-        // SplitMix64 to derive the initial state: it decorrelates nearby seeds (so
-        // seeds 42 and 43 give unrelated streams) and never lands on xorshift's
-        // fixed point at 0.
         Self {
             state: splitmix64(seed),
             drop_per_mille: 0,
@@ -65,21 +20,16 @@ impl LossModel {
         }
     }
 
-    /// Drop this many packets per thousand (clamped to 1000).
     pub fn drop_per_mille(mut self, per_mille: u32) -> Self {
         self.drop_per_mille = per_mille.min(1000);
         self
     }
 
-    /// Delay each *delivered* packet by a reproducible `0..=ms` milliseconds. Delay
-    /// also reorders: a delayed packet arrives after later ones that were not.
     pub fn max_delay_ms(mut self, ms: u64) -> Self {
         self.max_delay_ms = ms;
         self
     }
 
-    /// xorshift64 — deterministic, allocation-free, no RNG dependency (retinue's
-    /// core is RNG-free; this is a test shell).
     fn next(&mut self) -> u64 {
         let mut x = self.state;
         x ^= x << 13;
@@ -89,15 +39,10 @@ impl LossModel {
         x
     }
 
-    /// Whether the next packet is dropped. Advances the model. Exposed so a sans-io
-    /// reliability test (virtual clock) can drive the same seeded decisions the
-    /// async pump uses.
     pub fn should_drop(&mut self) -> bool {
         self.drop_per_mille != 0 && (self.next() % 1000) < u64::from(self.drop_per_mille)
     }
 
-    /// The next delivery delay in milliseconds (0..=max). Advances the model. A
-    /// sans-io test reads this as a tick count.
     pub fn delay_ms(&mut self) -> u64 {
         if self.max_delay_ms == 0 {
             0
@@ -112,19 +57,14 @@ impl LossModel {
     }
 }
 
-/// Mix an arbitrary seed into a well-distributed, non-zero xorshift state.
 fn splitmix64(seed: u64) -> u64 {
     let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     let z = z ^ (z >> 31);
-    // xorshift's only fixed point is 0; splitmix maps exactly one seed there.
     if z == 0 { 0x9E37_79B9_7F4A_7C15 } else { z }
 }
 
-/// Connect two endpoints through a deterministic lossy link, one [`LossModel`] per
-/// direction. Returns immediately; two pump tasks run in the background until either
-/// endpoint is dropped.
 #[cfg(feature = "tokio")]
 pub fn connect(a: &Endpoint, b: &Endpoint, a_to_b: LossModel, b_to_a: LossModel) {
     let (a_out, a_sink) = a.attach_interface().split();
@@ -133,8 +73,6 @@ pub fn connect(a: &Endpoint, b: &Endpoint, a_to_b: LossModel, b_to_a: LossModel)
     tokio::spawn(pump(b_out, a_sink, b_to_a));
 }
 
-/// Move packets from one endpoint's outbound stream to the other's sink, applying
-/// the loss model: some are dropped, survivors delivered after a bounded delay.
 #[cfg(feature = "tokio")]
 async fn pump(
     mut out: crate::endpoint::OutboundPackets,
@@ -147,14 +85,10 @@ async fn pump(
         }
         let delay = model.delay();
         if delay.is_zero() {
-            // Only a gone endpoint stops the pump. A full router queue drops the packet and
-            // keeps going, which is what this harness is for: modelling a lossy link.
             if !sink.deliver(pkt) {
                 break;
             }
         } else {
-            // Deliver late on its own task, so a delayed packet does not hold up the
-            // ones behind it — that is what produces reordering.
             let sink = sink.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(delay).await;
@@ -166,7 +100,6 @@ async fn pump(
 
 #[cfg(all(test, feature = "tokio"))]
 mod tests {
-    // `no_std` crate: the tests take Vec from alloc, not the std prelude.
     use std::time::Duration;
 
     use tokio::time::{Instant, timeout};
@@ -176,7 +109,6 @@ mod tests {
     use crate::endpoint::Endpoint;
     use crate::identity::PrivateIdentity;
 
-    /// Drive A's announces until B learns A's destination, or the deadline passes.
     async fn learns(a: &Endpoint, b: &Endpoint, name: &DestinationName) -> bool {
         let dest = name.destination_hash(a.identity());
         a.register(name.clone(), b"cap");
@@ -190,8 +122,6 @@ mod tests {
 
     #[tokio::test]
     async fn zero_loss_link_is_faithful() {
-        // The control: a lossless model is an ordinary in-memory link. Discovery
-        // over the attach_interface seam works exactly like TCP.
         let a = Endpoint::with_network_stamp_policy(
             PrivateIdentity::from_secret_bytes(&[1u8; 64]),
             crate::network_stamp::NetworkStampPolicy::rns_1_6_0(),
@@ -211,8 +141,6 @@ mod tests {
 
     #[tokio::test]
     async fn announces_survive_moderate_drop() {
-        // Loss is really injected, and repetition-based discovery survives it: at
-        // 40% packet loss each way, a re-announced destination still gets through.
         let a = Endpoint::with_network_stamp_policy(
             PrivateIdentity::from_secret_bytes(&[3u8; 64]),
             crate::network_stamp::NetworkStampPolicy::rns_1_6_0(),
@@ -238,7 +166,6 @@ mod tests {
 
 #[cfg(test)]
 mod model_tests {
-    // `no_std` crate: Vec comes from alloc, not the std prelude.
     use super::LossModel;
     use crate::channel::{Channel, Envelope, STREAM_MSGTYPE, WINDOW_MAX};
     use alloc::vec;
@@ -246,8 +173,6 @@ mod model_tests {
 
     #[test]
     fn drop_model_is_deterministic() {
-        // Same seed + same draw count => identical drop decisions. This is what
-        // makes a reliability-layer failure reproduce exactly.
         let run = |seed: u64| {
             let mut m = LossModel::new(seed).drop_per_mille(500);
             (0..64).map(|_| m.should_drop()).collect::<Vec<_>>()
@@ -256,14 +181,6 @@ mod model_tests {
         assert_ne!(run(42), run(43), "different seeds diverge");
     }
 
-    /// A lost envelope must hold the send window, not just its count (review #5).
-    ///
-    /// An RNS receiver drops anything more than `WINDOW_MAX` past its next expected
-    /// sequence, after the link has already proved it. Here the first three transmissions
-    /// of sequence 0 are lost while its successors cross a seeded lossy pipe and are proved,
-    /// so the count of unproved envelopes stays small. The sender must still never emit a
-    /// sequence `WINDOW_MAX` or more past the oldest unproved one. Once sequence 0 gets
-    /// through, everything is delivered in order.
     #[test]
     fn a_lost_envelope_bounds_the_send_span() {
         let messages = 200u16;
@@ -283,8 +200,6 @@ mod model_tests {
 
         for now in 0..200_000u64 {
             for e in tx.poll_transmit(now) {
-                // The oldest unproved sequence is 0 until it is delivered; sequences never
-                // wrap in this run, so a plain comparison is exact.
                 let oldest = unproved.iter().copied().min().unwrap_or(e.sequence);
                 assert!(
                     u32::from(e.sequence - oldest) < WINDOW_MAX,
@@ -349,12 +264,6 @@ mod model_tests {
         );
     }
 
-    /// A dead link fails the channel; it does not retransmit forever (review #15).
-    ///
-    /// With every packet lost, RNS sends each envelope at most five times, backing off
-    /// between tries, then gives up and tears the link down. The same holds here on a
-    /// virtual clock: no sequence goes out more than `DEFAULT_MAX_TRIES` times, and the
-    /// channel ends in a terminal error rather than spinning.
     #[test]
     fn total_loss_gives_up_after_five_tries_per_sequence() {
         use crate::channel::{ChannelError, DEFAULT_MAX_TRIES};

@@ -1,5 +1,3 @@
-//! adafruit-nrfutil serial-DFU command construction and progress parsing.
-
 use std::path::Path;
 
 use crate::device::BootloaderObservation;

@@ -1,12 +1,3 @@
-"""Do retinue listeners bound by device and by host name reach stock RNS (C7)?
-
-`listen_device_peer` listens on the loopback device preferring IPv6, as stock's `device` and
-`prefer_ipv6` keys bind (`TCPInterface.py` 469-501), and on `localhost` preferring IPv4, as
-a hostname `listen_ip` resolves. A stock TCPClientInterface dials each, at ::1 and 127.0.0.1;
-each stock node must learn a path to retinue.
-
-Run from the oracle/ directory:  ./.venv/bin/python -u interop_listen_device.py
-"""
 from __future__ import annotations
 
 import sys

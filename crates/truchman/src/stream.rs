@@ -1,6 +1,3 @@
-//! A connected I2P stream: the bridge socket after `STREAM STATUS RESULT=OK`, replaying any
-//! bytes that were read along with the status line.
-
 use std::io;
 use std::pin::Pin;
 use std::task::{Context, Poll};
@@ -9,7 +6,6 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 
-/// A reader that yields `prefix` before reading `inner`.
 #[derive(Debug)]
 pub struct Prefixed<R> {
     prefix: Vec<u8>,
@@ -52,11 +48,8 @@ impl<W: AsyncWrite + Unpin> AsyncWrite for Prefixed<W> {
     }
 }
 
-/// A byte stream to a remote destination.
 pub type Stream = Prefixed<TcpStream>;
-/// The read half of a split [`Stream`].
 pub type ReadHalf = Prefixed<OwnedReadHalf>;
-/// The write half of a split [`Stream`].
 pub type WriteHalf = OwnedWriteHalf;
 
 impl Stream {
@@ -68,7 +61,6 @@ impl Stream {
         }
     }
 
-    /// Split into halves that can be driven from separate tasks or futures.
     pub fn into_split(self) -> (ReadHalf, WriteHalf) {
         let (read, write) = self.inner.into_split();
         let read = Prefixed {

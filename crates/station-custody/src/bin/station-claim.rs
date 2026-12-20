@@ -1,23 +1,5 @@
 #![forbid(unsafe_code)]
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
 
-//! Explicit USB first-owner claim through an existing Signalman credential.
-//!
-//! This command has four explicit actions: `init` creates a controller scope, `claim`
-//! requires that existing scope, `status` asks an already-claimed board for its control status
-//! under the same controller identity, and `lifecycle` applies a candidate and commits,
-//! reverts or lets it expire in one invocation (wall_node_management D17, D18). None of them opens or bootstraps a
-//! wallet: the controller's scoped keys are released by djinn (dramatis repo plan, D11, D17),
-//! and with djinn absent or Locked the controller is pending (D12).
-//!
-//! `status` keeps the controller's outer replay counter in a small record beside the scope.
-//! The next counter is written atomically before the command is sent: a board may accept and
-//! journal a command whose reply is then lost, and a counter this controller has already
-//! spent must never be offered again.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -56,12 +38,9 @@ struct StatusArgs {
     node: NodeId,
 }
 
-/// The controller's outer replay counter, persisted beside the scope record. The library's
-/// `FileControllerState` writes it; this shape is the file format tests read back.
 #[cfg_attr(not(test), allow(dead_code))]
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 struct ControllerCounter {
-    /// The highest counter this controller has ever offered a board under this scope.
     last_used: u64,
 }
 
@@ -95,7 +74,6 @@ async fn status(args: StatusArgs) -> Result<(), Box<dyn Error>> {
     let controller_scope = load_controller_scope(&args.authority_root)?;
     let provider = released_controller(controller_scope.as_bytes())?;
 
-    // Spend the counter durably before the board can see it.
     let counter = reserve_next_counter(&args.authority_root)?;
     let transport = UsbControlTransport::open(&args.port, UsbControlConfig::default())?;
     let verified = first_owner_status(
@@ -154,12 +132,6 @@ fn parse_node(value: &str) -> Result<NodeId, Box<dyn Error>> {
     Ok(NodeId(node))
 }
 
-/// Reads the counter record, advances it, and makes the advance durable before returning.
-///
-/// A missing record starts at one, which is the first counter a freshly claimed board's
-/// zeroed grant accepts. The write goes to a sibling temporary file, is synced, and is then
-/// renamed over the record, so an interruption leaves either the old record or the new one.
-/// The lifecycle command spends the same record through the library's `FileControllerState`.
 fn reserve_next_counter(authority_root: &Path) -> Result<u64, Box<dyn Error>> {
     Ok(FileControllerState::new(authority_root).reserve_counter()?)
 }
@@ -200,7 +172,6 @@ fn initialize_controller_scope(authority_root: &Path) -> Result<(), Box<dyn Erro
     initialize_controller_scope_with(authority_root, released_controller)
 }
 
-/// `init`, with the release supplied: djinn's in production, a test's own.
 fn initialize_controller_scope_with<P: IdentityProvider>(
     authority_root: &Path,
     release: impl FnOnce(&[u8]) -> Result<P, Box<dyn Error>>,
@@ -221,7 +192,6 @@ fn initialize_controller_scope_with<P: IdentityProvider>(
     Ok(())
 }
 
-/// The controller's secrets for `scope`, released by djinn from the wallet.
 fn released_controller(scope: &[u8]) -> Result<station_custody::StationKeys, Box<dyn Error>> {
     DjinnStationAuthority::default()
         .release_controller(scope)
@@ -368,7 +338,6 @@ mod tests {
     #[test]
     fn init_creates_one_scope_from_released_controller_keys() {
         let root = tempdir().unwrap();
-        // The wallet stands in for djinn's release of the controller secrets.
         let release = |_scope: &[u8]| -> Result<personae::InMemoryProvider, Box<dyn Error>> {
             Ok(personae::InMemoryProvider::from_seed([0x4a; 32]))
         };

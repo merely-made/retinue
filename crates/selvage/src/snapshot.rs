@@ -1,5 +1,3 @@
-//! The zero-delimited, hex-bodied UI-snapshot command.
-
 use crate::{CMD_UI_SNAPSHOT, MAX_UI_SNAPSHOT_COMMAND_LEN, MAX_UI_SNAPSHOT_LEN, WAKE_BYTE};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -10,11 +8,6 @@ pub enum UiSnapshotWireError {
     InvalidHex,
 }
 
-/// Encode an opaque snapshot as `03 <lowercase-hex> 00`.
-///
-/// The zero-free body gives the stream parser an unambiguous recovery boundary
-/// if an outer command is truncated. The next command's wake byte terminates
-/// the damaged snapshot instead of becoming snapshot data.
 pub fn encode_ui_snapshot_command(
     snapshot: &[u8],
     output: &mut [u8; MAX_UI_SNAPSHOT_COMMAND_LEN],
@@ -32,8 +25,6 @@ pub fn encode_ui_snapshot_command(
     Ok(len + 1)
 }
 
-/// Decode a complete UI-snapshot command body after its zero delimiter was
-/// removed by [`CommandStream`](crate::CommandStream).
 pub fn decode_ui_snapshot_command(
     command: &[u8],
     output: &mut [u8; MAX_UI_SNAPSHOT_LEN],

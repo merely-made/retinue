@@ -1,24 +1,3 @@
-"""Capture a full link session from RNS 1.3.8 into deterministic fixtures.
-
-Same black-box discipline: we run RNS, we never read its source. We do call its documented
-static helpers to cross-check, and we let its packet callback be the oracle.
-
-We are the initiator with a FIXED ephemeral seed, so the whole derivation is reproducible
-from our side. RNS's ephemeral key is random per run, but it arrives in the proof, which we
-capture; combined with our fixed secret the shared key is fully determined. A committed
-Rust test then reproduces the derivation and decrypts the captured RNS reply, with no
-Python at test time.
-
-Writes to ../tests/fixtures/:
-  link_proof.bin          the raw proof packet RNS sent
-  link_rns_data.bin       a link data packet RNS encrypted to us
-  link_session.json       the fixed inputs and expected outputs
-
-Run from the oracle/ directory:
-
-    ./.venv/Scripts/python.exe -u capture_link_session.py
-"""
-
 from __future__ import annotations
 
 import json
@@ -50,7 +29,6 @@ SEED = bytes.fromhex("f0ecbba49e783dee14ffc6c9f1e1251efa7d7629e0fa32413c5c59ec2e
 PORT = 42691
 FLAG, ESC, ESC_MASK = 0x7E, 0x7D, 0x20
 
-# Our initiator's ephemeral seed, fixed. x25519_secret(32) || ed25519_seed(32).
 EPH_SEED = bytes([0x33] * 32) + bytes([0x44] * 32)
 EPH_X_PRIV = X25519PrivateKey.from_private_bytes(EPH_SEED[:32])
 EPH_X_PUB = EPH_X_PRIV.public_key().public_bytes_raw()
@@ -121,7 +99,6 @@ def main() -> int:
         state["link"] = link
 
         def on_packet(message, packet):
-            # Reply deterministically, so the Rust test can decrypt a known plaintext.
             RNS.Packet(link, REPLY).send()
         link.set_packet_callback(on_packet)
         established.set()
@@ -157,12 +134,10 @@ def main() -> int:
                 break
     threading.Thread(target=reader, daemon=True).start()
 
-    # request
     req_payload = EPH_X_PUB + EPH_ED_PUB + bytes([0x20, 0x01, 0xf4])
     lr = bytes([0x02, 0x00]) + dest.hash + bytes([0x00]) + req_payload
     link_id = hashlib.sha256(bytes([0x02]) + dest.hash + bytes([0x00]) + req_payload[:64]).digest()[:16]
 
-    # cross-check with RNS's own helper
     pkt = RNS.Packet(None, None); pkt.raw = lr; pkt.unpack()
     assert RNS.Link.link_id_from_lr_packet(pkt) == link_id, "link_id disagrees with RNS"
     print(f"link_id {link_id.hex()} (cross-checked against RNS helper)")
@@ -185,7 +160,6 @@ def main() -> int:
     derived = HKDF(algorithm=hashes.SHA256(), length=64, salt=link_id, info=None).derive(shared)
     sk, ek = derived[:32], derived[32:]
 
-    # RTT, then a data packet to trigger RNS's reply.
     rtt = token_encrypt(sk, ek, b"\xca" + struct.pack(">f", 0.05), bytes([0x55] * 16))
     sock.sendall(frame(bytes([0x0c, 0x00]) + link_id + bytes([0xfe]) + rtt))
     time.sleep(0.4)
@@ -195,7 +169,6 @@ def main() -> int:
     established.wait(timeout=5)
     time.sleep(1.5)
 
-    # capture RNS's encrypted reply
     reply_pkt = None
     for f in deframe(bytes(rx)):
         if len(f) >= 19 and (f[0] & 0b11) == 0 and f[2:18] == link_id and f[18] == 0x00:

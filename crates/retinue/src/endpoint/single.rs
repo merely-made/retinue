@@ -1,5 +1,3 @@
-//! Link-less single packets: sending with receipts, delivery, and proofs.
-
 use alloc::format;
 use alloc::vec::Vec;
 
@@ -21,86 +19,57 @@ use super::runtime::{Endpoint, endpoint_closed, recv_until_closed};
 use super::shared::Shared;
 use super::transit::make_room;
 
-/// Outstanding single-packet receipts kept for proof matching (RNS `Transport.MAX_RECEIPTS`).
-/// At capacity the oldest is culled.
 #[cfg(not(test))]
 pub(super) const SINGLE_RECEIPTS: usize = 1024;
 #[cfg(test)]
 pub(super) const SINGLE_RECEIPTS: usize = 4;
 
-/// A receipt's allowance per hop, and for the first hop (RNS `DEFAULT_PER_HOP_TIMEOUT`).
 const RECEIPT_TIMEOUT_PER_HOP: Duration = Duration::from_secs(6);
 
-/// The hop count a receipt assumes when no path is known (RNS `PATHFINDER_M`).
 const UNKNOWN_PATH_HOPS: u32 = 128;
 
-/// One authenticated link-less asymmetric packet received by a registered destination.
 #[derive(Clone, Debug)]
 pub struct ReceivedSingle {
     pub destination: AddressHash,
     pub interface: InterfaceId,
     pub data: Vec<u8>,
-    /// The retained receive ratchet that authenticated it. `None` means the long-term
-    /// identity key authenticated the token: the destination has no ratchets, or does not
-    /// enforce them and the sender knew none.
     pub ratchet_id: Option<NameHash>,
     packet_hash: [u8; 32],
 }
 
 impl ReceivedSingle {
-    /// The full packet hash, which a delivery proof signs.
     pub fn packet_hash(&self) -> [u8; 32] {
         self.packet_hash
     }
 }
 
-/// When a registered destination proves the single packets it receives (RNS
-/// `Destination.set_proof_strategy`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ProofStrategy {
-    /// Never prove. The default, as in RNS.
     #[default]
     None,
-    /// The application decides per packet, by calling [`Endpoint::prove_single`].
     App,
-    /// Prove every packet that decrypts.
     All,
 }
 
-/// How a single packet's delivery receipt concluded (RNS `PacketReceipt` status).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SingleDelivery {
-    /// The destination proved receipt; `rtt` runs from queueing to the valid proof.
     Delivered { rtt: Duration },
-    /// No valid proof arrived within the receipt's timeout. A destination that does not
-    /// prove, the RNS default, always ends here.
     TimedOut,
-    /// The receipt was dropped for newer ones before it concluded.
     Culled,
 }
 
-/// Evidence that a link-less packet was encrypted and accepted by local interface queues,
-/// and the handle that learns whether the destination proved it.
 #[derive(Debug)]
 pub struct SinglePacketReceipt {
     pub destination: AddressHash,
-    /// The advertised ratchet the packet was encrypted to. `None` means the destination
-    /// advertised none, so its identity key was used.
     pub ratchet_id: Option<NameHash>,
-    /// One for a learned route; possibly several when an expired route requires broadcast.
     pub queued_interfaces: usize,
-    /// The full packet hash. The destination's proof signs it, and is addressed to its
-    /// truncation.
     pub packet_hash: [u8; 32],
-    /// How long [`Self::delivery`] waits for a proof: a first-hop allowance plus one per hop
-    /// on the known path, or per hop of the protocol's ceiling when none is known.
     pub timeout: Duration,
     sent_at: tokio::time::Instant,
     proved: oneshot::Receiver<SingleDelivery>,
 }
 
 impl SinglePacketReceipt {
-    /// Wait for the destination's proof, or the receipt's timeout.
     pub async fn delivery(self) -> SingleDelivery {
         match tokio::time::timeout_at(self.sent_at + self.timeout, self.proved).await {
             Ok(Ok(outcome)) => outcome,
@@ -109,7 +78,6 @@ impl SinglePacketReceipt {
     }
 }
 
-/// An outbound single packet awaiting its proof.
 pub(super) struct PendingReceipt {
     packet_hash: [u8; 32],
     identity: Identity,
@@ -154,9 +122,6 @@ impl Shared {
         self.push_to(iface, addressed, TrafficClass::Interactive)
     }
 
-    /// Queue a local single packet on its learned route, or broadcast when the cached route
-    /// has expired. Records whether a candidate queue could carry the complete encoded frame,
-    /// so the caller can distinguish carrier refusal from temporary queue pressure.
     pub(super) fn queue_single(&self, dest: AddressHash, pkt: Packet) -> SingleQueueResult {
         let mut result = SingleQueueResult::default();
         if let Some(iface) = self.path_iface(dest) {
@@ -176,15 +141,12 @@ impl Shared {
         result
     }
 
-    /// Prove a received single packet back out the interface it arrived on.
     fn send_single_proof(&self, iface: InterfaceId, packet_hash: &[u8; 32]) {
         let implicit = self.implicit_proofs.load(Ordering::Relaxed);
         let proof = crate::proof::proof_packet(&self.identity, packet_hash, implicit);
         self.send_on_class(iface, proof, TrafficClass::Control);
     }
 
-    /// Conclude the receipt a valid proof answers. A proof that does not validate leaves the
-    /// receipt in place, so a forgery cannot strand the genuine proof behind it.
     pub(super) fn conclude_single_receipt(&self, proof: &Packet) -> bool {
         let receipt = {
             let mut receipts = self.single_receipts.lock().unwrap();
@@ -205,7 +167,6 @@ impl Shared {
 }
 
 impl Endpoint {
-    /// Set when a registered destination proves the single packets it receives.
     pub fn set_proof_strategy(
         &self,
         name: &DestinationName,
@@ -217,9 +178,6 @@ impl Endpoint {
         })
     }
 
-    /// Refuse, or again accept, single packets a ratcheted destination receives encrypted to
-    /// its identity key rather than one of its ratchets (RNS `Destination.enforce_ratchets`).
-    /// Enforcement needs ratchets, so it is refused for a destination registered without.
     pub fn set_enforce_ratchets(&self, name: &DestinationName, enforce: bool) -> io::Result<()> {
         self.with_registration(name, |registration| {
             if enforce && registration.ratchets.is_none() {
@@ -233,17 +191,12 @@ impl Endpoint {
         })
     }
 
-    /// Whether this endpoint's proofs carry the signature alone (`true`, RNS's default) or
-    /// the proved packet's hash as well. Senders accept both.
     pub fn set_implicit_proofs(&self, implicit: bool) {
         self.shared
             .implicit_proofs
             .store(implicit, Ordering::Relaxed);
     }
 
-    /// Prove receipt of a single packet to its sender, for a destination whose strategy is
-    /// [`ProofStrategy::App`] (or `All`, which already proved it). A destination that does
-    /// not prove refuses.
     pub fn prove_single(&self, received: &ReceivedSingle) -> io::Result<()> {
         let strategy = self
             .shared
@@ -267,15 +220,6 @@ impl Endpoint {
         Ok(())
     }
 
-    /// Encrypt and queue one link-less packet to a destination: to its advertised ratchet, or
-    /// to its identity key when it advertises none, as RNS does.
-    ///
-    /// Success means the packet was encrypted to the latest validated announce and accepted
-    /// by at least one local interface queue; the receipt's
-    /// [`delivery`](SinglePacketReceipt::delivery) learns whether the destination proved it.
-    /// No queue accepting it fails with `WouldBlock` under queue pressure, or with
-    /// `NotConnected` when no candidate interface can transmit: offline (a dialed hub
-    /// reconnecting), receive-only, or detached.
     pub fn send_single(&self, dest: AddressHash, data: &[u8]) -> io::Result<SinglePacketReceipt> {
         if !self.shared.is_running() {
             return Err(endpoint_closed());
@@ -302,8 +246,6 @@ impl Endpoint {
         };
         debug_assert!(packet.within_mtu());
 
-        // Track the receipt before queueing, so a proof cannot outrun it (RNS `Packet.py`
-        // 413-433: a first-hop allowance plus one per hop).
         let packet_hash = packet.full_hash();
         let proof_destination = crate::proof::truncated(&packet_hash);
         let hops = self
@@ -375,13 +317,11 @@ impl Endpoint {
         })
     }
 
-    /// Wait for the next authenticated link-less single packet.
     pub async fn accept_single(&self) -> io::Result<ReceivedSingle> {
         recv_until_closed(&self.shared, &self.single_rx).await
     }
 }
 
-/// Decrypt and hand over a single packet whose full hash the packet filter already took.
 pub(super) fn deliver_single(
     shared: &Arc<Shared>,
     iface: InterfaceId,

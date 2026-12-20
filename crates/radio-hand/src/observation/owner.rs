@@ -1,27 +1,16 @@
-//! Radio-owner helpers for bounded observation emission.
-//!
-//! This module knows nothing about a driver, clocks, storage, or transport.  An
-//! owner supplies its monotonic uptime at a confirmed hardware edge.  A failed
-//! record or exhausted profile/work registry disables observation only; it never
-//! changes the radio operation that was being observed.
-
 use super::{
     ObservationKind, QuietCause, RefusalReason, RequestKind, StopReason, TxOutcome,
     recorder::{ObservationRecorder, RecordError},
 };
 use selvage::PhyProfile;
 
-/// The fixed number of source events retained by the first board-side owner.
 pub const OWNER_RECORD_CAPACITY: usize = 32;
-/// The fixed number of exact PHY definitions available during one boot.
 pub const OWNER_PROFILE_CAPACITY: usize = 16;
-/// Local reason bytes for [`ObservationKind::ContinuityLost`].
 pub const CONTINUITY_RETUNE: u8 = 1;
 pub const CONTINUITY_TRANSMIT: u8 = 2;
 pub const CONTINUITY_SETTINGS: u8 = 3;
 pub const CONTINUITY_CAD: u8 = 4;
 
-/// Why this owner stopped recording.  The radio remains usable.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OwnerObservationFault {
     Record(RecordError),
@@ -35,7 +24,6 @@ enum ActiveInterval {
     Transmitting,
 }
 
-/// Per-boot observation state owned beside a radio owner.
 pub struct OwnerObservations {
     recorder: ObservationRecorder<OWNER_RECORD_CAPACITY>,
     profiles: [Option<PhyProfile>; OWNER_PROFILE_CAPACITY],
@@ -61,12 +49,10 @@ impl OwnerObservations {
         })
     }
 
-    /// The read-only RAM recorder.  Drains must remain short-lived at the caller.
     pub const fn recorder(&self) -> &ObservationRecorder<OWNER_RECORD_CAPACITY> {
         &self.recorder
     }
 
-    /// The exact PHY definition assigned this boot-local id.
     pub fn profile(&self, id: u8) -> Option<PhyProfile> {
         id.checked_sub(1)
             .and_then(|index| self.profiles.get(usize::from(index)))
@@ -84,8 +70,6 @@ impl OwnerObservations {
         self.disabled
     }
 
-    /// Allocate a correlation id for one bounded request.  IDs never wrap or
-    /// reuse within a boot.
     pub fn next_work(&mut self) -> Option<u32> {
         if self.disabled() {
             return None;
@@ -120,8 +104,6 @@ impl OwnerObservations {
         }
     }
 
-    /// Record a successful driver standby edge that closes the listening
-    /// interval. Callers without that witness must invalidate instead.
     pub fn listening_stopped(&mut self, uptime_ms: u64, assignment: u16) {
         if self.active != Some(ActiveInterval::Listening) || self.disabled() {
             return;
@@ -226,9 +208,6 @@ impl OwnerObservations {
         self.record(uptime_ms, ObservationKind::QuietStopped { cause });
     }
 
-    /// Mark an active interval uncertain when a following operation might have
-    /// stopped or retuned hardware without a successful stop witness. `reason`
-    /// is bounded local diagnostic context, not a claimed transition.
     pub fn invalidate_hardware(&mut self, uptime_ms: u64, reason: u8) {
         if self.active.is_none() || self.disabled() {
             return;

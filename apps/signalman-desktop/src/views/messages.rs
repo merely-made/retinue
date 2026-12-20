@@ -1,5 +1,3 @@
-//! The Messages section: text, voice drops, and saved contacts.
-
 use cambium::{button, el, text};
 use signalman::message::{MessageDirection, MessageId};
 

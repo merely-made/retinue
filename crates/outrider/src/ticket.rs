@@ -1,10 +1,3 @@
-//! LXMF tickets: a 16-byte secret one peer hands another, so its replies can carry
-//! `truncated_hash(ticket || message_id)` in place of a proof-of-work stamp.
-//!
-//! Everything here is `no_std`: the ticket stamp, the stamp check that tries tickets before
-//! proof of work, and the `FIELD_TICKET` entry read from and written into a raw field map.
-//! The policy that issues, learns and expires tickets is [`TicketBook`], which needs a host.
-
 use alloc::vec::Vec;
 
 use sha2::{Digest, Sha256};
@@ -19,24 +12,15 @@ mod book;
 pub use book::{TicketBook, TicketBookError, set_ticket_field, ticket_field};
 
 pub const TICKET_LEN: usize = 16;
-/// The field key a ticket travels under: `[expires, ticket]`.
 pub use crate::fields::TICKET as FIELD_TICKET;
-/// The stamp value a ticket stamp is credited with: above any proof of work.
 pub const COST_TICKET: u16 = 0x100;
 
 const DAY: f64 = 24.0 * 60.0 * 60.0;
-/// How long an issued ticket is valid.
 pub const TICKET_EXPIRY: f64 = 21.0 * DAY;
-/// An issued ticket with less validity than this left is replaced rather than reissued.
 pub const TICKET_RENEW: f64 = 14.0 * DAY;
-/// At most one ticket is delivered to a destination per interval.
 pub const TICKET_INTERVAL: f64 = DAY;
-/// Expired inbound tickets are kept this long before cleanup, for clock skew. They no
-/// longer validate stamps.
 pub const TICKET_GRACE: f64 = 5.0 * DAY;
 
-/// The stamp a ticket holder puts on a message: the first 16 bytes of
-/// `SHA-256(ticket || message_id)`.
 pub fn ticket_stamp(ticket: &[u8; TICKET_LEN], message_id: &[u8; 32]) -> [u8; TICKET_LEN] {
     let digest = Sha256::new()
         .chain_update(ticket)
@@ -45,24 +29,17 @@ pub fn ticket_stamp(ticket: &[u8; TICKET_LEN], message_id: &[u8; 32]) -> [u8; TI
     digest[..TICKET_LEN].try_into().unwrap()
 }
 
-/// Whether `stamp` is in the shape of a ticket stamp. Only a receiver holding the ticket
-/// can tell whether it is a valid one.
 pub fn is_ticket_stamp(stamp: Option<&[u8]>) -> bool {
     stamp.is_some_and(|stamp| stamp.len() == TICKET_LEN)
 }
 
-/// How a received stamp met its cost. Stock records a ticket as the value [`COST_TICKET`]
-/// (`LXMessage.py` 53, 278-299); it is its own variant here so no host mistakes it for work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StampOutcome {
-    /// It matched a ticket this receiver issued to the sender.
     Ticket,
-    /// Proof of work worth this many leading zero bits.
     Work(u16),
 }
 
 impl StampOutcome {
-    /// The stamp's value, with a ticket counted as [`COST_TICKET`].
     pub fn value(self) -> u16 {
         match self {
             Self::Ticket => COST_TICKET,
@@ -77,8 +54,6 @@ pub enum StampFault {
     Invalid,
 }
 
-/// Check a received stamp against `target`: first against the tickets issued to its sender,
-/// then as proof of work.
 pub fn check_stamp(
     message_id: &[u8; 32],
     stamp: Option<&[u8]>,
@@ -104,7 +79,6 @@ pub fn check_stamp(
     }
 }
 
-/// Check an exact fractional cost, still accepting an issued ticket first.
 pub fn check_stamp_cost(
     message_id: &[u8; 32],
     stamp: Option<&[u8]>,
@@ -135,7 +109,6 @@ pub fn check_stamp_cost(
     }
 }
 
-/// A ticket as it travels in `FIELD_TICKET`: `[expires, ticket]`, expiry in Unix seconds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ticket {
     pub expires: f64,
@@ -147,7 +120,6 @@ impl Ticket {
         now < self.expires
     }
 
-    /// The MessagePack field value: a two-item array of a double and a 16-byte binary.
     pub fn encode(&self) -> [u8; 28] {
         let mut out = [0; 28];
         out[..2].copy_from_slice(&[0x92, 0xcb]);
@@ -157,8 +129,6 @@ impl Ticket {
         out
     }
 
-    /// Read a field value. Like stock, extra trailing items are ignored, and the expiry
-    /// may be any number.
     pub fn decode(value: &[u8]) -> Option<Self> {
         let mut at = 0;
         let items = read_array_len(value, &mut at).ok()?;
@@ -176,7 +146,6 @@ impl Ticket {
         })
     }
 
-    /// Find the ticket in a raw MessagePack field map. `None` when absent or malformed.
     pub fn from_fields(fields: &[u8]) -> Option<Self> {
         Entries::new(fields)
             .ok()?
@@ -185,8 +154,6 @@ impl Ticket {
             .and_then(|entry| Self::decode(entry.value))
     }
 
-    /// Put this ticket into a raw field map, replacing a ticket already there in place and
-    /// otherwise appending it, as a dictionary insert would.
     pub fn insert_into(&self, fields: &[u8]) -> Result<Vec<u8>, CodecError> {
         let mut entries = Entries::new(fields)?;
         let mut body = Vec::with_capacity(fields.len() + 30);
@@ -228,14 +195,12 @@ impl Ticket {
     }
 }
 
-/// One entry of a raw field map: its integer key, if it has one, its value, and both.
 struct Entry<'a> {
     key: Option<u64>,
     value: &'a [u8],
     raw: &'a [u8],
 }
 
-/// The entries of a raw MessagePack map, walked without decoding the values.
 struct Entries<'a> {
     bytes: &'a [u8],
     at: usize,
@@ -293,7 +258,6 @@ fn be(bytes: &[u8]) -> u64 {
         .fold(0, |value, b| (value << 8) | u64::from(*b))
 }
 
-/// A complete MessagePack unsigned integer, in any width.
 fn read_uint(bytes: &[u8]) -> Option<u64> {
     match bytes {
         [value @ 0..=0x7f] => Some(u64::from(*value)),
@@ -305,7 +269,6 @@ fn read_uint(bytes: &[u8]) -> Option<u64> {
     }
 }
 
-/// A MessagePack number as a double: what stock compares a ticket expiry with.
 fn read_number(bytes: &[u8], at: &mut usize) -> Option<f64> {
     let start = *at;
     skip(bytes, at).ok()?;

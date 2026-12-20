@@ -4,8 +4,6 @@ use sha2::{Digest, Sha256};
 
 use super::super::super::{ControllerId, ControllerRole, RETINUE_PUBLIC_IDENTITY_LEN};
 
-/// A durable controller grant. The Retinue identity is retained verbatim so firmware can
-/// reconstruct the outer verifier before accepting network traffic after reboot.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct OwnerGrant {
     pub(super) controller: ControllerId,
@@ -16,9 +14,6 @@ pub struct OwnerGrant {
 }
 
 impl OwnerGrant {
-    /// Creates a fresh durable grant from canonical Retinue public identity bytes. The
-    /// controller identifier is always `trunc16(SHA-256(public_identity))` and both replay
-    /// counters begin at zero.
     pub fn from_public_identity(
         retinue_public_identity: [u8; RETINUE_PUBLIC_IDENTITY_LEN],
         role: ControllerRole,
@@ -35,8 +30,6 @@ impl OwnerGrant {
         )
     }
 
-    /// Decoded durable fields. Only the codec and in-crate invariant tests may bypass the
-    /// identity-derived constructor; durable validation rechecks the binding before use.
     pub(crate) const fn from_durable_parts(
         controller: ControllerId,
         retinue_public_identity: [u8; RETINUE_PUBLIC_IDENTITY_LEN],

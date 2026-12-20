@@ -1,9 +1,3 @@
-//! Finite stock-radio Comms bench. No flashing, key import or radio configuration.
-//! Probe: stock_companion_pair probe <meshtastic|meshcore> <port> <realm> <new-output-dir> [channel]
-//! Pair:  stock_companion_pair pair <meshtastic|meshcore> <left-port> <right-port> <realm> <new-output-dir> [channel] [reconnect-delay-ms]
-//! Peer: stock_companion_pair peer <meshtastic|meshcore> <port> <realm> <new-output-dir> <signalman-ui-tag> <expected-sender> [channel]
-//! Pair requires two already configured stock radios with compatible profiles.
-//! MeshCore contacts must already contain each other's full public keys.
 use signalman::{
     comms_adapter::comms::{DeliveryStatus, Direction, Draft, MessageId},
     radio_comms::{
@@ -305,7 +299,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
     }
     let output = Path::new(&args[if peer_mode { 4 } else { required - 1 }]);
-    std::fs::create_dir(output)?; // Fresh evidence; never overwrite an earlier trial.
+    std::fs::create_dir(output)?;
     let mut receipt = serde_json::json!({"schema":1,"protocol":args[1],"ports":if pair{vec![left_port.as_str(),right_port.unwrap()]}else{vec![left_port.as_str()]},"realm":realm,"channel":channel,"reconnect_delay_ms":reconnect_delay_ms,"mode":mode,"result":"not_completed","exchanges":[],"firmware_or_configuration_mutated":false});
     let result = async {
         let left_path = output.join("left.json");

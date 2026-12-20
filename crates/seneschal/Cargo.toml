@@ -11,9 +11,6 @@ keywords = ["reticulum", "lora", "embedded", "no-std", "configuration"]
 categories = ["embedded", "no-std", "network-programming"]
 
 [features]
-# The bridge from Retinue's verified command envelope into control authority. Deliberately
-# without `retinue/alloc`: the verifier is Retinue's allocation-free floor, which is how a
-# core-only firmware image links it without gaining a heap.
 retinue = ["dep:retinue"]
 
 [dependencies]

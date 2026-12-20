@@ -1,9 +1,3 @@
-//! ESP32-S3 backing for WN1's independent durable control journal.
-//!
-//! The settings and announce-reservation pairs remain in [`super::store`]. This module owns
-//! only the next two sectors, and implements the portable `radio-hand` A/B slot seam over the
-//! V4 flash peripheral.
-
 use embedded_storage::nor_flash::{NorFlash, ReadNorFlash};
 use radio_hand::control::{
     self, AbSlotStore, DurableError, DurableLoadError, DurableState, JournalWrite, MAX_DURABLE_BODY,
@@ -12,8 +6,6 @@ use radio_hand::store::{self, Slot};
 
 use super::store::{ANNOUNCE_RESERVATION_ORIGIN, SECTOR, STORE_ORIGIN, SettingsStore};
 
-/// The WN1 control journal follows the settings and announce-reservation pairs. It has its
-/// own A/B pair so a torn control write can never replace identity or announce state.
 pub(crate) const CONTROL_ORIGIN: u32 = 0x3F_4000;
 
 pub(crate) const CONTROL_SLOT_LEN: usize = store::encoded_len(MAX_DURABLE_BODY);
@@ -31,10 +23,6 @@ const _: () = assert!(CONTROL_ORIGIN % SECTOR == 0);
 const _: () = assert!(CONTROL_END <= FLASH_END);
 const _: () = assert!(CONTROL_SLOT_LEN <= SECTOR as usize);
 
-/// Why the independent WN1 control journal could not be read or written.
-///
-/// Unlike settings, a nonblank corrupt pair is never repaired here: replacing it could
-/// discard owner grants, a known-good configuration, or a cached replay result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)]
 pub enum ControlError {
@@ -49,7 +37,6 @@ pub enum ControlError {
 }
 
 impl SettingsStore {
-    /// Read the WN1 durable control state from its independent A/B pair.
     #[allow(dead_code)]
     pub(crate) fn load_control(&mut self) -> Result<DurableState, ControlError> {
         let (a, b) = self.read_control_slots()?;
@@ -60,10 +47,6 @@ impl SettingsStore {
         })
     }
 
-    /// Persist one WN1 state to the inactive control slot and verify it from flash.
-    ///
-    /// The returned sequence belongs to the outer A/B journal. It is deliberately separate
-    /// from the state's `ConfigGeneration`, which is semantic configuration state.
     #[allow(dead_code)]
     pub(crate) fn save_control(
         &mut self,
@@ -108,8 +91,6 @@ impl SettingsStore {
     }
 }
 
-/// Hardware implementation of the portable WN1 A/B slot seam. This pair is intentionally
-/// separate from the settings and announce-reservation pairs.
 impl AbSlotStore for SettingsStore {
     type Error = ControlError;
 

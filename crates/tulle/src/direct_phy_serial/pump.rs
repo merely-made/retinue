@@ -1,5 +1,3 @@
-//! The pump task that owns the serial handle and the direct-PHY state machine.
-
 use std::io;
 use std::time::Duration;
 
@@ -15,11 +13,6 @@ use crate::link::Received;
 use crate::lora::LoRaParams;
 use crate::serial::{PumpStatus, TransmitError};
 
-/// Charge a modeled duration conservatively in the millisecond budget domain.
-///
-/// The LoRa model retains sub-millisecond precision while [`AirtimeBudget`] is
-/// deliberately millisecond based. Rounding down here would admit a stream
-/// slightly faster than its configured duty or announce pacing cap.
 pub(super) fn charge_duration_ms(duration: Duration) -> u64 {
     let millis = duration.as_millis();
     let rounded = millis.saturating_add(u128::from(
@@ -30,10 +23,6 @@ pub(super) fn charge_duration_ms(duration: Duration) -> u64 {
 
 const INITIALIZATION_RETRY: Duration = Duration::from_millis(500);
 
-/// Write one host command, rousing the link first if this build needs it.
-///
-/// Every command goes through here so no path can forget the wake and leave a truncated frame
-/// on a sleeping link.
 async fn write_command<W: AsyncWrite + Unpin>(
     io: &mut W,
     wake: Option<&WakeSequence>,
@@ -85,8 +74,6 @@ struct ProfileInFlight {
     deadline: Instant,
 }
 
-// The pump owns the whole state machine; bundling its inputs into a struct would
-// only move the argument list one level out.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn run_pump<T>(
     mut io: T,

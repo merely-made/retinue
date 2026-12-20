@@ -1,43 +1,18 @@
-// Copyright 2026 Mark AB (markik)
-// SPDX-License-Identifier: MIT OR Apache-2.0
-
-//! Analysis: turn a frame of speech into the parameters that describe it.
-//!
-//! Four things come out of each frame: whether it is voiced, its pitch
-//! period, the shape of the vocal tract as ten reflection coefficients, and
-//! the energy of what is left after prediction. That is the whole message.
-//! The waveform is not transmitted and is not recoverable, which is what
-//! buys the bitrate.
-
 use super::{FRAME_SAMPLES, HISTORY, ORDER, PITCH_MAX, PITCH_MIN, Params};
 use crate::math;
 
-/// Pre-emphasis coefficient. Speech falls off about 6 dB per octave, so
-/// flattening it first puts the prediction error where the ear is.
 const PRE_EMPHASIS: f32 = 0.9375;
 
-/// Correlation a pitch candidate must reach before the frame is called
-/// voiced.
 const VOICING_CORRELATION: f32 = 0.35;
 
-/// Zero-crossing rate above which a frame reads as fricative noise even if
-/// something correlated.
 const VOICING_MAX_ZCR: f32 = 0.30;
 
-/// Below this RMS a frame is silence; calling it unvoiced keeps the
-/// synthesiser from hissing through the gaps.
 const SILENCE_RMS: f32 = 12.0;
 
-/// A shorter candidate this close to the best score is preferred, which is
-/// what keeps the tracker off octave-down errors.
 const SUBMULTIPLE_MARGIN: f32 = 0.80;
 
-/// Rolling analysis state. Pitch needs to look back further than one frame,
-/// so the analyser keeps enough history for the longest period it supports.
 pub struct Analyzer {
-    /// Raw input, oldest first; the current frame occupies the tail.
     history: [f32; HISTORY],
-    /// Last raw sample of the previous frame, so pre-emphasis is continuous.
     previous_sample: f32,
 }
 
@@ -55,7 +30,6 @@ impl Analyzer {
         }
     }
 
-    /// Analyse one frame, which must be [`FRAME_SAMPLES`] long.
     pub fn analyze(&mut self, frame: &[i16]) -> Params {
         debug_assert_eq!(frame.len(), FRAME_SAMPLES);
         self.history.copy_within(FRAME_SAMPLES.., 0);
@@ -82,12 +56,6 @@ impl Analyzer {
         }
     }
 
-    /// Normalised autocorrelation over the supported period range, on a
-    /// smoothed copy of the signal.
-    ///
-    /// Returns the best period and its correlation. The correlation is what
-    /// the voicing decision reads, so an unvoiced frame still reports the
-    /// lag it liked most; the caller ignores it.
     fn estimate_pitch(&self) -> (usize, f32) {
         let mut smoothed = [0.0f32; HISTORY];
         smooth(&self.history, &mut smoothed);
@@ -123,9 +91,6 @@ impl Analyzer {
             }
         }
 
-        // A period of 2T correlates as well as T, so the raw maximum lands
-        // an octave low about as often as not. Walk down the submultiples
-        // and take the shortest one that still scores nearly as well.
         let mut chosen = best_lag;
         let mut divisor = 2;
         while best_lag / divisor >= PITCH_MIN {
@@ -138,8 +103,6 @@ impl Analyzer {
         (chosen, best_score)
     }
 
-    /// Windowed autocorrelation into reflection coefficients, plus the RMS
-    /// of the prediction residual.
     fn linear_prediction(&mut self) -> ([f32; ORDER], f32) {
         let tail = HISTORY - FRAME_SAMPLES;
         let mut windowed = [0.0f32; FRAME_SAMPLES];
@@ -166,9 +129,6 @@ impl Analyzer {
         if autocorrelation[0] <= 0.0 {
             return ([0.0; ORDER], 0.0);
         }
-        // A touch of white noise and a mild lag window keep the recursion
-        // away from the singular case that a pure tone or a clipped frame
-        // would otherwise produce.
         autocorrelation[0] *= 1.0001;
         for (lag, slot) in autocorrelation.iter_mut().enumerate().skip(1) {
             let f = lag as f32 * 0.008;
@@ -181,11 +141,6 @@ impl Analyzer {
     }
 }
 
-/// Levinson-Durbin: autocorrelation to reflection coefficients.
-///
-/// Returns the coefficients and the energy remaining after prediction. Every
-/// returned coefficient satisfies `|k| < 1`, so the matching synthesis
-/// filter is stable by construction.
 fn levinson(r: &[f32; ORDER + 1]) -> ([f32; ORDER], f32) {
     let mut rc = [0.0f32; ORDER];
     let mut a = [0.0f32; ORDER + 1];
@@ -201,8 +156,6 @@ fn levinson(r: &[f32; ORDER + 1]) -> ([f32; ORDER], f32) {
             break;
         }
         let mut k = acc / error;
-        // Clamp rather than trust the arithmetic: a marginally unstable
-        // coefficient here becomes an exploding filter at the far end.
         k = k.clamp(-0.999, 0.999);
         rc[i - 1] = k;
 
@@ -216,10 +169,6 @@ fn levinson(r: &[f32; ORDER + 1]) -> ([f32; ORDER], f32) {
     (rc, error.max(0.0))
 }
 
-/// Reflection coefficients to direct-form predictor coefficients.
-///
-/// The inverse of what [`levinson`] accumulates, and the decoder's way back
-/// to a filter it can run.
 pub fn reflection_to_predictor(rc: &[f32; ORDER]) -> [f32; ORDER + 1] {
     let mut a = [0.0f32; ORDER + 1];
     let mut previous = [0.0f32; ORDER + 1];
@@ -234,14 +183,11 @@ pub fn reflection_to_predictor(rc: &[f32; ORDER]) -> [f32; ORDER + 1] {
     a
 }
 
-/// Hamming window value at `i` over a frame.
 fn hamming(i: usize) -> f32 {
     const SCALE: f32 = core::f32::consts::TAU / (FRAME_SAMPLES as f32 - 1.0);
     0.54 - 0.46 * math::cos(i as f32 * SCALE)
 }
 
-/// Five-tap smoothing, which keeps the fundamental and drops the fricative
-/// energy that would otherwise confuse the pitch search.
 fn smooth(input: &[f32; HISTORY], output: &mut [f32; HISTORY]) {
     for i in 0..HISTORY {
         let mut acc = 3.0 * input[i];

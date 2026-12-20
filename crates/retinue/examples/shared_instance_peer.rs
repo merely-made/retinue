@@ -1,12 +1,3 @@
-//! The Retinue half of `oracle/interop_shared_instance.py`: attach to a stock shared instance
-//! (rnsd) as a local client, announce one destination once, and echo inbound links.
-//!
-//! Environment: `RETINUE_SHARED_PORT`, the instance's TCP port.
-//!
-//! Prints `UP <transport id>`, `DEST <destination>` and `IFACE <id>`, then
-//! `ANNOUNCE <dest> <iface> <hops>` for each announce heard. Commands on stdin, one per line:
-//! `route <dest>` (answered `ROUTE <dest> <iface> <hops> <transport id or ->`), `link <dest>` (open a link and send `ping` on it), `online`.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -39,7 +30,6 @@ async fn link(ep: Arc<Endpoint>, dest: AddressHash, held: Arc<Mutex<Vec<LinkStre
             println!("LINKED {}", stream.link_id());
             let _ = stream.write_all(b"ping").await;
             let _ = stream.flush().await;
-            // Keep it open, so the stock side sees the link stay up.
             held.lock().await.push(stream);
         }
         Ok(Err(e)) => println!("LINK_FAILED {e}"),

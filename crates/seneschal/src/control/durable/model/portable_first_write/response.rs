@@ -1,12 +1,9 @@
-//! Inspect status, action eligibility, and exact response bytes.
-
 use super::super::NodeId;
 use super::{
     FIRST_OWNER_VERSION, FirstOwnerWireError, INSPECT_RESPONSE_LEN, NODE_ID_LEN, NONCE_LEN,
     REQUEST_ABANDON, REQUEST_CLAIM, REQUEST_INSPECT, REQUEST_RESUME, RESPONSE_BIT,
 };
 
-/// Raw A/B evidence, independent of the action a board elects to permit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum PairEvidence {
@@ -15,8 +12,6 @@ pub enum PairEvidence {
     Corrupt = 2,
 }
 
-/// Detailed first-write inspection result.  Its methods expose eligibility
-/// without treating a corrupt nonblank pair as erased flash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FirstWriteStatus {
     pub control: PairEvidence,
@@ -24,8 +19,6 @@ pub struct FirstWriteStatus {
 }
 
 impl FirstWriteStatus {
-    /// Normal modem/RNode service remains eligible only on a blank board with
-    /// no staged claim.
     pub const fn ordinary_service_eligible(self) -> bool {
         matches!(self.control, PairEvidence::Blank) && matches!(self.pending, PairEvidence::Blank)
     }
@@ -43,9 +36,6 @@ impl FirstWriteStatus {
         matches!(self.control, PairEvidence::Blank) && !matches!(self.pending, PairEvidence::Blank)
     }
 
-    /// Every independently eligible action. Inspect carries this exact bitset
-    /// because a valid pending record permits both resume and abandon, while a
-    /// corrupt pending record permits only physical abandon.
     pub const fn actions(self) -> FirstWriteActions {
         let mut bits = 0;
         if self.claim_eligible() {
@@ -64,7 +54,6 @@ impl FirstWriteStatus {
     }
 }
 
-/// Exact action-eligibility bitset sent in an Inspect response.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FirstWriteActions(u8);
 
@@ -95,7 +84,6 @@ impl FirstWriteActions {
     }
 }
 
-/// Exactly what an operation is permitted to do after inspection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FirstWriteEligibility {
     Uncommissioned,
@@ -118,12 +106,10 @@ impl FirstWriteStatus {
     }
 }
 
-/// A response to literal first-owner carrier payloads.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FirstOwnerResponse {
     Inspect {
         status: FirstWriteStatus,
-        /// Exact opaque target to bind in the requested claim proof.
         node: NodeId,
         nonce: [u8; NONCE_LEN],
     },
@@ -178,8 +164,6 @@ pub enum AbandonResponse {
 }
 
 impl FirstOwnerResponse {
-    /// Parses one exact unframed response.  A host must not infer a response
-    /// from a request-shaped frame.
     pub fn decode(bytes: &[u8]) -> Result<Self, FirstOwnerWireError> {
         if bytes.len() < 2 {
             return Err(FirstOwnerWireError::Length);
@@ -220,7 +204,6 @@ impl FirstOwnerResponse {
         }
     }
 
-    /// Encodes one exact unframed response.
     pub fn encode(self, out: &mut [u8]) -> Result<usize, FirstOwnerWireError> {
         let len = if matches!(self, Self::Inspect { .. }) {
             INSPECT_RESPONSE_LEN

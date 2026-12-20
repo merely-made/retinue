@@ -4,7 +4,6 @@ use super::*;
 use crate::catalog::{Availability, CatalogPackage, CatalogState};
 use crate::package::FlashPackageManifest;
 
-/// The tracked Meshtastic T114 manifest, renamed and re-versioned.
 fn listing(publisher: &str, package_id: &str, version: &str, board: BoardFamily) -> PackageListing {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../firmware/packages/meshtastic-t114-2.7.26.54e0d8d.toml");
@@ -149,7 +148,6 @@ fn a_radio_stands_on_a_listed_release_off_the_list_or_unknown() {
         standing(&listings, "Meshtastic", t114, Some("2.7.26.54e0d8d")),
         Standing::Listed { newer: None, .. }
     ));
-    // A newer release than any listed, an alpha, and an unparseable string are all off the list.
     for reported in ["2.8.2.d5f1619", "2.7.20.aaaaaaa", "custom-build"] {
         assert_eq!(
             standing(&listings, "Meshtastic", t114, Some(reported)),

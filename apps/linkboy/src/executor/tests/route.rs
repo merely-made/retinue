@@ -402,7 +402,6 @@ fn sparse_esp_package_writes_every_part_then_requires_its_own_manual_check() {
     );
 }
 
-/// A merged V4 image plus an additional image, built from the sparse fixture's manifest.
 fn merged_esp_package(full_erase: bool) -> FlashPackage {
     let mut merged = vec![1; 0x1000];
     merged[0] = 0xE9;

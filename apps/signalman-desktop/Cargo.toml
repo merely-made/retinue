@@ -1,25 +1,14 @@
-# Its own workspace root, excluded from retinue's. See the `exclude` note in the
-# repository root manifest: genet's engine graph needs genet's `[patch]` table,
-# and a patch does not inherit through a git dep, so pulling this into the main
-# workspace would put the whole engine into every ordinary retinue build.
 [workspace]
 
 [package]
 name = "signalman-desktop"
 version = "0.0.1"
 edition = "2024"
-# Its own floor, not the workspace's. Retinue's `rust-version` is a promise
-# about six published crates and their MSRV job; this package is private and
-# rides genet, whose stack wants a newer toolchain than that promise allows.
 
 rust-version = "1.99"
 license = "MPL-2.0"
 repository = "https://github.com/merely-made/retinue"
 description = "Signalman's desktop face for the owner firmware flow, on the shared Cambium desktop host."
-# Private, and deliberately so. Its host rides genet packages that inherit
-# genet's `publish = false`, so this cannot be installed from crates.io no
-# matter how it is versioned. Claiming otherwise before `cargo package` and a
-# clean resolution prove it would be the packaging defect the scope names.
 publish = false
 
 [lib]
@@ -33,33 +22,19 @@ path = "src/main.rs"
 [dependencies]
 hex = "0.4"
 getrandom = "0.4"
-# The presentation vocabulary. NOT linkboy: package trust, plans, execution,
-# and recovery decisions stay behind Signalman, and this application renders
-# plan facts rather than reconstituting them.
 signalman = { version = "0.1.0", path = "../signalman", features = ["comms"] }
-# Linkboy's own types appear in Signalman's projections (FlashEvent, FlashPlan,
-# OwnerStage, the receipt), so the face names them to match on them. It never
-# calls a policy, planning, or execution function directly — the worker invokes
-# the owning Signalman/Linkboy flow, and nothing here can construct a FlashPlan.
 linkboy = { version = "0.1.0", path = "../linkboy" }
 
-# First-party family sources follow their canonical main branches. Cargo.lock
-# records the exact qualified cohort; keep one source per type-bearing family.
 cambium = { git = "https://github.com/merely-made/cambium.git", branch = "main", version = ">=0.6.0" }
 cambium-desktop = { git = "https://github.com/merely-made/cambium.git", branch = "main", version = ">=0.1.0" }
 sprigging = { git = "https://github.com/merely-made/cambium.git", branch = "main", version = ">=0.3.0" }
-# Renamed `taproot` at genet 7baa554c; the alias keeps the `genet_probe` paths.
 genet-probe = { package = "taproot", version = ">=0.1.0", git = "https://github.com/merely-made/genet.git", branch = "main" }
 genet-scripted-dom = { git = "https://github.com/merely-made/genet.git", branch = "main", version = ">=0.1.2" }
 layout-dom-api = { git = "https://github.com/merely-made/genet.git", branch = "main", version = ">=0.1.1" }
 winit = ">=0.31.0-beta.4"
 cpal = "=0.18.2"
 
-# The radio-specific custody adapter shares this repository's radio types.
-# Its wallet authority remains behind Dramatis and Djinn.
 station-custody = { path = "../../crates/station-custody" }
-# The station's Graphshell route, mounted beside the actor and offered at
-# Djinn (station route plan, SR3).
 station-route = { path = "../../crates/station-route", features = ["serve"] }
 periplus = { git = "https://github.com/merely-made/eidetic.git", branch = "main" }
 gaz = { git = "https://github.com/merely-made/dramatis.git", branch = "main" }
@@ -69,14 +44,10 @@ euclid = "0.22"
 pollster = "1"
 thiserror = "2"
 
-# The live station actor. Postilion supplies the snapshot type the projection
-# consumes. Djinn releases station-scoped keys and signs grants; Personae
-# supplies the public device id.
 postilion = { version = "0.3.0", path = "../../crates/postilion" }
 radio-hand = { version = "0.0.1", path = "../../crates/radio-hand" }
 retinue = { version = "0.3.0", path = "../../crates/retinue" }
 personae = { git = "https://github.com/merely-made/dramatis.git", branch = "main" }
-# Application choice and authoring use the existing shared stack.
 tabard = { git = "https://github.com/merely-made/cambium.git", branch = "main" }
 tabard-workshop = { git = "https://github.com/merely-made/cambium.git", branch = "main", features = ["native-host"] }
 directories = "6"
@@ -88,37 +59,19 @@ tulle = { version = "0.2.0", path = "../../crates/tulle", features = ["serial-as
 
 [dev-dependencies]
 outrider = { path = "../../crates/outrider" }
-# `Viewer::ask`: an application's cadence request, for the route's tests.
 station-route = { path = "../../crates/station-route", features = ["serve", "fixture"] }
-# The accessibility receipt asserts against the projection the AccessKit
-# adapter is handed, so it names AccessKit's own types.
 accesskit = "0.25"
-# The live bench receipt's announcing peer: a plain Postilion station with a
-# short-lived random identity on the second attached board.
 retinue = { version = "0.3.0", path = "../../crates/retinue" }
 radio-hand = { version = "0.0.1", path = "../../crates/radio-hand" }
 getrandom = "0.4"
 selvage = { version = "0.1.0", path = "../../crates/selvage" }
 
-# Genet's graph needs the same patches its own workspace applies; a `[patch]`
-# table does not inherit through a git dep. Taffy is the one vendored fork still
-# taken from genet.git, at the same revision (the Stylo-rename adapter retired
-# with Stylo at genet 55c05d11; ipc-channel left this graph by genet 15713014).
 [patch.crates-io]
-# The custody adapter and Castellan client exchange one declaration type.
 ostiary = { git = "https://github.com/merely-made/armillary.git", branch = "main" }
-# Registry Webcue and native Genet sessions share one canonical input vocabulary.
 document-session-api = { git = "https://github.com/merely-made/genet.git", branch = "main" }
-# Canonical promoted families; keep registry and Git consumers type-identical.
 eidetic = { git = "https://github.com/merely-made/eidetic.git", branch = "main" }
-# Gaz and Mere exchange one Muniment family.
 muniment = { git = "https://github.com/merely-made/eidetic.git", branch = "main" }
-# No `parley` row: since genet 5ae30cad the fork is published as
-# `genet-parley`, nothing in genet answers to `parley`, and a patch row would
-# fail resolution (mere's own [patch.crates-io] says the same).
 
-# Murm takes `retinue` from this repository's URL. Point that source back at
-# the local crate so a build holds one copy.
 [patch."https://github.com/merely-made/retinue.git"]
 retinue = { path = "../../crates/retinue" }
 
@@ -127,11 +80,6 @@ rust-version = "1.99"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["termios"] }
-
-# Keep the actor and apparatus-core on one published Armillary source identity
-# when Mere and other Git suppliers refer to its canonical URL.
-# Keep admitted store and graph types identical across the local native crates
-# and the current Mere Git consumer while the answer cohort advances.
 
 [workspace.lints.clippy]
 missing_errors_doc = "warn"
@@ -142,6 +90,3 @@ too_many_lines = "warn"
 
 [lints]
 workspace = true
-
-# Mere names netrender through the www URL at a revision; Genet names it through
-# the canonical URL. One source for both.

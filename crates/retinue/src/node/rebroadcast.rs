@@ -1,6 +1,3 @@
-//! Relayed announces: jittered scheduling, neighbour suppression, interface modes and the
-//! announce cap.
-
 use super::{Action, Actions, InterfaceId, Node, QUEUED_ANNOUNCES, REBROADCAST_WINDOW};
 use crate::hash::AddressHash;
 use crate::iface_mode::ModeFlags;
@@ -11,8 +8,6 @@ use crate::transport::{relay_targets, release_from};
 impl<const PEERS: usize, const ACTIONS: usize, const LINKS: usize, const ROUTES: usize>
     Node<PEERS, ACTIONS, LINKS, ROUTES>
 {
-    /// When [`Node::poll`] next has a relayed announce to send, if any. A shell that polls
-    /// slower than [`REBROADCAST_WINDOW`] can wake for it.
     pub fn next_rebroadcast(&self) -> Option<u64> {
         self.announce_caps
             .iter()
@@ -21,9 +16,6 @@ impl<const PEERS: usize, const ACTIONS: usize, const LINKS: usize, const ROUTES:
             .min()
     }
 
-    /// Hold a relayed announce for a first transmission within [`REBROADCAST_WINDOW`]
-    /// (`Transport.py` 2338). The delay is drawn from the announce and this node's identity,
-    /// so neighbours spread out without an RNG and a replay is reproducible.
     pub(super) fn schedule_rebroadcast(
         &mut self,
         interface: InterfaceId,
@@ -53,8 +45,6 @@ impl<const PEERS: usize, const ACTIONS: usize, const LINKS: usize, const ROUTES:
         }
     }
 
-    /// A relayed copy of an announce we are rebroadcasting was heard (`Transport.py`
-    /// 2180-2203).
     pub(super) fn hear_rebroadcast(&mut self, destination: AddressHash, hops: u8, now: u64) {
         if self.rebroadcasts.heard(destination, hops, now) {
             self.transport_counters.suppressed_rebroadcasts = self
@@ -64,8 +54,6 @@ impl<const PEERS: usize, const ACTIONS: usize, const LINKS: usize, const ROUTES:
         }
     }
 
-    /// [`Self::hear_rebroadcast`] for an announce freshness turned away before verifying it:
-    /// heard only as a copy of the announce we verified and hold.
     pub(super) fn hear_rebroadcast_copy(&mut self, packet: &Packet, now: u64) {
         if self.rebroadcasts.heard_copy(packet, now) {
             self.transport_counters.suppressed_rebroadcasts = self
@@ -75,7 +63,6 @@ impl<const PEERS: usize, const ACTIONS: usize, const LINKS: usize, const ROUTES:
         }
     }
 
-    /// Send what the caps now allow, then what the table has due, while actions have room.
     pub(super) fn poll_rebroadcasts(&mut self, now: u64, actions: &mut Actions<ACTIONS>) {
         for index in 0..self.announce_caps.len() {
             let interface = self.announce_caps[index].0;
@@ -87,7 +74,6 @@ impl<const PEERS: usize, const ACTIONS: usize, const LINKS: usize, const ROUTES:
                 self.send_rebroadcast(interface, packet, actions);
             }
         }
-        // What an earlier poll could not hold goes first.
         while actions.len() < ACTIONS {
             let (rebroadcast, owed) = match self.rebroadcasts.take_owed() {
                 Some((rebroadcast, owed)) => (rebroadcast, Some(owed)),
@@ -98,18 +84,12 @@ impl<const PEERS: usize, const ACTIONS: usize, const LINKS: usize, const ROUTES:
             };
             self.offer_rebroadcast(rebroadcast, owed, now, actions);
         }
-        // An idle cap, or one whose airtime was cleared, holds nothing worth a slot.
         let first_hop_airtime = &self.first_hop_airtime;
         self.announce_caps.retain(|(interface, cap)| {
             !cap.idle(now) && first_hop_airtime.iter().any(|(id, _)| id == interface)
         });
     }
 
-    /// Offer a due rebroadcast to every known interface, or to those an earlier poll still
-    /// owes, each through its mode rule, then its cap where the airtime is known
-    /// (`Transport.py` 1458-1585), as the endpoint does (D2). The next hop is the destination's
-    /// live route at release (1461-1469); without one the relay is refused. An interface whose
-    /// send does not fit in `actions` stays owed (D22).
     fn offer_rebroadcast(
         &mut self,
         rebroadcast: Rebroadcast,
@@ -133,7 +113,6 @@ impl<const PEERS: usize, const ACTIONS: usize, const LINKS: usize, const ROUTES:
         let mut owed = Owed::new();
         for interface in targets {
             if actions.len() >= ACTIONS {
-                // Both are bounded by the interface table.
                 let _ = owed.push(interface);
                 continue;
             }
@@ -144,8 +123,6 @@ impl<const PEERS: usize, const ACTIONS: usize, const LINKS: usize, const ROUTES:
         }
     }
 
-    /// One interface's share of a relay: sent, or offered to its cap. An interface without a
-    /// cap slot sends uncapped.
     fn offer_on(
         &mut self,
         interface: InterfaceId,
@@ -240,9 +217,6 @@ mod tests {
         )
     }
 
-    /// The mode rule reads the route as it stands at release: heard on a roaming interface,
-    /// then re-routed by a path response through a full one, the relay goes out on the roaming
-    /// interface as well as the full one.
     #[test]
     fn the_next_hop_is_the_route_at_release() {
         let mut relay = relay::<4>();
@@ -257,7 +231,6 @@ mod tests {
         assert_eq!(sent(&relay.poll(due, 1, None)), [source.destination(); 2]);
     }
 
-    /// A route the bounded table has evicted cannot supply the relay's source interface.
     #[test]
     fn an_evicted_route_blocks_the_relay() {
         let mut relay = relay::<1>();

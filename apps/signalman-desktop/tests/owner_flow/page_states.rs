@@ -1,5 +1,3 @@
-//! Each owner page, from first survey to recovery.
-
 use linkboy::device::BoardSelection;
 use linkboy::executor::{ExecutionStage, RecoveryFacts};
 use linkboy::package::RecoveryInstructions;
@@ -25,8 +23,6 @@ fn the_flow_opens_on_choose_device_and_lists_what_answered() {
     });
 }
 
-/// The revision refusal is text rather than a disabled button, and it says why:
-/// nothing on the wire names the revision.
 #[test]
 fn a_missing_board_revision_refuses_in_words() {
     let mut h = harness(state());
@@ -54,8 +50,6 @@ fn a_missing_board_revision_refuses_in_words() {
     });
 }
 
-/// Choosing a package is where compatibility is decided, and where the review
-/// page's data comes from. Every field the scope names is on the page.
 #[test]
 fn the_review_page_shows_every_plan_fact() {
     let mut h = harness(state());
@@ -155,8 +149,6 @@ fn the_review_keeps_a_documented_v4_profile_as_revision_evidence() {
     });
 }
 
-/// Approving moves to the preparation page, which repeats the recovery
-/// instructions *before* anything irreversible starts.
 #[test]
 fn approving_reaches_prepare_with_the_before_write_instructions() {
     let mut h = harness(state());
@@ -170,8 +162,6 @@ fn approving_reaches_prepare_with_the_before_write_instructions() {
     });
 }
 
-/// Events progress the install page: each one becomes a line an owner can
-/// read, and the write becomes a percentage rather than a spinner.
 #[test]
 fn events_progress_the_install_page() {
     let mut h = harness(state());
@@ -197,7 +187,6 @@ fn events_progress_the_install_page() {
         assert!(genet_probe::text_present(s, "1000 of 4000 bytes (25%)"));
     });
 
-    // A second write replaces the first line rather than stacking per chunk.
     h.update(|state| {
         state.apply_event(&FlashEvent::Writing {
             written: 3_000,
@@ -215,8 +204,6 @@ fn events_progress_the_install_page() {
     h.with_surfaces(|s| assert!(genet_probe::text_present(s, "(75%)")));
 }
 
-/// A recovery event ends on the recovery page with the package's own
-/// after-failure instructions and the facts a person needs to act on.
 #[test]
 fn a_recovery_event_shows_the_recovery_context() {
     let mut h = harness(state());

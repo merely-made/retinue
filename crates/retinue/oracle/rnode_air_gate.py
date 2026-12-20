@@ -1,11 +1,3 @@
-"""Harness for `radio-hand`'s `rnode_air`: fake RNodes on ptys, and their byte log.
-
-`Air(n, flags)` opens n ptys, starts the air on their masters and hands back the slave
-paths a host opens as RNode ports. With `tcp=True` each device is also served on a free
-loopback TCP port (`tcp_ports`), as an RNode reached over TCP is. `frames()` reads the log
-as (time, device, direction, frame) with the frame unescaped, command byte first.
-"""
-
 from __future__ import annotations
 
 import json
@@ -26,8 +18,6 @@ ST_ALOCK, LT_ALOCK, READY, RESET, ERROR = 0x0B, 0x0C, 0x0F, 0x55, 0x90
 
 
 class TcpDevice(threading.Thread):
-    """Serve one air device on a free loopback port, bridging each accepted connection to
-    the device's pty; bytes the device sends while no host is connected are dropped."""
 
     def __init__(self, pty_path: str):
         super().__init__(daemon=True)
@@ -131,7 +121,6 @@ class Air:
 
 def stock_rnode(port: str, sf: int = 7, flow_control: bool = False, alock: bool = False,
                 beacon: tuple[str, int] | None = None, ifac_bits: int | None = None) -> str:
-    """A stock RNodeInterface section matching `rnode_peer`'s defaults."""
     lines = ["  [[rnode]]", "    type = RNodeInterface", "    enabled = yes",
              f"    port = {port}", "    frequency = 867200000", "    bandwidth = 500000",
              "    txpower = 14", f"    spreadingfactor = {sf}", "    codingrate = 5",

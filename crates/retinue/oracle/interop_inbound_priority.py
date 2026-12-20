@@ -1,18 +1,3 @@
-"""Inbound priority gate: link traffic keeps its latency through an announce flood.
-
-Topology: Retinue's `inbound_priority_peer` listens on TCP and serves a destination that proves
-and echoes every link packet. A stock peer links to it and sends 64 packets of 200 B, one at a
-time, each waiting for its proof: first idle, then while a stock flooder streams 1,000
-distinct stock-signed announces at it as fast as the socket takes them, cycling until the echo
-is done. The same run then repeats with a stock transport in Retinue's place, for comparison.
-
-Pass when, with Retinue, every echo packet's receipt is DELIVERED in the stock peer, the p95
-RTT under the flood stays within twice the idle p95, and the flood overflowed Retinue's
-announce lane. Retinue's lane drop counters and the stock control's RTTs are recorded.
-
-Build: cargo build --release -p retinue --example inbound_priority_peer
-Run:   python -u interop_inbound_priority.py   (CARGO_TARGET_DIR as for the build)
-"""
 from __future__ import annotations
 
 import atexit
@@ -45,7 +30,6 @@ def config(label: str, interfaces: str, transport: bool = False) -> Path:
 
 
 class Node(Child):
-    """This script in a child process, in one of its stock roles."""
 
     def __init__(self, label: str, role: str, *args: str) -> None:
         super().__init__([sys.executable, "-u", str(Path(__file__)), role, *args], label)
@@ -64,10 +48,8 @@ class Node(Child):
 
 
 class Peer(Child):
-    """The inbound_priority_peer example."""
 
     def __init__(self) -> None:
-        # Release: an unoptimised signature check alone outlasts the idle RTT many times over.
         subprocess.run(["cargo", "build", "--quiet", "--release", "-p", "retinue", "--example",
                         "inbound_priority_peer"], cwd=REPO, check=True)
         target = Path(os.environ.get("CARGO_TARGET_DIR", REPO.parent.parent / "target"))
@@ -96,7 +78,6 @@ def serve(handle) -> None:
 
 
 def echo_main(port: str) -> None:
-    """The stock peer: links to the served destination and times proved packets."""
     import RNS
     RNS.Reticulum(configdir=str(config("echo", tcp("client", "hub", int(port)))))
     link = None
@@ -137,7 +118,6 @@ def echo_main(port: str) -> None:
 
 
 def hub_main(port: str) -> None:
-    """The stock control: a transport serving the same destination, proving and echoing."""
     import RNS
     RNS.Reticulum(configdir=str(config("hub", tcp("server", "hub", int(port)), transport=True)))
     dest = RNS.Destination(RNS.Identity.from_bytes(SEED), RNS.Destination.IN, RNS.Destination.SINGLE,
@@ -161,7 +141,6 @@ def hub_main(port: str) -> None:
 
 
 def flood_main(port: str) -> None:
-    """The flooder: distinct stock-signed announces, HDLC-framed onto a raw socket."""
     import RNS
     from RNS.Interfaces.TCPInterface import HDLC
     RNS.Reticulum(configdir=str(config("flood", "")))
@@ -201,8 +180,7 @@ def p95(rtts: list) -> float:
 
 
 def run(label: str, port: int, dest: str, announce) -> dict:
-    """Idle echo, then echo under the flood, against whatever serves `dest` on `port`."""
-    flood = Node(f"{label}-flood", "--flood", str(port))  # signs its announces up front
+    flood = Node(f"{label}-flood", "--flood", str(port))
     echo = Node(f"{label}-echo", "--echo", str(port))
     wait_until(lambda: echo.call("online"), 20)
     learned = wait_until(lambda: announce() or echo.call("has_path", dest=dest), 20, 1.0)

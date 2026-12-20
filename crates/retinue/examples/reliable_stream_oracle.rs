@@ -1,8 +1,3 @@
-//! The Retinue half of the stock-RNS Channel/Buffer live gate.
-//!
-//! Driven by `oracle/interop_reliable_stream.py`. RNS initiates a real link and
-//! writes through its Buffer; Endpoint reads through its reliable stream.
-
 #[path = "support/stock.rs"]
 mod stock;
 

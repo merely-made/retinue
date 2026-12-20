@@ -1,15 +1,3 @@
-//! Retinue's side of `oracle/interop_auto_sniff.py`: hear stock AutoInterface tokens.
-//!
-//! ```text
-//! auto_sniff DEVICE [--group G] [--scope S] [--count N] [--any-source] [--self-test]
-//! ```
-//!
-//! Joins the discovery group on DEVICE beside stock (both sockets share the port) and
-//! checks N tokens: each must equal `peering_token` over the link-local `select` adopts for
-//! DEVICE and come from it (`MATCH`). A right token from another source is `FOREIGN`, and
-//! counts only with `--any-source`. With `--self-test` it then runs a whole AutoInterface on DEVICE
-//! under a private group and reports whether its own multicast came back.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -20,7 +8,6 @@ use retinue::auto::{Scope, discovery_group, peering_token};
 use retinue::iface::auto::{self, AutoConfig, sockets};
 use retinue::iface::netinfo;
 
-/// An unused UDP port; the AutoInterface also takes the next one for reverse peering.
 fn free_port() -> Result<u16, String> {
     let socket = std::net::UdpSocket::bind("[::]:0").map_err(|e| e.to_string())?;
     Ok(socket.local_addr().map_err(|e| e.to_string())?.port())

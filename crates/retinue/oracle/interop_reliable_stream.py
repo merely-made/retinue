@@ -1,13 +1,3 @@
-"""Live stock-RNS 1.5.4 Channel/Buffer gate against Retinue's reliable Endpoint.
-
-Build first from crates/retinue/ with the approved target:
-  cargo build --locked --offline -j 2 --example reliable_stream_oracle
-Run from oracle/: ./.venv/Scripts/python.exe -u interop_reliable_stream.py
-The RNS Buffer sends data plus EOF, Retinue reads exact bytes and EOF, then
-Retinue sends data plus EOF and RNS checks both. The public Channel.send call is
-observed after successful submission to prove a compressed EOF data frame was
-actually queued. This does not intercept or replace the packet transport.
-"""
 from __future__ import annotations
 
 import atexit
@@ -62,7 +52,6 @@ def main() -> int:
         if config_dir is not None:
             shutil.rmtree(config_dir, ignore_errors=True)
 
-    # Covers startup/configuration errors too, before the exchange's finally exists.
     atexit.register(cleanup)
     lines: list[str] = []
     lines_lock = threading.Lock()
@@ -105,8 +94,8 @@ def main() -> int:
     initiator_identity = RNS.Identity()
     complete = threading.Event()
     outcome: dict[str, object] = {"sent_frames": []}
-    links: list[object] = []  # Keep both live RNS Link objects until verdict.
-    writers: list[object] = []  # RNS BufferedWriter finalization must not run mid-link.
+    links: list[object] = []
+    writers: list[object] = []
     exit_code = 1
     try:
         class Linker:
@@ -132,8 +121,6 @@ def main() -> int:
                         def observed_send(message):
                             packed = message.pack()
                             envelope = original_send(message)
-                            # Public send succeeded. MessageBase.pack() exposes
-                            # the stream header: bit 15 EOF, bit 14 bzip2.
                             if int(getattr(message, "MSGTYPE", -1)) == 0xFF00:
                                 header = int.from_bytes(packed[:2], "big")
                                 frame = {
@@ -246,8 +233,6 @@ def main() -> int:
 
 
 def supervise() -> int:
-    # RNS.exit can hard-exit before Python atexit handlers run. The parent owns
-    # the disposable RNS config and removes it after the peer process exits.
     config_dir = Path(tempfile.mkdtemp(prefix="retinue-reliable-oracle-"))
     env = os.environ.copy()
     env["RETINUE_RELIABLE_CONFIG_DIR"] = str(config_dir)

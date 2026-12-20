@@ -1,6 +1,3 @@
-//! Exclusive read-only diagnostic session. It sends observation requests only:
-//! opening this collector never sends status, configure, TX or UI commands.
-//! Cancellation/timeout retires the client; reconnect with a fresh decoder.
 use crate::direct_phy::{Decoder, Event};
 use selvage::observation::{self as wire, Reply, Request};
 use std::{io, time::Duration};
@@ -32,7 +29,6 @@ impl<T: AsyncRead + AsyncWrite + Unpin> ObservationClient<T> {
             unrelated_events: 0,
         })
     }
-    /// Ordinary direct-PHY events discarded by this metadata-only collector.
     pub fn unrelated_events(&self) -> u64 {
         self.unrelated_events
     }
@@ -104,8 +100,6 @@ impl<T: AsyncRead + AsyncWrite + Unpin> ObservationClient<T> {
         let len = wire::encode_request(request, &mut command);
         wire::decode_request(&command[..len - 1])
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, format!("{error:?}")))?;
-        // Set before the first await, so dropping this future cannot allow a new
-        // command to run behind a partially written/read predecessor.
         self.retired = true;
         let result =
             tokio::time::timeout(self.timeout, self.exchange_inner(request, &command[..len])).await;
@@ -179,8 +173,6 @@ impl<T: AsyncRead + AsyncWrite + Unpin> ObservationClient<T> {
 }
 
 impl ObservationClient<serial2_tokio::SerialPort> {
-    /// Exclusive port access. The caller supplies connection policy; it must not
-    /// open a second collector behind an existing direct-PHY pump.
     pub fn open(
         path: impl AsRef<std::path::Path>,
         baud: u32,
@@ -255,8 +247,6 @@ mod tests {
             };
             let mut client = ObservationClient::new(host, deadline).unwrap();
             if cancel {
-                // Cancel after the exchange actually reaches its pending read.
-                // Competing millisecond deadlines race on a loaded host.
                 let mut pending = Box::pin(client.cursor(0, 0));
                 std::future::poll_fn(|cx| {
                     assert!(std::future::Future::poll(pending.as_mut(), cx).is_pending());

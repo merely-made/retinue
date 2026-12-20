@@ -1,15 +1,3 @@
-"""A minimal RNode host, so we can see exactly what our board hands up.
-
-Speaks just enough of the RNode host protocol to configure the radio, turn it on, and then
-print every device-to-host frame with its command byte, length and hex. Nothing here
-interprets Reticulum; the point is to see the bytes before anything can silently discard
-them.
-
-Opens the port with DTR and RTS deasserted, because asserting either resets an ESP32-S3 and
-wipes the very state we came to read.
-
-  python rnode_host.py COM6 [seconds]
-"""
 import sys, time
 
 sys.path.insert(0, r"C:\Users\mark_\Code\repos\retinue\crates\retinue\oracle\.venv\Lib\site-packages")
@@ -20,7 +8,6 @@ SECONDS = int(sys.argv[2]) if len(sys.argv) > 2 else 90
 
 FEND, FESC, TFEND, TFESC = 0xC0, 0xDB, 0xDC, 0xDD
 
-# From crates/radio-hand/src/rnode.rs
 DATA, FREQUENCY, BANDWIDTH, TXPOWER, SF, CR = 0x00, 0x01, 0x02, 0x03, 0x04, 0x05
 RADIO_STATE, DETECT, STAT_RSSI, STAT_SNR = 0x06, 0x08, 0x23, 0x24
 PLATFORM, MCU, FW_VERSION, ERROR = 0x48, 0x49, 0x50, 0x90
@@ -34,7 +21,6 @@ NAMES = {
     FW_VERSION: "FW_VERSION", ERROR: "ERROR",
 }
 
-# Merely's trunk profile, the one the phone is matched to.
 FREQ_HZ, BW_HZ, TXP_DBM, SPREADING, CODING = 906_875_000, 250_000, 17, 8, 5
 
 
@@ -58,23 +44,17 @@ port = serial.Serial()
 port.port = PORT
 port.baudrate = 115200
 port.timeout = 0.2
-port.dtr = False   # set before open: asserting either resets an ESP32-S3
+port.dtr = False
 port.rts = False
 port.open()
 time.sleep(1.5)
 port.reset_input_buffer()
 
-# Text probes first, while the deframer is still idle. `air` is the executive's own account
-# of the radio (what armed, what actually arrived, what was damaged); `rnode` is the
-# channel's (whether the host turned the radio on, and what it refused or dropped). Asked
-# before any KISS frame, because the channel only reads text at a frame boundary.
 for probe in (b"air\n", b"rnode\n"):
     port.write(probe)
     port.flush()
     time.sleep(1.2)
     answer = port.read(1024)
-    # Printable ASCII only: the console is cp1252 and the board may still be emitting
-    # binary from a previous host session.
     readable = "".join(chr(b) if 32 <= b < 127 else "." for b in answer).strip()
     print("probe %-6s %s" % (probe.strip().decode(), readable if readable else "(no answer)"))
 

@@ -1,14 +1,3 @@
-//! Retinue's side of `oracle/interop_rnode_air.py`: one supervised RNode on a port.
-//!
-//! ```text
-//! rnode_peer PORT [--freq HZ] [--bw HZ] [--sf N] [--cr N] [--txp DBM] [--ifac BITS]
-//!                 [--flow-control] [--alock-st CENTI] [--alock-lt CENTI]
-//!                 [--id CALLSIGN:SECS] [--publish LEN]
-//! ```
-//!
-//! Runs the shared serve script and prints each pump status change. When stdin closes it
-//! shuts down, which turns the radio off and sends LEAVE.
-
 #[allow(dead_code, reason = "the burst mode belongs to serial_peer")]
 #[path = "serial_peer/script.rs"]
 mod script;
@@ -70,7 +59,6 @@ async fn main() -> Result<(), String> {
     }
     rnode.params = params;
 
-    // RNS waits 2 s after opening before it detects (`RNodeInterface.py` 430).
     let pump = SerialPumpConfig {
         open_settle: Duration::from_secs(2),
         ..SerialPumpConfig::default()
@@ -100,7 +88,6 @@ async fn main() -> Result<(), String> {
     if let Ok(Err(error)) = driver.await {
         println!("DRIVE_ERR {error}");
     }
-    // The dropped radio's pump sends RADIO_STATE 0 and LEAVE; let it finish.
     tokio::time::sleep(Duration::from_millis(500)).await;
     println!("DONE");
     Ok(())

@@ -1,9 +1,3 @@
-//! Boot-only WN1 durable recovery for the Heltec V4.
-//!
-//! This is deliberately before host splitting, RNode selection, and RX arming. It restores a
-//! previously durable radio profile after a real ESP reset. On the literal USB image only, it
-//! also hosts the bounded physical first-owner carrier before ordinary host construction.
-
 #[cfg(all(feature = "host-usb", not(feature = "host-uart-low-power")))]
 use embassy_futures::select::{Either, select};
 #[cfg(all(feature = "host-usb", not(feature = "host-uart-low-power")))]
@@ -44,9 +38,7 @@ use crate::control_store::CONTROL_SLOT_LEN;
 
 type HmacSha256 = Hmac<Sha256>;
 
-/// Versioned domain for the V4's opaque WN1 node identifier.
 const NODE_ID_DOMAIN: &[u8] = b"retinue-heltec-v4-control-node-id-v1";
-/// Versioned domain for the V4's durable semantic-replay key.
 const SEMANTIC_KEY_DOMAIN: &[u8] = b"retinue-heltec-v4-control-semantic-key-v1";
 
 static CONTROL_SLOT_A: StaticCell<[u8; CONTROL_SLOT_LEN]> = StaticCell::new();
@@ -60,23 +52,15 @@ static SESSION_PENDING_B: StaticCell<[u8; CONTROL_SLOT_LEN]> = StaticCell::new()
 static SESSION_BODY: StaticCell<[u8; MAX_DURABLE_BODY]> = StaticCell::new();
 static SESSION_PAGE: StaticCell<[u8; CONTROL_SLOT_LEN]> = StaticCell::new();
 static SESSION_READBACK: StaticCell<[u8; CONTROL_SLOT_LEN]> = StaticCell::new();
-// This pair is deliberately separate from `FirstWriteScratch`: its private buffers remain
-// owned by portable transactions, while this V4-only read-only preflight must inspect the exact
-// pending image before it can call the generic resume writer.
 #[cfg(all(feature = "host-usb", not(feature = "host-uart-low-power")))]
 static RESUME_PENDING_A: StaticCell<[u8; CONTROL_SLOT_LEN]> = StaticCell::new();
 #[cfg(all(feature = "host-usb", not(feature = "host-uart-low-power")))]
 static RESUME_PENDING_B: StaticCell<[u8; CONTROL_SLOT_LEN]> = StaticCell::new();
 
-/// The pre-host claim carrier does not remain resident. Traffic cannot stretch
-/// this deadline because the board must soon return to ordinary compatibility
-/// service or a safe pending/status boot.
 #[cfg(all(feature = "host-usb", not(feature = "host-uart-low-power")))]
 const FIRST_OWNER_SESSION_WINDOW: Duration = Duration::from_secs(45);
-/// Accepted complete KISS requests in one physical-presence session.
 #[cfg(all(feature = "host-usb", not(feature = "host-uart-low-power")))]
 const FIRST_OWNER_REQUEST_LIMIT: u8 = 8;
-/// Malformed frames allowed before the bounded session ends.
 #[cfg(all(feature = "host-usb", not(feature = "host-uart-low-power")))]
 const FIRST_OWNER_PARSE_FAILURE_LIMIT: u8 = 3;
 #[cfg(all(feature = "host-usb", not(feature = "host-uart-low-power")))]
@@ -88,21 +72,14 @@ const FIRST_OWNER_MAX_FRAME: usize = radio_hand::control::CLAIM_REQUEST_LEN;
 #[cfg(all(feature = "host-usb", not(feature = "host-uart-low-power")))]
 const FIRST_OWNER_MAX_WIRE: usize = 2 + FIRST_OWNER_MAX_FRAME * 2;
 
-/// A boot-only failure before any radio service begins.
 #[derive(Debug)]
 pub(crate) enum ControlBootError {
-    /// The one pre-radio owner capability was already consumed or radio service began.
     OwnerUnavailable,
-    /// First-write storage could not be read or changed during the pre-host session.
     FirstWriteStore(V4FirstWriteStoreError),
-    /// The ADC-backed true entropy source could not mint a claim challenge.
     EntropyUnavailable,
-    /// The durable runtime reached storage, recovery, or hardware application and failed.
     Runtime(RuntimeError<crate::control_store::ControlError, V4ConfigError>),
 }
 
-/// The status-only line for a failed control boot. A committed configuration that relays
-/// needs the node image (D4): this image refuses to run it and says so, with the fix.
 pub(crate) fn runtime_failure_line(error: &ControlBootError) -> &'static [u8] {
     match error {
         ControlBootError::Runtime(RuntimeError::Apply(
@@ -112,20 +89,10 @@ pub(crate) fn runtime_failure_line(error: &ControlBootError) -> &'static [u8] {
     }
 }
 
-/// Proof that board startup observed an actual ESP reset before WN1 recovery.
-///
-/// This is deliberately non-`Copy`, has no public fields, and is consumed by the only safe boot
-/// entry point below. It cannot become a live-control capability.
 pub(super) struct HardwareResetToken {
     _private: (),
 }
 
-/// Mark the one board-startup transition after an actual hardware reset.
-///
-/// # Safety
-/// Call exactly once from the board startup owner after an actual ESP reset, before host
-/// construction, RNode selection, RX arming, `power::arm`, or any radio service. Calling this
-/// without that reset would acknowledge unresolved durable/radio state.
 pub(super) unsafe fn after_hardware_reset() -> HardwareResetToken {
     HardwareResetToken { _private: () }
 }
@@ -140,10 +107,6 @@ fn derive_hmac(identity: &[u8; IDENTITY_LEN], domain: &[u8]) -> [u8; 32] {
     bytes
 }
 
-/// Derive only opaque WN1 material from the board's persisted identity.
-///
-/// The 64-byte identity remains local. These domains partition the derived node identifier
-/// from the semantic tag key; this derivation is not credential sealing.
 pub(crate) fn derive_control_material(identity: &[u8; IDENTITY_LEN]) -> (NodeId, SemanticTagKey) {
     let node_digest = derive_hmac(identity, NODE_ID_DOMAIN);
     let mut node = [0_u8; 16];
@@ -152,12 +115,6 @@ pub(crate) fn derive_control_material(identity: &[u8; IDENTITY_LEN]) -> (NodeId,
     (NodeId(node), semantic_key)
 }
 
-/// Recovery facts for the host transport this image actually built.
-///
-/// `ManagementCarrier::Usb` means the ESP32-S3 USB Serial/JTAG host only. It is not an alias
-/// for UART0 or generic local wired access, so the UART low-power image advertises no current
-/// WN1 recovery path. A durable journal requiring USB recovery therefore fails closed on that
-/// image rather than silently treating a different physical transport as equivalent.
 pub(crate) fn recovery_facts() -> BoardRecoveryFacts {
     #[cfg(all(feature = "host-usb", not(feature = "host-uart-low-power")))]
     let paths = {
@@ -194,9 +151,6 @@ fn first_write_scratch() -> FirstWriteScratch<'static> {
     .expect("V4 first-write scratch matches the four fixed A/B slots")
 }
 
-/// Board-local admission for a portable pending image. Portable resume proves
-/// journal integrity and recovery facts; this extra gate proves the V4 can
-/// actually host the selected profile before control storage is touched.
 #[cfg(all(feature = "host-usb", not(feature = "host-uart-low-power")))]
 fn v4_resume_admissible(
     status: FirstWriteStatus,
@@ -206,9 +160,6 @@ fn v4_resume_admissible(
         && crate::radio_owner::first_write_configuration_feasible(configuration).is_ok()
 }
 
-/// Read and decode the exact pending A/B image without mutating either
-/// journal. A malformed or no-longer-resumable image is rejected rather than
-/// being passed to the generic resume writer.
 #[cfg(all(feature = "host-usb", not(feature = "host-uart-low-power")))]
 fn v4_pending_resume_admissible<RK, DLY>(
     owner: &mut V4BootOwner<'_, RK, DLY>,
@@ -233,8 +184,6 @@ where
     ))
 }
 
-/// The bounded carrier ended without a durable mutation, or discovered an
-/// uncertain first-write store result that must remain status-only.
 #[cfg(all(feature = "host-usb", not(feature = "host-uart-low-power")))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FirstOwnerSessionEnd {
@@ -298,8 +247,6 @@ async fn respond_then_reset<W: Write>(tx: &mut W, response: FirstOwnerResponse) 
     esp_hal::system::software_reset()
 }
 
-/// Host-USB-only KISS carrier. The physical-presence token is consumed by
-/// entering this function; no ordinary host or UART path can construct it.
 #[cfg(all(feature = "host-usb", not(feature = "host-uart-low-power")))]
 async fn first_owner_usb_session<R: Read, W: Write, RK, DLY>(
     _presence: PhysicalPresence,
@@ -446,9 +393,6 @@ where
                         status,
                     ) {
                         Ok(true) => {}
-                        // This remains a recoverable pending image. When its control pair is
-                        // blank, the portable action bits still permit Abandon; otherwise the
-                        // original portable recovery shape remains authoritative.
                         Ok(false) => {
                             let _ = send_first_owner_response(
                                 tx,
@@ -520,12 +464,6 @@ where
     }
 }
 
-/// Everything ordinary service keeps from a successful durable control boot.
-///
-/// The runtime and its fixed scratch stay resident so a normal-runtime carrier can journal
-/// verified commands through the live [`radio_hand::control::QuietWindow`]; the boot snapshot
-/// still answers the unauthenticated diagnostic without touching flash.
-// The UART low-power image has no signed carrier, so only the snapshot is read there.
 #[cfg_attr(feature = "host-uart-low-power", allow(dead_code))]
 pub(crate) struct ControlReady {
     pub(crate) snapshot: ControlStatusV1,
@@ -534,21 +472,12 @@ pub(crate) struct ControlReady {
     pub(crate) scratch: DurableScratch<'static>,
 }
 
-/// Pre-radio result after first-write arbitration and permitted control recovery.
 pub(crate) enum ControlBootOutcome {
-    /// An ordinary control journal was present and completed runtime recovery.
     ControlReady(ControlReady),
-    /// Both journals were blank. This creates no authority.
     BlankUncommissioned,
-    /// A first-write pair needs physical USB recovery before normal service may start.
     FirstWritePending,
 }
 
-/// Run durable WN1 recovery through the one-shot pre-radio owner.
-///
-/// The consumed reset token is the sole proof for constructing and dropping the short-lived
-/// runtime here. This module owns opaque derivation, board facts, fixed scratch, the sustained
-/// GPIO0 witness, and the USB-only pre-host first-owner session.
 pub(crate) async fn boot_pre_radio_owner<RK, DLY, R, W>(
     _reset: HardwareResetToken,
     owner: &mut V4RadioOwner<RK, DLY>,
@@ -567,8 +496,6 @@ where
         return (button, Err(ControlBootError::OwnerUnavailable));
     };
 
-    // These buffers stay outside `main`'s async future. They are initialized only after the
-    // owner handoff succeeds, so a repeated call returns before any StaticCell is touched.
     let control_a = CONTROL_SLOT_A.init([0; CONTROL_SLOT_LEN]);
     let control_b = CONTROL_SLOT_B.init([0; CONTROL_SLOT_LEN]);
     let body = CONTROL_BODY.init([0; MAX_DURABLE_BODY]);
@@ -598,8 +525,6 @@ where
         };
 
     match first_write_boot_gate(first_write_status) {
-        // A valid ordinary control journal wins stale/corrupt pending state and
-        // never opens a physical first-owner carrier.
         FirstWriteBootGate::ControlPresent => {}
         FirstWriteBootGate::StatusOnly => {
             return (button, Ok(ControlBootOutcome::FirstWritePending));
@@ -659,7 +584,6 @@ where
         }
     }
 
-    // Safety: the consumed token can only come from the documented board-startup reset path.
     let mut runtime =
         unsafe { ControlRuntime::new_after_hardware_reset(node, semantic_key, facts) };
     let mut scratch = durable_scratch(control_a, control_b, body, page);
@@ -683,8 +607,6 @@ where
                 scratch,
             }))
         }
-        // A control pair was valid a few instructions ago. With the exclusive boot owner,
-        // a later blank result cannot be an ordinary concurrent update.
         Ok(BootState::Blank) => Err(ControlBootError::FirstWriteStore(
             V4FirstWriteStoreError::Control(crate::control_store::ControlError::Blank),
         )),
@@ -792,8 +714,6 @@ mod tests {
             Region::Us915,
             selvage::PhyProfile::meshtastic_long_fast(906_875_000),
             ReticulumTransportPolicy::new(false, false, 0).unwrap(),
-            // This remains portable-valid pending data, but V4 implements only
-            // the literal USB carrier and must not make it durable control.
             ManagementCarrierSet::from_mask(0b11).unwrap(),
         )
         .unwrap();

@@ -1,6 +1,3 @@
-//! A pure retinue transport node: listens, enables routing, and forwards between every
-//! interface that connects. Hosts no destinations of its own. Port from RETINUE_PORT.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -21,7 +18,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ep.identity().hash(),
         addr.port()
     );
-    // Route forever (until killed). The router runs in background tasks.
     loop {
         tokio::time::sleep(Duration::from_secs(3600)).await;
     }

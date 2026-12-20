@@ -1,20 +1,3 @@
-//! N5's adversarial legs, over real RF: hostile input, then proof the node still works.
-//!
-//! Each leg pressures one bound and then runs the same verification — a full byte-exact
-//! exchange — because "the node stays operational" is only a claim until traffic passes
-//! after the abuse. The board's own counters (`node` probe) supply the typed outcome.
-//!
-//! ```text
-//! node_stress MODEM_PORT fuzz     — 40 undecodable frames, then an exchange
-//! node_stress MODEM_PORT flood [N] — 40 valid announces from identities N through N+39
-//! node_stress MODEM_PORT flood-series [N] [WAVES] [PAUSE_SECS]
-//!     — consecutive 40-announce waves in one source session
-//! node_stress MODEM_PORT links    — open 6 links; the board holds 4 and refuses the rest
-//! node_stress MODEM_PORT bigoffer — offer a resource past the part ceiling, then an exchange
-//! ```
-//!
-//! The board is NOT rebooted inside a leg: surviving the abuse in one boot is the point.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -56,7 +39,6 @@ fn payload(salt: u32, len: usize) -> Vec<u8> {
         .collect()
 }
 
-/// Deterministic junk: never a valid packet, varied lengths, no RNG needed.
 fn garbage(index: u32) -> Vec<u8> {
     let len = 12 + ((index * 7) % 180) as usize;
     (0..len)
@@ -69,7 +51,6 @@ fn garbage(index: u32) -> Vec<u8> {
         .collect()
 }
 
-/// Send one fresh forty-identity flood and report what this independent radio heard back.
 async fn flood_wave(
     radio: &mut DirectPhySerialLink,
     flood_start: u16,
@@ -80,8 +61,6 @@ async fn flood_wave(
     for index in 0..40u16 {
         let ordinal = flood_start + index;
         let mut seed = [0x50_u8; 64];
-        // Byte 1, not byte 0: x25519 clamping rewrites byte 0, and an index there
-        // collapses forty identities into five. The board caught this.
         seed[1..3].copy_from_slice(&ordinal.to_le_bytes());
         let identity = PrivateIdentity::from_secret_bytes(&seed);
         let name = DestinationName::new("retinue", ["floodpeer"]);
@@ -90,9 +69,6 @@ async fn flood_wave(
         let packet = stock::build(&identity, name.name_hash(), &blob, None, &[]);
         radio.send_frame(packet.encode()).await?;
     }
-    // This board is also the independent RF witness. The direct-PHY pump has kept receiving
-    // while each source transmit completed; drain those observations and distinguish the
-    // relay form from the type-1, zero-hop announces it originated itself.
     let mut received = 0_u16;
     let mut type2_hop_one = 0_u16;
     while let Ok(Some(observation)) =
@@ -151,11 +127,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tokio::time::timeout(Duration::from_secs(15), radio.wait_online()).await??;
     println!("modem online: {modem_port}, leg={leg}");
 
-    // The abuse phases drive the radio directly; the verify phase hands it to an endpoint.
     match leg.as_str() {
         "fuzz" => {
-            // Undecodable frames: the board must count them and stay whole. Short ones,
-            // so the whole barrage fits a bench minute at SF11.
             for index in 0..40 {
                 radio.send_frame(garbage(index)).await?;
             }
@@ -164,10 +137,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "flood" => {
             flood_wave(&mut radio, flood_start).await?;
             println!("LEG DONE flood");
-            // Do not abort the serial pump on the way out. An ESP32 direct-PHY board keeps
-            // its USB endpoint live across bench legs; an orderly shutdown lets the next
-            // controlled flood reopen and reconfigure it instead of leaving that endpoint
-            // stalled after the desktop process exits.
             radio.shutdown().await?;
             return Ok(());
         }
@@ -191,7 +160,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Ok(());
         }
         "links" | "bigoffer" => {
-            // These legs need the endpoint from the start; handled below.
         }
         other => return Err(format!("unknown leg {other}").into()),
     }
@@ -215,9 +183,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     match leg.as_str() {
         "links" => {
-            // Six links against a table of four. Each open uses a fresh ephemeral, so each
-            // is a distinct link; the board must hold the first four and refuse the rest
-            // while every established link stays up.
             let mut held = Vec::new();
             for attempt in 1..=6 {
                 match tokio::time::timeout(
@@ -238,8 +203,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("LEG DONE links");
         }
         "bigoffer" => {
-            // A resource past MAX_RESOURCE_PARTS: the board must refuse the offer without
-            // holding state, and then carry an ordinary exchange on the same boot.
             let huge = payload(0xB16, 20 * 1024);
             let refused = tokio::time::timeout(
                 Duration::from_secs(45),
@@ -264,7 +227,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("LEG DONE bigoffer");
         }
         _ => {
-            // fuzz and flood verify the same way: ordinary traffic still passes.
             verify_exchange(&endpoint, &announce, transfer, timeout).await?;
             println!("LEG DONE {leg}");
         }
@@ -294,7 +256,6 @@ async fn hear_board(
     }
 }
 
-/// The operational proof: a whole byte-exact exchange, after whatever the leg did.
 async fn verify_exchange(
     endpoint: &Endpoint,
     announce: &PeerAnnounce,

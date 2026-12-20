@@ -1,10 +1,3 @@
-//! I2PInterface: HDLC over SAM STREAM sessions through a local I2P router (`I2PInterface.py`
-//! 76-906, read at RNS 1.5.6).
-//!
-//! Stock RNS reaches SAM through i2plib's client and server tunnels, which forward local TCP
-//! ports; the peer on the far side sees only the stream. This speaks SAM directly with
-//! [`truchman`], so the bytes across I2P are the same HDLC frames, keepalive included.
-
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -33,28 +26,17 @@ use super::pump::{Framing, Liveness, PumpEnd, carry_live};
 use super::runtime::{Endpoint, endpoint_closed, track};
 use super::shared::Shared;
 
-/// The I2P interface's hardware MTU (`I2PInterface.py` 340, 737). It is fixed: links stay at
-/// the protocol MTU, as neither AUTOCONFIGURE_MTU nor FIXED_MTU is set.
 pub const I2P_HW_MTU: usize = 1064;
-/// RNS's bitrate guess for I2P (`I2PInterface.py` 719).
 pub const I2P_BITRATE_GUESS: u64 = 256_000;
-/// An empty HDLC frame, RNS's I2P keepalive (`I2PInterface.py` 584).
 const KEEPALIVE: &[u8] = &[0x7E, 0x7E];
-/// Back-off after a failed accept on a live session, so a refusing bridge does not spin.
 const ACCEPT_RETRY: Duration = Duration::from_millis(250);
 
-/// RNS's I2P timings (`I2PInterface.py` 323-331, 418, 507-533, 569-603, 805).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct I2pTimers {
-    /// Send a keepalive when nothing has been written for this long: 10 s.
     pub keepalive_after: Duration,
-    /// End a stream nothing has been read from for this long: `(9 * 5 + 10) * 2` = 110 s.
     pub read_idle: Duration,
-    /// Wait before redialing a peer whose stream ended: 15 s.
     pub reconnect_wait: Duration,
-    /// Wait before retrying a peer's session or name lookup: 8 s.
     pub client_tunnel_retry: Duration,
-    /// Wait before recreating a listener's session: 15 s.
     pub server_tunnel_retry: Duration,
 }
 
@@ -80,34 +62,18 @@ impl I2pTimers {
     }
 }
 
-/// One I2P peer to dial: an entry of RNS's `peers` list.
 #[derive(Clone, Debug)]
 pub struct I2pPeer {
-    /// The router's SAM bridge.
     pub bridge: Bridge,
-    /// The peer: a `.b32.i2p` name, a host name, or a base64 destination.
     pub peer: String,
-    /// RNS's peer interface name, `"<interface> to <peer>"`; its tunnel is synthesized
-    /// under `I2PInterfacePeer[<name>]`.
     pub name: String,
-    /// Access code; a stock I2P interface without `ifac_size` uses [`Ifac::for_stream`].
     pub ifac: Option<Ifac>,
-    /// Options for the peer's transient session. Empty leaves tunnels at the router's
-    /// defaults, as RNS does.
     pub session: SessionOptions,
-    /// Liveness and retry timings.
     pub timers: I2pTimers,
-    /// Drop the session and the resolved destination after a stream ends or a connect is
-    /// refused, so the next redial starts from a fresh session and lookup. On by default:
-    /// a kept session holds the router's stale state for a peer that restarted, so on
-    /// emissary every connect is refused and on i2pd the stream opens but reaches nothing
-    /// (I2P4 receipt, runs 7-9). Off keeps one session for the interface's life, as RNS's
-    /// client tunnel does, saving a session build on each redial.
     pub fresh_session_per_redial: bool,
 }
 
 impl I2pPeer {
-    /// A peer of interface `interface`, with RNS's defaults.
     pub fn new(bridge: Bridge, interface: &str, peer: impl Into<String>) -> Self {
         let peer = peer.into();
         Self {
@@ -126,31 +92,19 @@ impl I2pPeer {
     }
 }
 
-/// A connectable I2P interface: a stored destination that accepts streams, each becoming an
-/// interface that inherits these settings (`I2PInterface.py` 822-870).
 #[derive(Clone, Debug)]
 pub struct I2pListen {
-    /// The router's SAM bridge.
     pub bridge: Bridge,
-    /// The destination to be reachable at; see [`i2p_keyfile`].
     pub key: PrivateKey,
-    /// Mode of each spawned interface.
     pub mode: InterfaceMode,
-    /// Access code each spawned interface requires.
     pub ifac: Option<Ifac>,
-    /// Announce and transmit policy of each spawned interface. Its bitrate defaults to
-    /// [`I2P_BITRATE_GUESS`].
     pub iface: IfacePolicy,
-    /// Told each spawned interface's id; advisory, as [`super::ListenPolicy::spawned`] is.
     pub spawned: Option<mpsc::Sender<InterfaceId>>,
-    /// Options for the listening session.
     pub session: SessionOptions,
-    /// Liveness and retry timings.
     pub timers: I2pTimers,
 }
 
 impl I2pListen {
-    /// Listen at `key` with RNS's defaults.
     pub fn new(bridge: Bridge, key: PrivateKey) -> Self {
         Self {
             bridge,
@@ -165,7 +119,6 @@ impl I2pListen {
     }
 }
 
-/// A running I2P listener. Dropping the handle leaves it listening; [`Self::close`] stops it.
 #[derive(Debug)]
 pub struct I2pListener {
     destination: Destination,
@@ -173,23 +126,16 @@ pub struct I2pListener {
 }
 
 impl I2pListener {
-    /// The destination peers dial.
     pub fn destination(&self) -> &Destination {
         &self.destination
     }
 
-    /// Stop accepting and close the session. Streams already accepted keep their interfaces.
     pub fn close(&self) {
         self.stop.notify_one();
     }
 }
 
 impl Endpoint {
-    /// Dial an I2P peer. Returns at once, as RNS does: building tunnels can take minutes, so
-    /// the interface comes online when its first stream connects. An ended stream or a
-    /// refused connect is redialed every `reconnect_wait` under the same id, from a fresh
-    /// session unless [`I2pPeer::fresh_session_per_redial`] is off; a dead session is
-    /// recreated either way.
     pub fn attach_i2p_peer(&self, peer: I2pPeer) -> io::Result<InterfaceId> {
         if !self.shared.is_running() {
             return Err(endpoint_closed());
@@ -221,8 +167,6 @@ impl Endpoint {
                             .await
                             .ok();
                 }
-                // Resolved through the session, since some routers (emissary) answer
-                // `.b32.i2p` lookups only inside one.
                 if target.is_none()
                     && let Some(live) = &session
                 {
@@ -234,7 +178,6 @@ impl Endpoint {
                 };
                 if let Ok(stream) = live.connect(to).await {
                     let (reader, writer) = stream.into_split();
-                    // Online and discarded first, so carry_live keeps what is queued here.
                     if !online.swap(true, Ordering::AcqRel) {
                         out.discard();
                     }
@@ -268,8 +211,6 @@ impl Endpoint {
         Ok(id)
     }
 
-    /// Accept I2P streams at `listen.key`; every accepted stream becomes an interface. A
-    /// session the router drops is recreated every `server_tunnel_retry`.
     pub fn listen_i2p(&self, listen: I2pListen) -> io::Result<I2pListener> {
         if !self.shared.is_running() {
             return Err(endpoint_closed());
@@ -322,8 +263,6 @@ impl Endpoint {
     }
 }
 
-/// Attach one accepted stream under `listen`'s settings, carried until it ends and then
-/// forgotten. An accepted peer synthesizes no tunnel; only the initiator does (503, 533).
 fn spawn(
     shared: &Arc<Shared>,
     stream: truchman::Stream,
@@ -367,10 +306,6 @@ fn spawn(
     (id, started)
 }
 
-/// Where RNS keeps interface `name`'s destination key under `storage`, its `storagepath`
-/// (`I2PInterface.py` 229-239): `i2p/<hex(H(H(name) + H(transport)))>.i2p`, or the older
-/// `i2p/<hex(H(H(name)))>.i2p` when that file exists. `H` is SHA-256 and `transport` the
-/// node's transport identity hash, so a node keeps its b32 address across RNS and retinue.
 pub fn i2p_keyfile(storage: &Path, name: &str, transport: AddressHash) -> PathBuf {
     let dir = storage.join("i2p");
     let name_hash = Sha256::digest(name.as_bytes());
@@ -384,9 +319,6 @@ pub fn i2p_keyfile(storage: &Path, name: &str, transport: AddressHash) -> PathBu
     dir.join(format!("{}.i2p", hex(&Sha256::digest(&both))))
 }
 
-/// The key stored at `path`, or a new one generated through `bridge` and stored there, as
-/// RNS does on first start (`I2PInterface.py` 241-252). The file holds SAM's base64 private
-/// key and nothing else; on unix it is created readable by its owner only.
 pub async fn load_or_generate_i2p_key(bridge: Bridge, path: &Path) -> io::Result<PrivateKey> {
     match std::fs::read_to_string(path) {
         Ok(text) => Ok(PrivateKey::from_base64(&text)?),

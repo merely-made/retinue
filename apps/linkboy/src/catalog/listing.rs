@@ -1,25 +1,15 @@
-//! What a catalog offers, without fetching anything.
-//!
-//! A package beside its manifest is verified when the catalog loads, as before. A qualified
-//! vendor download is listed from its tracked manifest alone and verified when it is fetched
-//! (protocol_parity D5), so loading a catalog never touches the network.
-
 use std::path::Path;
 
 use super::{CatalogError, CatalogPackage, PackageIndex};
 use crate::download::{Fetch, FirmwareCache};
 use crate::package::{FlashPackage, FlashPackageManifest};
 
-/// Whether a listed package's bytes have been checked yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Availability {
-    /// Every part was read beside the manifest and verified at load.
     Verified,
-    /// Fetched and verified only when the owner asks to install it.
     OnDemand,
 }
 
-/// One index entry with its validated manifest.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PackageListing {
     pub entry: CatalogPackage,
@@ -28,7 +18,6 @@ pub struct PackageListing {
 }
 
 impl PackageIndex {
-    /// Validate the index and every manifest it names; verify every local payload.
     pub fn listings(
         &self,
         index_path: impl AsRef<Path>,
@@ -74,8 +63,6 @@ impl PackageIndex {
             .collect()
     }
 
-    /// Load one package, reading a downloaded part from `cache` and fetching it with `fetcher`
-    /// when it is absent. Without a fetcher, an uncached download is refused, never fetched.
     pub fn load_package_with(
         &self,
         index_path: impl AsRef<Path>,

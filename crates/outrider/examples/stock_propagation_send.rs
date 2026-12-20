@@ -1,5 +1,3 @@
-//! Black-box propagation oracle: Outrider submits, stock lxmd stores and serves.
-
 #[path = "support/stamp_policy.rs"]
 mod stamp_policy;
 
@@ -44,7 +42,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    // The node's announce gives its cost; the recipient's gives its ratchet and stamp cost.
     let recipient_destination = delivery_destination(recipient.public());
     let mut node = None;
     let mut recipient_cost = None;
@@ -112,7 +109,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     announcer.abort();
 
-    // Keep the routing endpoint up while the stock recipient fetches from lxmd.
     let linger = if std::env::var("OUTRIDER_LARGE").is_ok_and(|value| value == "1") {
         180
     } else {

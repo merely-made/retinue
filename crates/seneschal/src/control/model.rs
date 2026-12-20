@@ -31,14 +31,10 @@ pub const GOLDEN_RESPONSE: [u8; 83] = [
     0x40, 0x40, 2, 0xC0, 0xDE,
 ];
 
-/// Opaque control-node identity. A `TargetClass::Node` AddressHash stores these bytes; it is
-/// not necessarily a Reticulum destination or carrier address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct NodeId(pub [u8; ID_LEN]);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ControllerId(pub [u8; ID_LEN]);
-/// Proof from WN1's verified outer-command and grant lookup. Its constructor is private to
-/// this crate, so carrier adapters cannot manufacture authorization.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VerifiedController(pub(crate) ControllerId);
 impl VerifiedController {
@@ -46,7 +42,6 @@ impl VerifiedController {
         Self(id)
     }
 
-    /// The verified controller's identifier. Reading it grants nothing.
     pub const fn controller_id(self) -> ControllerId {
         self.0
     }
@@ -178,16 +173,12 @@ pub enum Disposition {
     Refused(Refusal),
 }
 
-/// The bounded inner payload carried by an authenticated outer command.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Request {
     pub transaction: TransactionId,
-    /// Monotonic, controller-local mutation sequence. Durable admission binds it to the
-    /// complete semantic request so eviction cannot make an old mutation reusable.
     pub transaction_sequence: u64,
     pub expected_generation: ConfigGeneration,
     pub operation: Operation,
-    /// Opaque operation bytes. This may include a secret, so Debug reports only its length.
     pub arguments: Vec<u8, MAX_ARGUMENTS>,
 }
 impl fmt::Debug for Request {

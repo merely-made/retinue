@@ -1,5 +1,3 @@
-//! The management graph's shared canvas and semantic companion receipt.
-
 use std::collections::BTreeSet;
 
 use accesskit::Role;
@@ -103,9 +101,6 @@ fn mixed_realization_uses_one_scene_focus_and_action_model() {
     let mark = Selector::role("button").with_attr("data-key", selected.as_str());
     let control = Selector::role("button").containing("Pan right");
 
-    // The shipping Sprigging builder paints the same swatch that built the
-    // retained semantic targets. The custom leaf is presentational; Cambium's
-    // aligned native targets own keyboard, pointer, AccessKit, and probe input.
     let swatch = harness.state().network_swatch();
     let mut leaf = paint_network_leaf(&swatch);
     let mut paint = Vec::new();
@@ -300,8 +295,6 @@ fn drag_returns_to_physics(end_phase: cambium::PointerPhase) {
         .map(|node| node.key)
         .expect("dragged node is in the projection");
 
-    // Seed a settled layout, then drag: the painted position must echo the
-    // pointer immediately, without waiting for the actor round trip.
     let seeded = signalman_desktop::network::NetworkLayout {
         epoch: harness.state().network_epoch,
         snapshot: seiche::LayoutSnapshot {
@@ -324,13 +317,10 @@ fn drag_returns_to_physics(end_phase: cambium::PointerPhase) {
         "paint echoes the pointer, got {echoed:?}"
     );
 
-    // A stale actor snapshot arriving mid-drag must not flick the dragged
-    // node back; the other bodies stay physics-authoritative.
     harness.update(|state| adopted = state.adopt_network_layout(seed_again));
     assert!(adopted);
     assert_eq!(layout_position(harness.state(), key), echoed);
 
-    // Releasing or cancelling hands the node back to physics.
     harness.update(|state| {
         state.drag_network_node(&dragged, end_phase, (0.75, 0.75));
     });

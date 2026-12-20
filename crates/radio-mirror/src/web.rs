@@ -1,6 +1,3 @@
-//! `wasm-bindgen` exports. Logic lives in the native modules; this file only
-//! translates names and errors.
-
 use alloc::{string::String, vec::Vec};
 
 use radio_face::decode_snapshot;
@@ -37,7 +34,6 @@ fn host_from(json: Option<String>) -> Result<Option<radio_face::HostSnapshot>, J
         .transpose()
 }
 
-/// One simulated radio.
 #[wasm_bindgen]
 pub struct RadioMirror {
     inner: mirror::Mirror,
@@ -45,7 +41,6 @@ pub struct RadioMirror {
 
 #[wasm_bindgen]
 impl RadioMirror {
-    /// `surface`: `oled-128x64` | `tft-240x135`; `input`: `one-button` | `two-button`.
     #[wasm_bindgen(constructor)]
     pub fn new(surface: &str, input: &str) -> Result<RadioMirror, JsError> {
         Ok(Self {
@@ -72,8 +67,6 @@ impl RadioMirror {
         Ok(())
     }
 
-    /// `[background, foreground, muted, accent]` as `0xRRGGBB`; `[]` is the
-    /// receipt palette; omitted is the boards' mono palette.
     pub fn set_palette(&mut self, palette: Option<Vec<u32>>) -> Result<(), JsError> {
         self.inner
             .set_theme(theme_from(palette, self.inner.surface())?);
@@ -87,14 +80,12 @@ impl RadioMirror {
         Ok(())
     }
 
-    /// A host JSON document, or `undefined` to detach.
     #[cfg(feature = "json")]
     pub fn set_host_json(&mut self, json: Option<String>) -> Result<(), JsError> {
         self.inner.set_host(host_from(json)?);
         Ok(())
     }
 
-    /// Host snapshot bytes exactly as a host sends them to the radio.
     pub fn set_host_wire(&mut self, bytes: &[u8]) -> Result<(), JsError> {
         let host = decode_snapshot(bytes).map_err(|error| js(alloc::format!("{error:?}")))?;
         self.inner.set_host(Some(host));
@@ -105,13 +96,11 @@ impl RadioMirror {
         self.inner.age_host(elapsed_secs)
     }
 
-    /// `a-short` | `a-long` | `b-short` | `b-long` | `chord`. Returns the action name.
     pub fn press(&mut self, event: &str) -> Result<String, JsError> {
         let event = names::input_event(event).map_err(js)?;
         Ok(names::action_name(self.inner.press(event)))
     }
 
-    /// A raw edge (`a` | `b`). Returns `"<event> <action>"` when a press completes.
     pub fn edge(
         &mut self,
         button: &str,
@@ -131,7 +120,6 @@ impl RadioMirror {
             }))
     }
 
-    /// `status` … `peers`, `verify`, `fault`, `display-off`, or `menu:<item>:<index>`.
     pub fn screen(&self) -> String {
         names::screen_name(self.inner.screen())
     }
@@ -146,24 +134,19 @@ impl RadioMirror {
         self.inner.panel_lit()
     }
 
-    /// `idle` | `activity` | `operation` → `off` | `double-pulse` | `slow-pulse` | `fault-triple`.
     pub fn led(&self, signal: &str) -> Result<String, JsError> {
         Ok(names::led_intent_name(self.inner.led(names::led_signal(signal).map_err(js)?)).into())
     }
 
-    /// The current screen as RGBA, for `new ImageData(rgba, width, height)`.
     pub fn rgba(&mut self) -> Clamped<Vec<u8>> {
         Clamped(self.inner.render().to_vec())
     }
 
-    /// A named screen with this radio's state, e.g. `boot`.
     pub fn rgba_for(&mut self, screen: &str) -> Result<Clamped<Vec<u8>>, JsError> {
         let screen = names::screen(screen).map_err(js)?;
         Ok(Clamped(self.inner.render_screen(screen).to_vec()))
     }
 
-    /// Renders the current screen and puts it into `context` at (`x`, `y`),
-    /// one canvas pixel per panel pixel. Feature `canvas`.
     #[cfg(feature = "canvas")]
     pub fn draw(
         &mut self,
@@ -180,20 +163,16 @@ impl RadioMirror {
         context.put_image_data(&image, x, y)
     }
 
-    /// What the current screen says, one line per row (`\n`-separated), for an
-    /// `aria-live` region or `alt`. The rows are the ones the pixels draw.
     pub fn text(&self) -> String {
         self.inner.text().join("\n")
     }
 
-    /// What a named screen says with this radio's state.
     pub fn text_for(&self, screen: &str) -> Result<String, JsError> {
         let screen = names::screen(screen).map_err(js)?;
         Ok(self.inner.text_for(screen).join("\n"))
     }
 }
 
-/// Stateless render of one screen from JSON documents.
 #[cfg(feature = "json")]
 #[wasm_bindgen]
 pub fn render_screen(
@@ -216,8 +195,6 @@ pub fn render_screen(
     Ok(Clamped(frame.into_rgba()))
 }
 
-/// Stateless text of one screen from JSON documents: the alt text for
-/// [`render_screen`]'s pixels.
 #[cfg(feature = "json")]
 #[wasm_bindgen]
 pub fn screen_text(

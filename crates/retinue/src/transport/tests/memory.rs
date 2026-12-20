@@ -1,5 +1,3 @@
-//! The transit duplicate memory, against both generation containers.
-
 use super::*;
 use crate::transport::memory::Generation;
 
@@ -12,8 +10,6 @@ const DESKTOP: MemoryProfile = MemoryProfile {
     max_age: None,
 };
 
-/// Run a body over the bounded array and, with `std`, the set. One that takes a capacity
-/// also runs at each driver's own: the board's per generation, and the desktop's.
 macro_rules! both_generations {
     ($name:ident) => {
         mod $name {
@@ -123,10 +119,6 @@ fn time_turns_a_generation_over_and_twice_it_clears_both<G: Generation>() {
     assert!(memory.insert(key(2), 181));
 }
 
-// The endpoint turned a generation over as it filled, the board as the next hash arrived.
-// Both answer every insert alike, so either serves both drivers.
-// Keys and inserts scale with capacity: at 2, 500 inserts over 6 keys. Past a byte of keys
-// a tenth as many inserts per slot still turns over about twelve times, in under two seconds.
 both_generations!(turning_over_late_answers_as_turning_over_early, sized);
 fn turning_over_late_answers_as_turning_over_early<G: Generation>(capacity: usize) {
     use std::collections::HashSet;
@@ -153,7 +145,6 @@ fn turning_over_late_answers_as_turning_over_early<G: Generation>(capacity: usiz
     let per_slot = if keys > 256 { 25 } else { 250 };
     for _ in 0..per_slot * capacity {
         state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-        // Up to a byte of keys draws one byte, as at 2; more draws two more from a second stream.
         let mut draw = usize::from((state >> 16) as u8);
         if keys > 256 {
             high = high.wrapping_mul(1_103_515_245).wrapping_add(12_345);

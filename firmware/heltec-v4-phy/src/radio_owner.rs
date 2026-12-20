@@ -1,10 +1,3 @@
-//! The V4's single owner for live radio and durable board state.
-//!
-//! The modem and RNode loops deliberately retain their different host and sleep policies,
-//! but neither gets an independent hand on LoRa, radio parameters, status, or flash. This is
-//! the narrow board boundary beneath both personalities: call sites decide when it is safe to
-//! sleep; this type decides how a receive is armed, waited, and collected.
-
 use lora_phy::mod_traits::RadioKind;
 use lora_phy::{DelayNs, LoRa, RxMode};
 use radio_hand::control::{
@@ -27,12 +20,6 @@ mod node_lease;
 pub use node_lease::NodeLeaseError;
 mod quiet_store;
 
-/// The non-copy custody boundary for one V4 image.
-///
-/// It is constructed once after SX1262 setup. A boot-selected RNode compatibility session
-/// consumes it forever; the direct modem loop retains it for its own lifetime. The private
-/// fields are intentional: a board loop may ask for a bounded operation, but cannot split out
-/// a second radio or flash owner.
 pub struct V4RadioOwner<RK: RadioKind, DLY: DelayNs> {
     lora: LoRa<RK, DLY>,
     radio: RadioState,
@@ -43,51 +30,32 @@ pub struct V4RadioOwner<RK: RadioKind, DLY: DelayNs> {
     region: Region,
     boot_owner_available: bool,
     radio_service_started: bool,
-    /// Set by the first receive arming attempt; the node build's boot lease must precede it.
     #[cfg(feature = "node")]
     receive_armed_once: bool,
-    /// The node build's record of the configuration in force (D9).
     #[cfg(feature = "node")]
     in_force: node_lease::InForce,
     observations: Option<OwnerObservations>,
-    /// The executive's counters for the whole boot; each per-call executive counts into it.
     diag: AirDiag,
 }
 
-/// The sole boot-only handoff into WN1's durable recovery path.
-///
-/// This borrow can be taken once, before any receive service begins. It deliberately does not
-/// implement `QuietWindow`: this is recovery immediately after an ESP reset, before RX is
-/// armed, not a live control dispatcher capability.
 pub(crate) struct V4BootOwner<'a, RK: RadioKind, DLY: DelayNs> {
     owner: &'a mut V4RadioOwner<RK, DLY>,
 }
 
-/// Which bounded receive setup step failed. The V4 keeps these distinct in its existing host
-/// and face reports, so the owner preserves that diagnosis while retaining exclusive custody.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RxSetupFault {
     Prepare,
     Arm,
 }
 
-/// The synchronous fact a completed-event boundary must establish before it may stop RX.
-///
-/// Exclusive `&mut V4RadioOwner` custody proves there is no active TX, SPI operation, or
-/// collection future; the DIO1 wake-lease bit independently proves that no IRQ waiter survived
-/// its outer select. `CompletedFramePending` is checked separately because an already-high DIO1
-/// means the completed frame still belongs to the ordinary receive/delivery path. It must be
-/// collected before attempting a quiet operation, never erased as a side effect of stopping.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum V4QuietPreflight {
     Ready,
-    /// The DIO1 Light-sleep wake lease says an IRQ waiter still owns the input.
     RadioWaitArmed,
     CompletedFramePending,
     ReceiveSetupOwed,
 }
 
-/// Why the board could not enter or leave a live quiet window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum V4QuietError {
     NotReady(V4QuietPreflight),
@@ -97,10 +65,6 @@ pub enum V4QuietError {
     ResumeRx(RxSetupFault),
 }
 
-/// A configuration the current direct V4 image cannot honestly realize.
-///
-/// The image presently has only its local wired/USB host link. Only the node build runs a
-/// resident Reticulum relay; none has Wi-Fi, BLE, another carrier, or a credential subsystem.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum V4ConfigError {
     PublicConfigurationInvalid,
@@ -115,7 +79,6 @@ pub enum V4ConfigError {
     },
 }
 
-/// A bounded transient profile operation could not be completed with known hardware state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum V4ExcursionError {
     Quiet(V4QuietError),
@@ -123,9 +86,6 @@ pub enum V4ExcursionError {
     Controller(selvage::personality::ControllerError),
 }
 
-/// One portable first-write transaction may touch both independently-owned V4
-/// sector pairs.  This wrapper keeps the exact failed half visible without
-/// allowing callers to take the raw settings store out of boot-owner custody.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum V4FirstWriteStoreError {
     Control(control_store::ControlError),
@@ -134,13 +94,6 @@ pub(crate) enum V4FirstWriteStoreError {
 
 const LOCAL_WIRED_USB_MASK: u8 = 1 << (ManagementCarrier::Usb as u8);
 
-/// Whether an executive profile result may return to the control runtime.
-///
-/// `CONFIG_UNSUPPORTED` and `CONFIG_OUT_OF_REGION` reject before the driver changes the old
-/// profile. `CONFIG_RADIO_FAULT` is expressly different: the driver may have reached an
-/// unknown hardware state. Every other result is impossible for this executive call, so it is
-/// treated as unsafe rather than relying on a future wire-code extension to preserve reset
-/// discipline by accident.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum V4ProfileApplyResult {
     Accepted,
@@ -158,8 +111,6 @@ const fn classify_profile_apply_result(code: u8) -> V4ProfileApplyResult {
     }
 }
 
-/// Pure part of the preflight decision, kept separately so its safety ordering has host-test
-/// coverage without an ESP reset or an SX1262.
 const fn classify_quiet_preflight(
     radio_wait_armed: bool,
     dio1_high: bool,
@@ -176,12 +127,6 @@ const fn classify_quiet_preflight(
     }
 }
 
-/// Pure V4 feasibility check for a durable first-write candidate.
-///
-/// This runs before any pending-sector erase. It rechecks the portable
-/// region/PHY validation as well as the V4-only absence of credentials,
-/// resident relay transport (modem image only), and non-USB management. Hardware application is
-/// deliberately later, after a valid durable resume/boot path owns the radio.
 pub(crate) fn first_write_configuration_feasible(
     configuration: &DurableConfig,
 ) -> Result<(), V4ConfigError> {
@@ -192,7 +137,6 @@ pub(crate) fn first_write_configuration_feasible(
     if !configuration.sealed_credentials.is_empty() {
         return Err(V4ConfigError::SealedCredentialsUnsupported);
     }
-    // Only the node build runs a resident relay to honour the flags (D2); it reads them at boot.
     let transport = configuration.public.reticulum_transport();
     if !cfg!(feature = "node") && (transport.relay_announces || transport.relay_packets) {
         return Err(V4ConfigError::ResidentReticulumRelayUnsupported);
@@ -204,8 +148,6 @@ pub(crate) fn first_write_configuration_feasible(
     Ok(())
 }
 
-/// The armed portion is deliberately separate from the reset-on-drop wrapper so the state
-/// transitions can be unit-tested without invoking a board reset.
 struct ResetLatch {
     armed: bool,
 }
@@ -224,11 +166,6 @@ impl ResetLatch {
     }
 }
 
-/// Once radio stopping begins, cancellation has one safe outcome: reset.
-///
-/// This is non-copy by construction. It protects the entry future before a guard exists and
-/// then moves into that guard. Calling `complete` is permitted only after continuous RX has
-/// been prepared and armed again.
 struct ResetOnDrop {
     latch: ResetLatch,
 }
@@ -248,25 +185,19 @@ impl ResetOnDrop {
 impl Drop for ResetOnDrop {
     fn drop(&mut self) {
         if self.latch.needs_reset() {
-            // This does not return. A stopped or half-reconfigured radio must never be resumed
-            // after a cancelled/erroring quiet operation.
             esp_hal::system::software_reset();
         }
     }
 }
 
-/// Borrow-scoped V4 quiet work. It is intentionally not constructible outside this module.
 pub struct V4QuietGuard<'a, RK: RadioKind, DLY: DelayNs> {
     owner: &'a mut V4RadioOwner<RK, DLY>,
-    // Keep the Light-sleep gate closed from immediately before the first stop await until the
-    // guard is dropped after a successful resume, or until the reset path takes over.
     _awake: power::Awake,
     reset: ResetOnDrop,
     completed: bool,
 }
 
 impl<RK: RadioKind, DLY: DelayNs> V4RadioOwner<RK, DLY> {
-    /// The profile confirmed at construction or by a completed owner operation.
     pub fn profile(&self) -> selvage::PhyProfile {
         self.radio.profile
     }
@@ -306,10 +237,6 @@ impl<RK: RadioKind, DLY: DelayNs> V4RadioOwner<RK, DLY> {
         };
     }
 
-    /// Consume the one pre-radio WN1 recovery capability.
-    ///
-    /// Calling any radio-service entry point permanently closes this handoff. The wrapper is
-    /// also consumed on a blank journal, so ordinary later code cannot obtain a boot applier.
     pub(crate) fn take_boot_owner(&mut self) -> Option<V4BootOwner<'_, RK, DLY>> {
         if !self.boot_owner_available || self.radio_service_started {
             return None;
@@ -318,15 +245,10 @@ impl<RK: RadioKind, DLY: DelayNs> V4RadioOwner<RK, DLY> {
         Some(V4BootOwner { owner: self })
     }
 
-    /// Permanently close the pre-radio recovery handoff once an ordinary owner entry begins.
     fn close_boot_owner(&mut self) {
         self.boot_owner_available = false;
     }
 
-    /// Borrow the shared command executive for one bounded operation.
-    ///
-    /// The V4's receive policy stays board-local, including its low-power proof path, but
-    /// commands still cross the shared executive so they cannot bypass radio or store custody.
     pub fn executive(&mut self) -> Executive<'_, RK, DLY> {
         self.close_boot_owner();
         self.radio_service_started = true;
@@ -345,16 +267,6 @@ impl<RK: RadioKind, DLY: DelayNs> V4RadioOwner<RK, DLY> {
         executive
     }
 
-    /// Check whether a completed host/event-frame boundary may enter a quiet window.
-    ///
-    /// The existing modem and RNode loops own every live radio future through `&mut self`; the
-    /// DIO1 wake-lease check below also refuses a waiter that has not released its input lease.
-    /// Together these facts exclude wait, transmit, SPI, and collection work in flight.
-    /// It must call this only after its command/event framing is complete. A high DIO1 is an
-    /// already-completed RX frame and is refused here so the caller can collect/deliver it and
-    /// retry. A frame that arrives after this synchronous sample is the deliberately bounded
-    /// transition blackout: `enter` stops RX and settles/clears that IRQ before it grants flash
-    /// work. It is not a delivered frame and must not be described as one.
     pub fn quiet_preflight(&self) -> V4QuietPreflight {
         classify_quiet_preflight(
             wake_input::radio_wake_armed(),
@@ -363,14 +275,10 @@ impl<RK: RadioKind, DLY: DelayNs> V4RadioOwner<RK, DLY> {
         )
     }
 
-    /// Prepare and arm continuous receive before creating an interrupt waiter.
     pub async fn ensure_rx(&mut self) -> Result<bool, RxSetupFault> {
         self.ensure_rx_inner(true).await
     }
 
-    /// Apply one transient profile inside the same reset-on-drop quiet window used by durable
-    /// configuration.  A cancellation or unknown driver result resets the board; success is
-    /// reported only after RX under the selected profile has been armed again.
     pub async fn apply_excursion_profile(
         &mut self,
         profile: &selvage::PhyProfile,
@@ -393,7 +301,6 @@ impl<RK: RadioKind, DLY: DelayNs> V4RadioOwner<RK, DLY> {
         }
     }
 
-    /// Reject an invalid excursion before it changes controller or radio state.
     pub fn excursion_profile_admitted(&self, profile: &selvage::PhyProfile) -> bool {
         self.region
             .profile()
@@ -433,12 +340,10 @@ impl<RK: RadioKind, DLY: DelayNs> V4RadioOwner<RK, DLY> {
         Ok(true)
     }
 
-    /// The only receive future callers may race against host input.
     pub async fn wait_rx_irq(&mut self) -> Result<(), RadioFault> {
         self.executive().wait_rx_irq().await
     }
 
-    /// Collect a frame after [`Self::wait_rx_irq`] wins. Callers must never race this.
     pub async fn collect(&mut self, buffer: &mut [u8]) -> Result<Option<Received>, RadioFault> {
         self.executive().collect(buffer).await
     }
@@ -493,8 +398,6 @@ impl<RK: RadioKind, DLY: DelayNs> V4RadioOwner<RK, DLY> {
         (self.face.publish)(self.local_status, radio_face::LedSignal::Activity);
     }
 
-    /// The RF sleep proof is a measured bench exchange, not a shipping transmit path. Keep
-    /// its raw TX behavior exactly where the proof needs it while still retaining radio custody.
     #[cfg(feature = "rf-sleep-proof")]
     pub async fn proof_transmit(&mut self, frame: &[u8]) -> bool {
         self.close_boot_owner();
@@ -514,7 +417,6 @@ impl<RK: RadioKind, DLY: DelayNs> V4RadioOwner<RK, DLY> {
         sent
     }
 
-    /// Mint commit-token bytes from the board's true entropy source for the live carrier.
     #[cfg_attr(feature = "host-uart-low-power", allow(dead_code))]
     pub(crate) fn fill_true_random(
         &mut self,
@@ -523,8 +425,6 @@ impl<RK: RadioKind, DLY: DelayNs> V4RadioOwner<RK, DLY> {
         self.store.fill_true_random(out)
     }
 
-    /// Board-local probes need the same durable store as every command, but only this owner
-    /// can lend it out. Persisted changes still reboot immediately in `channels::probe`.
     pub async fn probe<L: HostLink>(
         &mut self,
         packet: &[u8],
@@ -533,8 +433,6 @@ impl<RK: RadioKind, DLY: DelayNs> V4RadioOwner<RK, DLY> {
         host: &mut L,
     ) -> channels::Outcome {
         self.close_boot_owner();
-        // The executive's counters for this boot, as the T114's `air` probe prints them. The
-        // uptime shows whether a host reconnect reset the board.
         if packet == b"air\n" || packet == b"air\r\n" {
             use core::fmt::Write as _;
             let d = self.diag;
@@ -580,11 +478,6 @@ impl<RK: RadioKind, DLY: DelayNs> V4RadioOwner<RK, DLY> {
         .await
     }
 
-    /// Apply a durable configuration through the one board-owned regulatory transaction.
-    ///
-    /// A typed refusal is the only recoverable result after the region assignment: Selvage
-    /// guarantees it leaves the old profile standing, so restore the software region. A radio
-    /// fault or an unknown result leaves hardware state uncertain and resets directly.
     async fn apply_configuration(
         &mut self,
         configuration: &DurableConfig,
@@ -639,7 +532,6 @@ impl<RK: RadioKind, DLY: DelayNs> ConfigApplier for V4BootOwner<'_, RK, DLY> {
 }
 
 impl<RK: RadioKind, DLY: DelayNs> V4BootOwner<'_, RK, DLY> {
-    /// Read one staged first-write slot during the one pre-radio arbitration window.
     pub(crate) fn read_pending_slot(
         &mut self,
         slot: Slot,
@@ -648,8 +540,6 @@ impl<RK: RadioKind, DLY: DelayNs> V4BootOwner<'_, RK, DLY> {
         self.owner.store.read_pending_slot(slot, out)
     }
 
-    /// Mint commissioning challenge bytes from the board's maintained true
-    /// entropy source while this one-shot boot owner still has store custody.
     pub(crate) fn fill_commissioning_entropy(
         &mut self,
         out: &mut [u8],
@@ -702,20 +592,12 @@ impl<RK: RadioKind, DLY: DelayNs> QuietWindow for V4RadioOwner<RK, DLY> {
     where
         Self: 'a;
 
-    /// Stop only at a caller-established completed event/frame boundary.
-    ///
-    /// `quiet_preflight` is intentionally repeated here. The first check lets a future control
-    /// carrier decline before it starts changing radio state; this one is authoritative. The
-    /// borrow itself rules out any in-flight owner operation. A DIO1 edge between the sample
-    /// and standby is the documented transition blackout, resolved by IRQ settlement below.
     async fn enter(&mut self) -> Result<Self::Guard<'_>, Self::Error> {
         let preflight = self.quiet_preflight();
         if preflight != V4QuietPreflight::Ready {
             return Err(V4QuietError::NotReady(preflight));
         }
 
-        // Both must exist before the first await. From this point, cancellation or any error
-        // drops `reset` and synchronously resets instead of returning to live traffic.
         let awake = power::Awake::new();
         let reset = ResetOnDrop::armed();
 
@@ -728,9 +610,6 @@ impl<RK: RadioKind, DLY: DelayNs> QuietWindow for V4RadioOwner<RK, DLY> {
             .await
             .map_err(|_| V4QuietError::EntryIrqSettle)?;
 
-        // The chip is quiet, its latched IRQ state was cleared, and the driver's settlement
-        // method has waited for DIO1 low. Returning to RX is now owed even if the guarded work
-        // itself only read flash.
         self.radio.prepare_rx = true;
         if let Some(observations) = self.observations.as_mut() {
             observations.listening_stopped(embassy_time::Instant::now().as_millis(), 0);
@@ -753,8 +632,6 @@ impl<RK: RadioKind, DLY: DelayNs> QuietGuard for V4QuietGuard<'_, RK, DLY> {
 
     fn abort(&mut self) {
         if !self.completed {
-            // Direct callers and ActiveQuietGuard both reach this synchronous, non-returning
-            // reset path when a live transition is abandoned.
             esp_hal::system::software_reset();
         }
     }
@@ -764,8 +641,6 @@ impl<RK: RadioKind, DLY: DelayNs> QuietGuard for V4QuietGuard<'_, RK, DLY> {
             return Ok(QuietExit::Resumed);
         }
 
-        // A profile application may have touched the modem and its IRQ state. Settle again
-        // before arming receive; a dropped/erroring finish retains the reset-on-drop latch.
         self.owner
             .lora
             .settle_irq_for_quiet_work()
@@ -792,8 +667,6 @@ impl<RK: RadioKind, DLY: DelayNs> QuietGuard for V4QuietGuard<'_, RK, DLY> {
 impl<RK: RadioKind, DLY: DelayNs> Drop for V4QuietGuard<'_, RK, DLY> {
     fn drop(&mut self) {
         if !self.completed {
-            // Run before field destruction: in particular, do not release the Awake hold and
-            // let Light-sleep resume while a stopped radio/flash transition is uncertain.
             esp_hal::system::software_reset();
         }
     }

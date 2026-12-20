@@ -1,18 +1,3 @@
-"""Serial gate: stock RNS SerialInterface and Retinue's HDLC serial carrier on a pty pair.
-
-Stock runs `SerialInterface` at 115200 on one pty with transport on; Retinue's
-`serial_peer` opens the other; a null-modem bridge joins the masters. Judged on stock's
-state: has_path to Retinue, an ACTIVE link, a request answered, and a multi-part Resource
-COMPLETE. The run repeats with `ifac_size = 64`.
-
-Two opt-in checks, each its own serial-lane run. `--flood` (ingress control off on serial,
-as RNS sets it): stock announces 20 destinations within 2 s and Retinue must validate them
-all, holding none. `--full-mdu` (serial IFAC deframing): the request and its response each
-fill a 499-byte link packet, 507 bytes on the line with `ifac_size = 64`.
-
-    .venv/bin/python -u interop_serial_hdlc.py [--flood] [--full-mdu]
-"""
-
 from __future__ import annotations
 
 import shutil
@@ -51,7 +36,6 @@ def scenario(name: str, flood: bool, full_mdu: bool) -> int:
     RNS.Reticulum(configdir=str(config_dir))
     code = 1
     try:
-        # 400 bytes packs to the 431-byte link MDU (see `exercise_stock`).
         results = exercise_stock(retinue, request_len=400 if full_mdu else 64)
         if full_mdu:
             results["full-MDU request answered"] = results.pop("stock request answered", False)

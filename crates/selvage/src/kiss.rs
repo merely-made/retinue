@@ -1,42 +1,17 @@
-//! KISS framing: the public amateur-radio spec the RNode host protocol builds on.
-//!
-//! `FEND` delimits frames; a literal `FEND` inside a frame is escaped as `FESC TFEND` and a
-//! literal `FESC` as `FESC TFESC`. Nothing about frame *contents* lives here — the command
-//! byte and opcode set are the RNode layer's business, pinned by hardware capture.
-//!
-//! # Why it sits in selvage
-//!
-//! Both ends of that protocol are in this workspace now: `tulle` drives an RNode from a
-//! computer, and the board's RNode channel *is* one. The escape rules are the same rules on
-//! both sides, and a second copy of them is a second place for a resync bug to hide. So the
-//! rules live here, where host and firmware already share code, and each side keeps the
-//! buffer that suits it: `tulle` grows a `Vec`, the board takes a fixed array.
-
 pub const FEND: u8 = 0xC0;
 pub const FESC: u8 = 0xDB;
 pub const TFEND: u8 = 0xDC;
 pub const TFESC: u8 = 0xDD;
 
-/// Bytes [`encode_into`] writes for `frame`, delimiters included.
 pub fn encoded_len(frame: &[u8]) -> usize {
     let escapes = frame.iter().filter(|&&b| b == FEND || b == FESC).count();
     frame.len() + escapes + 2
 }
 
-/// Encode one frame: leading and trailing `FEND`, contents escaped.
-///
-/// Returns the bytes written, or `None` if `out` is too small. Refusing rather than
-/// truncating: half a KISS frame is not a shorter frame, it is a frame the far end will
-/// join to the next one.
 pub fn encode_into(frame: &[u8], out: &mut [u8]) -> Option<usize> {
     encode_pair_into(frame, &[], out)
 }
 
-/// Encode one frame given in two pieces.
-///
-/// Which is what every RNode frame is: a command byte, then a payload the caller already
-/// holds somewhere else. Joining them first would mean a scratch buffer as large as the
-/// largest frame, existing only to be copied out of.
 pub fn encode_pair_into(head: &[u8], tail: &[u8], out: &mut [u8]) -> Option<usize> {
     if out.len() < encoded_len(head) + encoded_len(tail) - 2 {
         return None;
@@ -64,27 +39,16 @@ pub fn encode_pair_into(head: &[u8], tail: &[u8], out: &mut [u8]) -> Option<usiz
     Some(at)
 }
 
-/// What one byte means to a deframer.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Step {
-    /// Consumed, nothing to store: the first half of an escape sequence.
     Skip,
-    /// Store this byte in the frame under construction.
     Byte(u8),
-    /// A `FEND`. Whatever has been stored is a complete frame, if anything has.
     End,
-    /// An invalid escape sequence. The frame is unrecoverable; discard it and resync at the
-    /// next [`Step::End`]. Bounding memory is the reason this is not simply ignored.
     Bad,
 }
 
-/// The framing and escape state machine, one byte at a time.
-///
-/// Deliberately does not own a buffer, so a caller with 256 KB of RAM and a caller with an
-/// allocator can share the rules without sharing the storage decision.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Scan {
-    /// Whether a `FEND` has been seen at all. Until one has, there is no frame to be inside.
     in_frame: bool,
     in_escape: bool,
 }
@@ -97,25 +61,16 @@ impl Scan {
         }
     }
 
-    /// Whether a frame is mid-escape, and so cannot end cleanly here.
     pub const fn is_escaping(&self) -> bool {
         self.in_escape
     }
 
     pub fn step(&mut self, byte: u8) -> Step {
         if byte == FEND {
-            // A FEND during an escape ends the frame anyway: the escape was truncated, so
-            // the delimiter is the more trustworthy of the two.
             self.in_escape = false;
             self.in_frame = true;
             return Step::End;
         }
-        // A frame starts at a FEND, so bytes before the first one are not frame contents.
-        //
-        // Not pedantry about the spec: on a board this stream is shared with text probes,
-        // and a lenient deframer accumulating stray text would leave itself permanently
-        // mid-frame. The probe that switches channels would then stop being recognised, and
-        // the only way out of a channel would be a reflash.
         if !self.in_frame {
             return Step::Skip;
         }
@@ -135,17 +90,11 @@ impl Scan {
     }
 }
 
-/// A deframer over a fixed buffer, for callers with no allocator.
-///
-/// `N` is the largest frame that survives. Anything longer is discarded whole and the stream
-/// resyncs at the next `FEND`, so a peer cannot make this grow.
 pub struct Deframer<const N: usize> {
     buffer: [u8; N],
     len: usize,
     scan: Scan,
-    /// The frame under construction is unrecoverable: too long, or badly escaped.
     poisoned: bool,
-    /// [`Deframer::frame`] holds a complete frame, until the next byte is pushed.
     ready: bool,
 }
 
@@ -166,10 +115,6 @@ impl<const N: usize> Deframer<N> {
         }
     }
 
-    /// Feed one byte. `true` when [`Deframer::frame`] now holds a complete frame.
-    ///
-    /// The frame stays readable only until the next push, which is what lets one buffer serve
-    /// both the frame under construction and the finished one.
     pub fn push(&mut self, byte: u8) -> bool {
         if self.ready {
             self.ready = false;
@@ -199,7 +144,6 @@ impl<const N: usize> Deframer<N> {
         false
     }
 
-    /// The frame the last [`Deframer::push`] completed.
     pub fn frame(&self) -> &[u8] {
         if self.ready {
             &self.buffer[..self.len]
@@ -208,17 +152,10 @@ impl<const N: usize> Deframer<N> {
         }
     }
 
-    /// Whether nothing is half-read.
-    ///
-    /// What a firmware sharing one byte stream between KISS frames and text probes asks
-    /// before treating bytes as text: a `status` line inside a transmit payload must be
-    /// carried, not obeyed.
     pub fn is_idle(&self) -> bool {
         (self.ready || self.len == 0) && !self.poisoned && !self.scan.is_escaping()
     }
 
-    /// Forget anything half-read. A new host session starts at a frame boundary whatever the
-    /// last one left behind.
     pub fn reset(&mut self) {
         *self = Self::new();
     }
@@ -228,10 +165,6 @@ impl<const N: usize> Deframer<N> {
 mod tests {
     use super::*;
 
-    /// Every complete frame in `bytes`, as (count, contents) so a test can assert both.
-    ///
-    /// Fixed arrays rather than a collection: selvage has no dependencies, and keeping it
-    /// that way is worth a little test scaffolding.
     fn frames<const N: usize>(deframer: &mut Deframer<N>, bytes: &[u8]) -> (usize, [[u8; 48]; 4]) {
         let mut out = [[0_u8; 48]; 4];
         let mut count = 0;
@@ -291,8 +224,6 @@ mod tests {
         assert_eq!(&got[1][..2], b"bb");
     }
 
-    /// A frame longer than the buffer is dropped whole and the next one still arrives. This
-    /// is the property that keeps a peer from deciding how much memory this costs.
     #[test]
     fn an_oversize_frame_is_discarded_and_the_stream_resyncs() {
         let mut wire = [0_u8; 64];
@@ -322,13 +253,6 @@ mod tests {
         assert_eq!(frames(&mut deframer, &[FEND, FEND, FEND]).0, 0);
     }
 
-    /// Stray bytes before the first delimiter are not frame contents, and the frame after
-    /// them still arrives whole.
-    ///
-    /// The board depends on this: it shares one byte stream between KISS frames and text
-    /// probes, and a deframer that swallowed a mistyped line would report itself
-    /// permanently mid-frame. The probe that switches channels would stop being recognised
-    /// and the only way out of the channel would be a reflash.
     #[test]
     fn bytes_before_the_first_delimiter_are_ignored() {
         let mut wire = [0_u8; 64];
@@ -348,7 +272,6 @@ mod tests {
         assert_eq!(&got[0][..2], b"\x08\x73");
     }
 
-    /// The boundary question a firmware asks before reading bytes as text.
     #[test]
     fn a_half_read_frame_is_not_a_boundary() {
         let mut deframer = Deframer::<16>::new();
@@ -364,8 +287,6 @@ mod tests {
         assert!(deframer.is_idle(), "and the stream is back at a boundary");
     }
 
-    /// A command byte plus a payload encodes exactly as the joined frame would, escapes
-    /// included, which is what lets the board skip the joining buffer.
     #[test]
     fn a_frame_in_two_pieces_encodes_as_one() {
         let mut joined = [0_u8; 64];

@@ -1,5 +1,3 @@
-//! Stock LXMF sends opportunistically; Outrider receives and authenticates it.
-
 #[path = "support/stamp_policy.rs"]
 mod stamp_policy;
 
@@ -27,7 +25,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         display_name: Some(b"Outrider Opportunistic Receiver".to_vec()),
         stamp_cost: None,
     };
-    // `OUTRIDER_NO_RATCHETS=1` registers without ratchets, so stock encrypts to the identity.
     let destination = if std::env::var_os("OUTRIDER_NO_RATCHETS").is_some_and(|v| v == "1") {
         register_delivery(&endpoint, &delivery_announce)?
     } else {
@@ -63,8 +60,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    // Receive until one message and `OUTRIDER_EXPECT_DUPLICATES` resends of it (default 0)
-    // have been handled. Each verified packet is proved, a duplicate included.
     let expect_duplicates: usize = std::env::var("OUTRIDER_EXPECT_DUPLICATES")
         .ok()
         .and_then(|value| value.parse().ok())
@@ -106,7 +101,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     announcer.abort();
     announcement_log.abort();
-    // Let the last proof leave before the interface goes.
     tokio::time::sleep(Duration::from_millis(500)).await;
     endpoint.shutdown(Duration::from_secs(2)).await;
     Ok(())

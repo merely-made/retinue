@@ -1,24 +1,3 @@
-"""Requests sent as Resources: a 32 KiB request each way with stock RNS.
-
-A request whose packed form exceeds the link MDU goes as a Resource flagged as a request
-(`u`, 0x08), its `q` the truncated hash of the packed request, which is also the request
-id the response names (Link.py 473-510, 885-895, 1036-1043). Each side here sends a
-32 KiB request to a handler that echoes it, so the response travels as a Resource too: past
-the link MDU even at the 16384-byte MTU a TCP link autoconfigures.
-
-Retinue's side is the public Endpoint API (`library_oracle request-resource`):
-`ResourceSession::request` on a link to RNS, and `receive_raw_request` plus
-`respond_auto` on a link from RNS.
-
-Must hold: RNS's handler receives Retinue's request whole and Retinue gets the echo;
-Retinue receives RNS's request whole, under the id RNS computed, and RNS gets the echo;
-both requests crossed as Resource advertisements. Retinue's process exits zero.
-
-Before this, Retinue refused to send such a request and ignored RNS's.
-
-Build: cargo build -p retinue --examples --all-features --locked
-Run:   python -u interop_library_request_resource.py   (CARGO_TARGET_DIR as for the build)
-"""
 from __future__ import annotations
 
 import sys
@@ -30,8 +9,8 @@ from library_gate import Retinue, payload, start_rns, supervise, verdict
 TITLE = "LIBRARY REQUEST RESOURCE INTEROP"
 LENGTH = 32 * 1024
 SEED = 0x2B16
-REQUEST_SEED = bytes([0x5D] * 64)  # RNS_BIG_REQUEST_SEED in examples/library_oracle/main.rs
-RETINUE_SEED = bytes([0x47] * 64)  # IDENTITY_SEED in examples/library_oracle/main.rs
+REQUEST_SEED = bytes([0x5D] * 64)
+RETINUE_SEED = bytes([0x47] * 64)
 RETINUE_DATA = payload(LENGTH, SEED)
 RNS_DATA = payload(LENGTH, SEED ^ 0x55)
 
@@ -87,7 +66,7 @@ def main() -> int:
         if not established.wait(timeout=30):
             print("RNS outbound link never came up", flush=True)
             return 1
-        time.sleep(1)  # the RTT packet activates Retinue's side
+        time.sleep(1)
 
         response: dict[str, object] = {}
         replied = threading.Event()

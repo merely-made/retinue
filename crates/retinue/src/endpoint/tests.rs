@@ -1,5 +1,3 @@
-//! Endpoint unit tests, by topic.
-
 mod announces;
 mod freshness;
 mod interfaces;
@@ -63,7 +61,6 @@ use super::transit::{
     REVERSE_TABLE_CAPACITY, REVERSE_TIMEOUT,
 };
 
-/// A peer announce, decoded, and the packet that carried it.
 fn peer_announce(seed: u8, aspect: &str) -> (Packet, Announce) {
     let id = PrivateIdentity::from_secret_bytes(&[seed; 64]);
     let packet = announce::build(
@@ -95,7 +92,6 @@ fn freshness_announce(
     (packet, decoded)
 }
 
-/// A link-less data packet to `destination`, carrying `payload` as is.
 fn single_packet(destination: AddressHash, payload: Vec<u8>) -> Packet {
     Packet {
         ifac: false,
@@ -112,7 +108,6 @@ fn single_packet(destination: AddressHash, payload: Vec<u8>) -> Packet {
     }
 }
 
-/// An endpoint on RNS 1.6.0's stamp defaults, which these tests were written for.
 fn rns160(identity: PrivateIdentity) -> Endpoint {
     Endpoint::with_network_stamp_policy(
         identity,

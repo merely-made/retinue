@@ -1,9 +1,3 @@
-//! Public package-index metadata for firmware packages.
-//!
-//! The catalog is deliberately a separate authority from a package manifest. A manifest says
-//! what Linkboy can safely install; this index says whether that package has public installer
-//! and recovery evidence, and whether it is ready to be offered for purchase.
-
 use std::fs;
 use std::io;
 use std::path::{Component, Path};
@@ -23,7 +17,6 @@ pub enum CatalogSignatureFormat {
     Minisign,
 }
 
-/// Detached authority over the canonical package-index value.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CatalogSignature {
@@ -40,7 +33,6 @@ pub struct TrustedCatalogKey {
     pub public_key: String,
 }
 
-/// Owner-selected trust roots. This file is local policy, never supplied by a catalog.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CatalogTrust {
@@ -125,18 +117,14 @@ impl CatalogState {
 #[serde(deny_unknown_fields)]
 pub struct CatalogPackage {
     pub package_id: String,
-    /// Monotonic publisher sequence used to reject rollback to an older release.
     pub release_sequence: u64,
     pub manifest: String,
-    /// The package publisher, distinct from the catalog maintainer. A Merely Made catalog can
-    /// therefore admit a foreign firmware recipe without claiming that Merely Made published it.
     pub firmware_publisher: String,
     pub state: CatalogState,
     pub instructions_url: String,
     pub recovery_url: String,
     pub installer_receipts: Vec<String>,
     pub recovery_receipts: Vec<String>,
-    /// Host platforms with retained physical installer and recovery evidence.
     #[serde(default)]
     pub receipt_hosts: Vec<String>,
     pub purchase_url: Option<String>,
@@ -152,10 +140,6 @@ pub struct PackageIndex {
     pub publisher_signature: Option<CatalogSignature>,
 }
 
-/// An index whose signature was checked against owner-selected local trust.
-///
-/// Network fetch and staging APIs take this type, so a parsed but unauthenticated index
-/// cannot cross that boundary by accident.
 #[derive(Clone, Debug)]
 pub struct AuthenticatedPackageIndex {
     index: PackageIndex,
@@ -229,11 +213,6 @@ impl PackageIndex {
         Ok(())
     }
 
-    /// Canonical bytes signed by the catalog publisher.
-    ///
-    /// The signature field is excluded and a domain line prevents the same signature from
-    /// authorizing another artifact type. TOML is serialized from the validated typed value,
-    /// so insignificant source formatting is not part of the authority.
     pub fn signing_bytes(&self) -> Result<Vec<u8>, CatalogError> {
         let mut unsigned = self.clone();
         unsigned.publisher_signature = None;
@@ -244,7 +223,6 @@ impl PackageIndex {
         Ok(bytes)
     }
 
-    /// Require a detached signature rooted in owner-selected local policy.
     pub fn authenticate(
         self,
         trust: &CatalogTrust,
@@ -276,8 +254,6 @@ impl PackageIndex {
         Self::load(path)?.authenticate(trust)
     }
 
-    /// Validate every manifest named by this index and verify every local payload. A qualified
-    /// download is validated from its manifest and verified when it is fetched.
     pub fn verify_packages(&self, index_path: impl AsRef<Path>) -> Result<(), CatalogError> {
         self.listings(index_path).map(drop)
     }
@@ -288,7 +264,6 @@ impl PackageIndex {
             .find(|package| package.package_id == package_id)
     }
 
-    /// Load one package after validating the whole index and every manifest it names.
     pub fn load_package(
         &self,
         index_path: impl AsRef<Path>,

@@ -1,5 +1,3 @@
-//! A connected stock radio's firmware against the qualified list.
-
 use cambium::{button, el, text};
 use signalman::comms_adapter::comms::ProtocolKind;
 use signalman::{FirmwareOffer, FirmwareStanding};
@@ -23,7 +21,6 @@ fn describe(offer: &FirmwareOffer) -> String {
     )
 }
 
-/// Listed, newer available, not listed, or unknown; nothing installs from here.
 pub(super) fn companion_standing(state: &DesktopState, protocol: ProtocolKind) -> Child {
     let Some(standing) = state.companion_standing(protocol) else {
         return Box::new(el("div", ()).attr("class", "empty-none"));

@@ -1,9 +1,3 @@
-//! Messages from senders not yet heard announcing, held until they are.
-//!
-//! Direct delivery proves a message on arrival, as stock LXMF does, so its sender will not
-//! send it again. Refusing one whose sender we cannot yet verify would lose it; holding it
-//! until the sender's announce brings its keys does not.
-
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
@@ -13,7 +7,6 @@ use retinue::hash::AddressHash;
 
 use crate::Event;
 
-/// Messages held at once. Past it the oldest is dropped, and said so.
 const HELD_MESSAGES: usize = 16;
 
 #[derive(Default)]
@@ -23,8 +16,6 @@ pub(crate) struct Held {
 }
 
 impl Held {
-    /// Hold an unverified message, returning the event for any it pushed out. It is settled
-    /// at once if its sender's announce arrived while it was being received.
     pub(crate) fn hold(
         &self,
         endpoint: &Endpoint,
@@ -52,7 +43,6 @@ impl Held {
         events
     }
 
-    /// Settle the messages `from` sent, now that it has announced.
     pub(crate) fn release(&self, endpoint: &Endpoint, from: AddressHash, now: f64) -> Vec<Event> {
         let ready = {
             let mut waiting = self.waiting.lock().unwrap();
@@ -103,7 +93,6 @@ mod tests {
 
     use super::*;
 
-    /// Connect the endpoints, carrying `quiet`'s announces only once `heard` is set.
     fn connect_muting(a: &Endpoint, b: &Endpoint, quiet: AddressHash, heard: Arc<AtomicBool>) {
         let (mut a_out, a_sink) = a.attach_interface().split();
         let (mut b_out, b_sink) = b.attach_interface().split();
@@ -185,9 +174,7 @@ mod tests {
             [Event::Message { message_id, .. }] if *message_id == received.message.message_id
         ));
 
-        // A second copy settles at once, as a duplicate: no event.
         assert!(held.hold(&receiver, received.clone(), 3.0).is_empty());
-        // Held after the announce was handled, a new message is settled at once.
         let fresh = Held::default();
         assert!(matches!(
             fresh.hold(&receiver, received, 4.0).as_slice(),

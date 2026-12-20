@@ -1,5 +1,3 @@
-//! V4 OLED, button, and LED adapter for `radio-face`.
-
 use core::convert::Infallible;
 use core::sync::atomic::{AtomicU32, Ordering};
 
@@ -54,9 +52,6 @@ const HEALTH_SCREEN_MASK: u32 = 0x0f << HEALTH_SCREEN_SHIFT;
 const HEALTH_HOST_FRESH: u32 = 1 << 12;
 
 pub fn publish(mut status: LocalStatus, led: LedSignal) {
-    // Every status publish funnels through here, including the executive's ongoing
-    // ones, so folding the latest GNSS state in at this one point gives every caller
-    // position without any of them knowing the module exists.
     status.gnss = crate::gnss::latest();
     STATUS.signal(UiUpdate { status, led });
 }
@@ -257,7 +252,6 @@ pub async fn screen_task(
     }
 }
 
-/// Uptime from the task's start, and drop an expired host snapshot.
 fn refresh(face: &mut BoardState<Instant>, started: Instant) {
     face.set_uptime(started.elapsed().as_secs().min(u64::from(u32::MAX)) as u32);
     if face.expire_host(|at| at.elapsed().as_secs().min(u64::from(u32::MAX)) as u32) {

@@ -1,17 +1,11 @@
-//! [`Store`] over a bounded array, the board's container: a linear find, and the removal
-//! order the board has always had, so its ties break as they did.
-
 use heapless::Vec as BoundedVec;
 
 use super::{Slot, Store};
 use crate::hash::AddressHash;
 
-/// Where a removed slot stood in the array.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Position {
-    /// Taken by `swap_remove`: the last slot moved into its index.
     Swapped(usize),
-    /// Taken by an order-keeping removal: the slots after it moved down one.
     Shifted(usize),
 }
 
@@ -38,8 +32,6 @@ impl<S: Slot, const N: usize> Store<S::Entry> for BoundedVec<S, N> {
 
     fn insert(&mut self, key: AddressHash, value: S::Entry) -> Result<Option<S::Entry>, S::Entry> {
         if let Some(index) = index_of(self, &key) {
-            // A whole new slot, as the board rewrites one: what it carries beside the entry
-            // starts over.
             let old = core::mem::replace(&mut self[index], S::new(key, value));
             return Ok(Some(old.into_entry()));
         }
@@ -71,7 +63,6 @@ impl<S: Slot, const N: usize> Store<S::Entry> for BoundedVec<S, N> {
     }
 
     fn least<R: Ord>(&self, mut rank: impl FnMut(&S::Entry) -> Option<R>) -> Option<AddressHash> {
-        // `min_by` keeps the first of equal ranks.
         self.iter()
             .filter_map(|slot| rank(slot.entry()).map(|r| (slot.key(), r)))
             .min_by(|(_, a), (_, b)| a.cmp(b))
@@ -100,7 +91,6 @@ impl<S: Slot, const N: usize> Store<S::Entry> for BoundedVec<S, N> {
         mut dead: impl FnMut(&S::Entry) -> bool,
         mut removed: impl FnMut(AddressHash, S::Entry),
     ) {
-        // One at a time from the front, as the board's own sweeps did.
         while let Some(index) = self.iter().position(|slot| dead(slot.entry())) {
             let slot = self.swap_remove(index);
             removed(slot.key(), slot.into_entry());

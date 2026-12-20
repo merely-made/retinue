@@ -1,9 +1,3 @@
-//! Reproducible UF2 application packaging.
-//!
-//! The public T114 route writes an application-only UF2 through the board's stock
-//! mass-storage bootloader. Keeping the encoder here makes the release artifact
-//! reproducible without making an owner install Python or `adafruit-nrfutil`.
-
 use thiserror::Error;
 
 pub const BLOCK_SIZE: usize = 512;
@@ -25,10 +19,6 @@ pub enum Uf2EncodeError {
     TooManyBlocks,
 }
 
-/// Encode a raw application binary into deterministic 256-byte UF2 payload blocks.
-///
-/// The final block is zero-padded, matching Adafruit's `uf2conv.py`. Every block
-/// carries the target family ID so a non-matching bootloader ignores the file.
 pub fn encode_application(
     application: &[u8],
     base_address: u32,

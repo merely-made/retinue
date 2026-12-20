@@ -1,10 +1,3 @@
-"""Prove a production Outrider submission through pinned stock LXMF.
-
-The stock recipient announces a delivery stamp cost of 8 and enforces stamps,
-so it only delivers a message whose stamp Outrider minted inside the
-encryption. It also checks the message was sealed to its announced ratchet.
-"""
-
 from __future__ import annotations
 
 import atexit
@@ -180,11 +173,10 @@ def main() -> int:
                 print(f"  [lxmd] {raw.rstrip()}")
 
         threading.Thread(target=pump_daemon, daemon=True).start()
-        if not node_seen.wait(timeout=240):  # lxmd mines a 1.6.2 destination stamp first
+        if not node_seen.wait(timeout=240):
             print("stock learned propagation node: FAIL")
             return 1
 
-        # Outrider needs the recipient's announce for its ratchet and stamp cost.
         submit_deadline = time.time() + 180
         while time.time() < submit_deadline:
             if any(line.startswith("SUBMITTED ") for line in lines):

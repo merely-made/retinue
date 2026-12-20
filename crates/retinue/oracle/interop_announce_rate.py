@@ -1,15 +1,3 @@
-"""Announce-rate gate: Retinue and a stock transport relay a chatty destination alike.
-
-A stock announcer re-announces one destination 8 times, 2 s apart, to a Retinue transport
-and to a stock transport. Each transport has its own stock observer, which counts the
-distinct emissions it hears relayed by that transport. With RNS's transport defaults
-(target 3600 s, grace 5, penalty 0; `Transport.py` 2298-2338, `Reticulum.py` 968-971) both
-relay the first announce and five graces, 6 of 8, and both observers keep the path, since a
-blocked announce is still learned.
-
-Build: cargo build -p retinue --examples --all-features
-Run:   python -u interop_announce_rate.py   (CARGO_TARGET_DIR as for the build)
-"""
 from __future__ import annotations
 
 import time
@@ -38,7 +26,7 @@ def main() -> int:
     for _ in range(ANNOUNCES):
         announcer.call("announce", index=0)
         time.sleep(SPACING_S)
-    time.sleep(8.0)  # past any relay retry
+    time.sleep(8.0)
 
     print("\n" + "=" * 72)
     ok = True

@@ -1,24 +1,3 @@
-"""Capture RNS 1.3.8's link IDENTIFY: how a link initiator proves its identity to the
-responder, so the responder can validate the initiator's data-packet proofs.
-
-Black-box: we hand-drive the initiator (fixed ephemeral seed), establish a link to RNS the
-responder, then send an IDENTIFY packet (context LINKIDENTIFY = 251) built per a hypothesis.
-RNS fires its `remote_identified_callback` iff it accepts the identify — so the callback
-firing with our identity hash confirms the wire format, key, and signed message at once.
-
-Hypotheses tried, in order, for the (sealed) payload and the signed message:
-  * payload = public_key(64) || signature(64)
-  * signed  = link_id(16) || public_key(64)   [bind identity to this link]  -- primary
-  *           link_id only; public_key only; link_id||public_key with unsealed payload.
-
-`public_key` is x25519_pub(32) || ed25519_pub(32), RNS's identity public form. The signature
-is Ed25519 by our identity key (a fixed seed, distinct from the link-ephemeral key).
-
-Writes ../tests/fixtures/link_identify.json.
-
-    ./.venv/Scripts/python.exe -u capture_identify.py
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -45,14 +24,13 @@ FIXTURES = HERE.parent / "tests" / "fixtures"
 SEED = bytes.fromhex("f0ecbba49e783dee14ffc6c9f1e1251efa7d7629e0fa32413c5c59ec2e0f6d6c" * 2)
 PORT = 42698
 FLAG, ESC, ESC_MASK = 0x7E, 0x7D, 0x20
-CTX_IDENTIFY = 0xFB  # RNS Packet.LINKIDENTIFY = 251
+CTX_IDENTIFY = 0xFB
 
 EPH_SEED = bytes([0x33] * 32) + bytes([0x44] * 32)
 EPH_X_PRIV = X25519PrivateKey.from_private_bytes(EPH_SEED[:32])
 EPH_X_PUB = EPH_X_PRIV.public_key().public_bytes_raw()
 EPH_ED_PUB = Ed25519PrivateKey.from_private_bytes(EPH_SEED[32:]).public_key().public_bytes_raw()
 
-# Our real (identifying) identity — a fixed seed, distinct from the link-ephemeral keys.
 MY_SEED = bytes([0x11] * 32) + bytes([0x22] * 32)
 MY_X_PRIV = X25519PrivateKey.from_private_bytes(MY_SEED[:32])
 MY_ED_PRIV = Ed25519PrivateKey.from_private_bytes(MY_SEED[32:])

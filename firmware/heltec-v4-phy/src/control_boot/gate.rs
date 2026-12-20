@@ -1,5 +1,3 @@
-//! Preserve the durable first-write boundary before any ordinary service.
-
 use radio_hand::control::{FirstWriteStatus, PairEvidence};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,16 +1,4 @@
 #!/usr/bin/env python3
-# Copyright 2026 Mark Alan Boykin
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# SPDX-License-Identifier: MPL-2.0
-
-"""Qualify the desktop station against an absent and real Locked Djinn.
-
-Run after the desktop suite and keeper build. All processes and state belong
-to this runner. A real forbidden local-seed fallback is planted, observed to
-fail the same receipts, and restored byte-for-byte before the final green run.
-"""
 
 import argparse
 import hashlib
@@ -22,13 +10,20 @@ import subprocess
 import time
 import uuid
 
+CLI_DESCRIPTION = """Qualify the desktop station against an absent and real Locked Djinn.
+
+Run after the desktop suite and keeper build. All processes and state belong
+to this runner. A real forbidden local-seed fallback is planted, observed to
+fail the same receipts, and restored byte-for-byte before the final green run.
+"""
+
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("--output", type=Path, required=True, help="new ignored or external evidence directory")
     parser.add_argument("--target", type=Path, required=True, help="existing approved Cargo target")
     parser.add_argument("--keeper", type=Path, required=True, help="qualified keeper executable")
@@ -147,9 +142,8 @@ def main():
     try:
         receipts(build("build-green"), "green")
         text = clean.decode("utf-8")
-        needle = "    // Request custody before touching local state or the radio."
-        fallback = """    // NEGATIVE CONTROL: deliberately restore the forbidden local seed path.
-    if authority.status().map(|s| s.wallet_public_key.is_none()).unwrap_or(true) {
+        needle = "    let status = authority\n        .status()"
+        fallback = """    if authority.status().map(|s| s.wallet_public_key.is_none()).unwrap_or(true) {
         use personae::IdentityProvider;
         let provider = personae::InMemoryProvider::random();
         std::fs::create_dir_all(&settings.data_root).unwrap();
@@ -169,8 +163,6 @@ def main():
         completed = True
     finally:
         source.write_bytes(clean)
-        # Every host has been waited above. Verify the marker and absolute
-        # containment before removing synthetic state, never build/source data.
         if runtime.resolve().parent != target.resolve() or not (runtime / ".signalman-generated").is_file():
             raise RuntimeError("synthetic runtime cleanup boundary changed")
         shutil.rmtree(runtime)

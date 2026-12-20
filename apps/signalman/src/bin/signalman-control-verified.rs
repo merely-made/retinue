@@ -1,10 +1,3 @@
-//! Normal-runtime bench for the V4's controller-authenticated `Status` over USB.
-//!
-//! The result is displayed as `auth=verified-controller`: the board answered a signed
-//! outer command from a durable grant holder and journaled its counter first. This bench
-//! takes its signer from the environment and its counter from the command line; it never
-//! creates, stores, or advances either. A real controller keeps both.
-
 use postilion::control::verified::{ControlClient, UsbControlConfig, UsbControlTransport};
 use radio_hand::control::{ControlStatusBootFact, ControlStatusEvidence, NodeId};
 use retinue::identity::{IDENTITY_LEN, PrivateIdentity};
@@ -24,7 +17,6 @@ fn parse_node(value: &str) -> Result<NodeId, String> {
     Ok(NodeId(node))
 }
 
-/// This bench path accepts a supplied identity but never creates or persists one.
 fn controller_identity_from_env() -> Result<PrivateIdentity, Box<dyn std::error::Error>> {
     let encoded = Zeroizing::new(std::env::var("SIGNALMAN_STATION_SECRET_HEX").map_err(|_| {
         std::io::Error::new(

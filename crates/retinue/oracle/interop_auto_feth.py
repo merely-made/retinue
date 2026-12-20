@@ -1,42 +1,3 @@
-"""Auto peering gate over a feth pair: opt-in, the pair needs root to create.
-
-Stock and Retinue need distinct link-locals on one link, which one host has only through
-a fake-ethernet pair. Once, as root:
-
-    ifconfig feth0 create; ifconfig feth1 create; ifconfig feth0 peer feth1
-    ifconfig feth0 inet6 fe80::a1%feth0 prefixlen 64 up
-    ifconfig feth1 inet6 fe80::b1%feth1 prefixlen 64 up
-
-and for the `mif` run a second pair the same way: feth2/feth3, fe80::a2 and fe80::b2.
-macOS also gives each feth an automatic link-local (fe80::6465:74ff:fe68:N); delete it
-(`ifconfig feth0 inet6 fe80::6465:74ff:fe68:0%feth0 delete`, the script prints the exact
-commands). Each device must hold exactly one link-local: stock adopts the last one listed
-but multicasts from the kernel's pick, the first, so its tokens fail authentication
-(its own echo included), and its 4 s job flips the adopted address back and forth
-(`AutoInterface.py` 245-256, 419-457, 501-511). Two stock instances then peer only through
-those flips, and reverse peering to the address stock listens on never happens.
-Stock runs on feth0 (and feth2), Retinue's `auto_peer` on feth1 (and feth3). Each run is
-judged on stock's state:
-
-  * plain: stock's `AutoInterface.peers` holds Retinue within 4 s, then the datagram
-    script (path, link ACTIVE, Resource COMPLETE, packet DELIVERED, Resource back); after
-    Retinue is killed stock drops the peer once a job sees 22 s of silence: 22 s less one
-    announce interval at the earliest, 22 s plus one job interval at the latest;
-  * unicast: Retinue never multicasts, so stock learns it only from Retinue's unicast
-    answer to stock's multicast (reverse peering);
-  * ifac: both sides with `network_name`/`passphrase` and stock's default size of 16;
-  * mif: two links, so each side sees the other twice. Stock sends link traffic on one
-    path only, so stock then announces, which goes out on every peer (`Transport.py`
-    outbound) and reaches Retinue on both links: Retinue must drop the copy
-    (`mif_duplicates` > 0), and the script must still pass with stock's packet delivered
-    and proved exactly once.
-
-The script refuses to run, failing, unless the pairs exist. The macOS application
-firewall must admit the oracle Python and the example binary.
-
-    .venv/bin/python -u interop_auto_feth.py [plain|unicast|ifac|mif]
-"""
-
 from __future__ import annotations
 
 import ipaddress
@@ -63,7 +24,6 @@ def link_local(device: str) -> str | None:
 
 
 def refusal(devices) -> str | None:
-    """Why the pairs are not ready, with the root commands that fix them."""
     missing = [d for d in devices if not link_locals(d)]
     if missing:
         return (f"no link-local on {', '.join(missing)}; create the pairs as root first "
@@ -112,8 +72,6 @@ def run(name: str) -> dict[str, bool]:
             results["retinue dropped multi-link duplicates"] = bool(counters) and int(counters.group(1)) > 0
         if name == "plain":
             auto = type(stock)
-            # Silence starts at Retinue's last token, at most one announce before the kill,
-            # and the next job after 22 s of it drops the peer; 1 s covers polling and threads.
             lo = auto.PEERING_TIMEOUT - auto.ANNOUNCE_INTERVAL
             hi = auto.PEERING_TIMEOUT + auto.PEER_JOB_INTERVAL + 1
             retinue.proc.kill()

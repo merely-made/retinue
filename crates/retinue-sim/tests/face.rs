@@ -1,5 +1,3 @@
-//! The face mapping and the face track, over the lab's two traces.
-
 #[path = "../examples/lab/scenarios.rs"]
 mod scenarios;
 
@@ -14,7 +12,6 @@ fn traces() -> [Trace; 2] {
     ]
 }
 
-/// Each event that carries a node state, as (index, time, node, state).
 fn states(trace: &Trace) -> Vec<(usize, u64, &str, &NodeState)> {
     trace
         .events
@@ -31,8 +28,6 @@ fn states(trace: &Trace) -> Vec<(usize, u64, &str, &NodeState)> {
         .collect()
 }
 
-/// Every node state fills radio-face's TRAFFIC page and ticker without truncation, and the
-/// host snapshot passes radio-face's own wire codec.
 #[test]
 fn node_states_fill_the_traffic_page_and_ticker() {
     let mut checked = 0;
@@ -107,8 +102,6 @@ fn face_tracks_are_byte_identical_across_runs() {
     }
 }
 
-/// Each entry's documents, serialized on their own, are what radio-mirror's
-/// `set_local_json` and `set_host_json` read, and they read back as the mapped face.
 #[test]
 fn every_face_track_entry_is_accepted_by_radio_mirror() {
     assert_eq!(LOCAL_SCHEMA, radio_mirror::input::LOCAL_SCHEMA);
@@ -142,7 +135,6 @@ fn every_face_track_entry_is_accepted_by_radio_mirror() {
     assert!(checked > 100);
 }
 
-/// A face draws the TRAFFIC page on both surfaces through radio-mirror, its face line included.
 #[test]
 fn a_track_entry_draws_on_the_mirror() {
     let trace = run(&scenarios::warm()).unwrap();

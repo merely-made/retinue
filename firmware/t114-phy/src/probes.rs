@@ -1,7 +1,3 @@
-//! The board's plain-text bench probes: status, radio diagnostics, heap, crash residue,
-//! region and channel. Recognised only at a frame boundary, which the caller reports
-//! because only the channel knows its parser's state.
-
 use core::fmt::Write as _;
 
 use embassy_time::Timer;
@@ -20,25 +16,17 @@ use le3::{serve_le3_cad, serve_le3_plan, serve_le3_rx};
 mod le3;
 mod name;
 
-/// What a batch of host bytes turned out to be.
 pub enum Outcome {
-    /// Not a probe; hand the bytes to the channel.
     NotAProbe,
-    /// A probe was answered; take the next batch.
     Served,
-    /// The host vanished mid-reply; end the session.
     HostGone,
 }
 
-/// What a `channel` line asked for.
 enum ChannelProbe {
-    /// `channel` — say which personality boots.
     Report,
-    /// `channel modem` or `channel node` — persist a choice and reboot into it.
     Set(BootChannel),
 }
 
-/// Read a host line as a channel probe, tolerating either line ending.
 fn channel_probe(packet: &[u8]) -> Option<ChannelProbe> {
     let line = packet
         .strip_suffix(b"\r\n")
@@ -52,15 +40,11 @@ fn channel_probe(packet: &[u8]) -> Option<ChannelProbe> {
     }
 }
 
-/// What a `region` line asked for.
 enum RegionProbe {
-    /// `region` — say which compliance profile the board operates under.
     Report,
-    /// `region us915` and friends — persist a choice and reboot into it.
     Set(Region),
 }
 
-/// Read a host line as a region probe. Names match the region table case-insensitively.
 fn region_probe(packet: &[u8]) -> Option<RegionProbe> {
     let line = packet
         .strip_suffix(b"\r\n")
@@ -74,7 +58,6 @@ fn region_probe(packet: &[u8]) -> Option<RegionProbe> {
         .map(RegionProbe::Set)
 }
 
-/// Answer a board probe, or say it was not one.
 pub async fn handle<L, RK, DLY, D>(
     packet: &[u8],
     at_boundary: bool,
@@ -130,7 +113,6 @@ where
         }
         return Outcome::Served;
     }
-    // Listen-before-talk toggle. Runtime only, never persisted.
     if at_boundary && (packet == b"cad on\n" || packet == b"cad on\r\n") {
         exec.set_listen_first(true);
         if host.write_all(b"listen=on\r\n").await.is_err() {
@@ -145,7 +127,6 @@ where
         }
         return Outcome::Served;
     }
-    // The executive's radio counters: tells a silently dead path from nothing to hear.
     if at_boundary && (packet == b"air\n" || packet == b"air\r\n") {
         let d = exec.diag();
         let mut reply = radio_face::Text::<256>::empty();
@@ -215,8 +196,6 @@ where
     if at_boundary && (packet == b"le3 rx 3\n" || packet == b"le3 rx 3\r\n") {
         return serve_le3_rx(ReceiveProfileId(3), exec, host).await;
     }
-    // LXMF codec and stamp checks against captured stock answers, with their cost. One line
-    // per probe: stamp work takes seconds, and hosts read to the first newline.
     if at_boundary && (packet == b"lxmf\n" || packet == b"lxmf\r\n") {
         let mut reply = radio_face::Text::<256>::empty();
         lxmf::check_codec(&mut reply);
@@ -241,7 +220,6 @@ where
         }
         return Outcome::Served;
     }
-    // Live and peak allocation; the high-water mark survives buffers being released.
     if at_boundary && (packet == b"heap\n" || packet == b"heap\r\n") {
         let mut reply = radio_face::Text::<64>::empty();
         let _ = write!(
@@ -257,7 +235,6 @@ where
         }
         return Outcome::Served;
     }
-    // Crash residue. The count also decays after a clean minute.
     if at_boundary && (packet == b"crash\n" || packet == b"crash\r\n") {
         let (count, msg) = crash::residue();
         let mut reply = radio_face::Text::<160>::empty();
@@ -279,8 +256,6 @@ where
         }
         return Outcome::Served;
     }
-    // Supervised-reboot bench hooks: `crashtest` exercises the panic path, `hangtest` the
-    // watchdog. A host that reaches these can already reboot via `bootloader`.
     if at_boundary && (packet == b"crashtest\n" || packet == b"crashtest\r\n") {
         let _ = host.write_all(b"panicking now\r\n").await;
         Timer::after_millis(100).await;
@@ -289,11 +264,9 @@ where
     if at_boundary && (packet == b"hangtest\n" || packet == b"hangtest\r\n") {
         let _ = host.write_all(b"hanging now\r\n").await;
         Timer::after_millis(100).await;
-        // Never yields, so the watchdog stops being petted.
         #[allow(clippy::empty_loop)]
         loop {}
     }
-    // Region: persist and reboot, since the boot carrier and clamp derive from it.
     if at_boundary && let Some(probe) = region_probe(packet) {
         let mut reboot = false;
         let mut reply = radio_face::Text::<64>::empty();
@@ -320,7 +293,6 @@ where
                 }
             }
         }
-        // Settings are committed, so reboot even if the host vanished mid-reply.
         let reported = host.write_all(reply.as_str().as_bytes()).await;
         if reboot {
             Timer::after_millis(250).await;
@@ -331,8 +303,6 @@ where
         }
         return Outcome::Served;
     }
-    // Channel: persist and reboot. The flash write lands while nothing is listening, which
-    // keeps it clear of the radio-quiet rule.
     if at_boundary && let Some(probe) = channel_probe(packet) {
         let mut reboot = false;
         let reply = match (settings, probe) {
@@ -357,11 +327,8 @@ where
                 }
             }
         };
-        // As for region: committed settings always reboot.
         let reported = host.write_all(reply).await;
         if reboot {
-            // Lets the reply leave the endpoint: 20 ms truncated it, as a CDC write
-            // returning only means the packet was queued.
             Timer::after_millis(250).await;
             cortex_m::peripheral::SCB::sys_reset();
         }

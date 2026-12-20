@@ -1,5 +1,3 @@
-//! Interface admission, link packet memory, and detaching.
-
 #[cfg(unix)]
 use std::string::String;
 use std::sync::atomic::{AtomicBool, AtomicU64};
@@ -13,9 +11,6 @@ use super::super::sockopt;
 use super::super::{ListenPolicy, TcpClient};
 use super::*;
 
-/// The link packet memory holds its bound, forgets oldest first, and leaves alone the
-/// contexts whose repeats are legitimate: every keepalive request shares one hash, and a
-/// re-sent resource part repeats its own.
 #[test]
 fn link_packet_memory_is_bounded_and_skips_keepalives_and_resources() {
     let mut window = HashWindow::new(2);
@@ -142,7 +137,6 @@ async fn an_inbound_link_fact_keeps_unknown_remote_unknown() {
     assert_eq!(facts[0].interface, interface);
 }
 
-/// A peer that connects and drops repeatedly leaves no interface record behind.
 #[tokio::test]
 async fn a_dropped_tcp_peer_leaves_no_interface_behind() {
     let server = rns160(PrivateIdentity::from_secret_bytes(&[0x36; 64]));
@@ -155,7 +149,6 @@ async fn a_dropped_tcp_peer_leaves_no_interface_behind() {
     for _ in 0..6 {
         let client = rns160(PrivateIdentity::from_secret_bytes(&[0x37; 64]));
         client.attach_tcp_client(addr).await.expect("connect");
-        // Dropping the client closes its socket, which the server's reader observes.
         drop(client);
         tokio::time::sleep(std::time::Duration::from_millis(60)).await;
     }
@@ -168,7 +161,6 @@ async fn a_dropped_tcp_peer_leaves_no_interface_behind() {
     );
 }
 
-/// Detaching forgets the interface, so reconnects do not accumulate records.
 #[tokio::test]
 async fn detaching_an_interface_forgets_it() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x33; 64]));
@@ -185,7 +177,6 @@ async fn detaching_an_interface_forgets_it() {
         "a detached interface leaves no record behind",
     );
 
-    // And reconnecting the same carrier does not stack up.
     for _ in 0..8 {
         let again = ep.attach_interface();
         ep.detach_interface(again.id);
@@ -197,7 +188,6 @@ async fn detaching_an_interface_forgets_it() {
     );
 }
 
-/// Poll `ready` for up to `within`.
 async fn eventually(within: Duration, mut ready: impl FnMut() -> bool) -> bool {
     let deadline = tokio::time::Instant::now() + within;
     while !ready() {
@@ -209,13 +199,11 @@ async fn eventually(within: Duration, mut ready: impl FnMut() -> bool) -> bool {
     true
 }
 
-/// A port nothing listens on.
 async fn dead_port() -> u16 {
     let probe = TcpListener::bind("127.0.0.1:0").await.unwrap();
     probe.local_addr().unwrap().port()
 }
 
-/// RNS's keepalive profiles, read back from the kernel (`TCPInterface.py` 83-95).
 #[tokio::test]
 async fn stream_sockets_take_the_rns_keepalive_profile() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -246,7 +234,6 @@ async fn stream_sockets_take_the_rns_keepalive_profile() {
     }
 }
 
-/// A dialed interface outlives its connection: same id, routes kept, online again on redial.
 #[tokio::test]
 async fn a_dialed_interface_keeps_its_id_and_routes_across_reconnects() {
     let hub = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -295,8 +282,6 @@ async fn a_dialed_interface_keeps_its_id_and_routes_across_reconnects() {
     assert_eq!(ep.route_to(dest).map(|(iface, _)| iface), Some(id));
 }
 
-/// What callers queue right after attaching goes out: only a carrier coming back online
-/// after an outage discards a backlog.
 #[tokio::test]
 async fn an_announce_queued_right_after_attaching_is_sent() {
     let hub = rns160(PrivateIdentity::from_secret_bytes(&[0x69; 64]));
@@ -326,8 +311,6 @@ async fn an_announce_queued_right_after_attaching_is_sent() {
     assert_eq!(heard, [b"dialed".to_vec(), b"streamed".to_vec()]);
 }
 
-/// A TCP interface with IFAC signals its autoconfigured 16384-byte MTU: the access code
-/// rides on top, as on a stock stream carrier.
 #[tokio::test]
 async fn tcp_interfaces_with_ifac_carry_the_full_mtu() {
     let ifac = Ifac::for_stream(Some("mtu"), None).unwrap();
@@ -358,7 +341,6 @@ async fn tcp_interfaces_with_ifac_carry_the_full_mtu() {
     assert_eq!(hub.shared.link_mtu_on(spawned), Some(16_384));
 }
 
-/// An unreachable hub is attached offline, then forgotten after the configured tries.
 #[tokio::test]
 async fn an_unreachable_hub_is_retried_then_given_up() {
     let port = dead_port().await;
@@ -372,8 +354,6 @@ async fn an_unreachable_hub_is_retried_then_given_up() {
         .attach_tcp(TcpClient {
             reconnect_wait: Duration::from_millis(20),
             max_reconnect_tries: Some(2),
-            // Windows may wait about a second before refusing loopback. Keep each
-            // attempt inside the test's two-second retry budget on every host.
             connect_timeout: Duration::from_millis(100),
             ..TcpClient::new("127.0.0.1", port)
         })
@@ -384,7 +364,6 @@ async fn an_unreachable_hub_is_retried_then_given_up() {
     assert!(eventually(Duration::from_secs(2), || ep.interface_count() == 0).await);
 }
 
-/// A peer that stops reading ends the pump after the dead time; EOF ends it at once.
 #[tokio::test(start_paused = true)]
 async fn a_stalled_writer_or_a_closed_reader_ends_the_pump() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x64; 64]));
@@ -432,7 +411,6 @@ async fn a_stalled_writer_or_a_closed_reader_ends_the_pump() {
     );
 }
 
-/// A queued packet that cannot be encoded is dropped and counted, and the next one is sent.
 #[tokio::test]
 async fn an_unencodable_packet_is_counted_and_skipped() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x65; 64]));
@@ -441,7 +419,6 @@ async fn an_unencodable_packet_is_counted_and_skipped() {
     let id = iface.id();
     let (mut out, _sink) = iface.split();
     let dest = AddressHash::from_bytes([0x66; 16]);
-    // Past the frame limit, so only a direct push gets it queued.
     assert!(out.queues.push(
         single_packet(dest, vec![0; crate::link::MAX_MTU as usize]),
         TrafficClass::Interactive
@@ -482,8 +459,6 @@ async fn an_unencodable_packet_is_counted_and_skipped() {
     assert_eq!(unsendable, Some(1));
 }
 
-/// Spawned connections inherit the listener's mode and policy, report their ids, and a
-/// closed listener releases its port.
 #[tokio::test]
 async fn a_listener_spawns_interfaces_with_its_policy_and_closes() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x67; 64]));
@@ -527,16 +502,12 @@ async fn a_listener_spawns_interfaces_with_its_policy_and_closes() {
     );
 }
 
-/// Descriptor exhaustion makes `accept` fail; the listener backs off and accepts again once
-/// descriptors are free. Runs in a child process, since exhausting descriptors here would
-/// break concurrent tests.
 #[cfg(unix)]
 #[test]
 fn a_listener_survives_descriptor_exhaustion() {
     const CHILD: &str = "RETINUE_TEST_EMFILE_CHILD";
     if std::env::var_os(CHILD).is_none() {
         let name = "endpoint::tests::interfaces::a_listener_survives_descriptor_exhaustion";
-        // A low soft limit keeps exhaustion cheap where the default is large (Docker: 2^20).
         let output = std::process::Command::new("sh")
             .args(["-c", "ulimit -Sn 256 2>/dev/null; exec \"$0\" \"$@\""])
             .arg(std::env::current_exe().unwrap())
@@ -577,7 +548,6 @@ fn a_listener_survives_descriptor_exhaustion() {
             "accept failed while descriptors ran out"
         );
         drop(hoard);
-        // XNU drops the connection whose accept failed; Linux leaves it queued.
         let _another = TcpStream::connect(addr).await.unwrap();
         assert!(eventually(Duration::from_secs(2), || ep.interface_count() >= 1).await);
     });

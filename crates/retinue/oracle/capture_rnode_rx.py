@@ -1,16 +1,3 @@
-"""Capture the RNode RX direction: how a received LoRa frame reaches the host.
-
-Two real RNodes, one machine. The receiver (RX_PORT) runs RNS under a pyserial tee
-logging every serial byte; the transmitter (TX_PORT) runs a plain second RNS process
-that announces a destination a few times. The tee log then contains the radio->host
-delivery of genuinely-received frames: the KISS data framing and wherever RSSI/SNR
-ride. RNS is a black box throughout.
-
-Run from oracle/ with both RNodes attached:
-    ./.venv/Scripts/python.exe -u capture_rnode_rx.py COM5 COM6
-(receiver port first, transmitter port second)
-"""
-
 import json
 import subprocess
 import sys
@@ -49,7 +36,7 @@ if "--transmit" in sys.argv:
     import RNS
 
     RNS.Reticulum(configdir=rns_config(TX_PORT))
-    time.sleep(12.0)  # let the interface come fully online
+    time.sleep(12.0)
     ident = RNS.Identity()
     dest = RNS.Destination(
         ident, RNS.Destination.IN, RNS.Destination.SINGLE, "retinue", "rxcap"
@@ -61,7 +48,6 @@ if "--transmit" in sys.argv:
     RNS.exit()
     sys.exit(0)
 
-# --- receiver role, with the tee ---
 LOG: list[dict] = []
 T0 = time.time()
 RealSerial = pyserial.Serial
@@ -85,7 +71,7 @@ class TeeSerial(RealSerial):
 
 pyserial.Serial = TeeSerial
 
-import RNS  # noqa: E402
+import RNS
 
 got: list[str] = []
 

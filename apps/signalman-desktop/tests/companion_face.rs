@@ -1,4 +1,3 @@
-//! Production DOM controls and journal projection, with no serial/GPU execution.
 use cambium_genet_winit_host::Harness;
 use genet_probe::Selector;
 use signalman::{

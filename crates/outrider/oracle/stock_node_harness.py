@@ -1,8 +1,3 @@
-"""Stock LXMF clients against Outrider's propagation node, judged by stock state.
-
-Not a gate itself: the interop_propagation_* gates that drive the node import it.
-"""
-
 from __future__ import annotations
 
 import os
@@ -25,7 +20,6 @@ RECEIVER_SEED = bytes([0x62] * 64)
 
 
 class StockNodeHarness:
-    """Run the node example, one stock sender and one stock receiver over TCP."""
 
     def __init__(self, env: dict[str, str] | None = None) -> None:
         print(f"LXMF {LXMF.__version__} / RNS {RNS.__version__}")
@@ -33,8 +27,6 @@ class StockNodeHarness:
         command = (
             [executable]
             if executable
-            # Release: a stock link packet's proof is due within six RTTs (`Packet.py` 430),
-            # and on loopback a debug build's stamp check outlasts that.
             else ["cargo", "run", "--quiet", "--release", "-p", "outrider", "--example", "stock_propagation_server"]
         )
         self.server = subprocess.Popen(
@@ -80,7 +72,6 @@ class StockNodeHarness:
                 self.offers.append(list(receipt.response))
             list_response(receipt)
 
-        # Record what the stock client itself was offered, before it acts on it.
         self.receiver.message_list_response = record_offer
 
     def _pump(self) -> None:
@@ -121,9 +112,8 @@ class StockNodeHarness:
                     seen.set()
 
         RNS.Transport.register_announce_handler(PropagationAnnounce())
-        ok = seen.wait(timeout=240)  # lxmd mines a 1.6.2 destination stamp first
+        ok = seen.wait(timeout=240)
         print(f"stock learned Outrider node: {'PASS' if ok else 'FAIL'}")
-        # The sender's source must be known for the receiver to verify it.
         sender_source = self.sender.delivery_destinations[
             RNS.Destination.hash_from_name_and_identity("lxmf.delivery", self.sender_identity)
         ]
@@ -144,7 +134,6 @@ class StockNodeHarness:
         return message
 
     def sync(self, timeout: float) -> list[bytes] | None:
-        """Run one stock sync and return what the node offered, or None if it never completed."""
         offers = len(self.offers)
         self.receiver.request_messages_from_propagation_node(self.receiver_identity)
         complete = wait(lambda: self.receiver.propagation_transfer_state == LXMF.LXMRouter.PR_COMPLETE, timeout)
@@ -168,10 +157,6 @@ class StockNodeHarness:
 
 
 def record_states(states: list[tuple[int, int]]) -> None:
-    """Record every state stock assigns to any LXMessage as `(id(message), state)`.
-
-    Sampling `message.state` can miss a state stock overwrites at once.
-    """
     assign = LXMF.LXMessage.__setattr__
 
     def record(self, name, value):

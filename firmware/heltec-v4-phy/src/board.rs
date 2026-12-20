@@ -1,12 +1,3 @@
-//! Heltec WiFi LoRa 32 V4.2 board facts.
-//!
-//! Heltec's V4.2 schematic and V4 pin map assign:
-//! - OLED SDA/SCL/reset: GPIO17/GPIO18/GPIO21
-//! - user button: GPIO0, active low with a pull-up
-//! - white status LED: GPIO35, active high
-//! - Vext control: GPIO36, active low
-//! - SX1262 NSS/SCK/MOSI/MISO/reset/busy/DIO1: GPIO8..GPIO14
-
 use radio_face::{HostState, LocalStatus, PowerSource, RadioProfile, RadioState, SleepState, Text};
 use selvage::MESHTASTIC_SYNC_WORD;
 

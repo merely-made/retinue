@@ -136,9 +136,6 @@ impl ConfigApplier for FakeGuard<'_> {
     }
 }
 
-/// Models the part of `QuietWindow::enter` before a `QuietGuard` exists. Its entry future
-/// stops radio work, then never returns a guard; dropping that future must synchronously latch
-/// reset because the runtime has no guard through which it can abort.
 pub struct PendingEntryQuiet<'a> {
     trace: &'a Trace,
     radio_stopped: Cell<bool>,
@@ -396,7 +393,6 @@ pub fn state() -> DurableState {
     .unwrap()
 }
 
-/// The owner granted by [`state`], verified the way a board would verify it.
 pub fn controller() -> VerifiedController {
     crate::control::test_authority::verified_controller(&PrivateIdentity::from_secret_bytes(
         &[0x30; 64],

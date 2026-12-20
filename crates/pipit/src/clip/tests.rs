@@ -1,6 +1,3 @@
-// Copyright 2026 Mark AB (markik)
-// SPDX-License-Identifier: MIT OR Apache-2.0
-
 use super::*;
 
 fn header() -> ClipHeader {
@@ -28,7 +25,6 @@ fn header_reports_geometry() {
     assert_eq!(header.duration_ms(), 1000);
     assert_eq!(header.encoded_len(), HEADER_LEN + 50 * 83);
 
-    // A trailing partial frame still counts as a frame.
     let partial = ClipHeader {
         sample_count: 8_001,
         ..header
@@ -78,7 +74,6 @@ fn malformed_headers_are_refused() {
         Err(Error::InvalidHeader)
     ));
 
-    // A frame length past the cap is refused rather than sized into a buffer.
     let mut huge_frame = bytes;
     huge_frame[12..14].copy_from_slice(&u16::MAX.to_le_bytes());
     assert!(matches!(
@@ -124,16 +119,12 @@ mod clips {
         assert_eq!(header.sample_count, 8_000);
         assert_eq!(header.duration_ms(), 1000);
         assert_eq!(decoded.len(), pcm.len());
-        // A second of audio dwarfs the 10 ms cold-start transient, so a whole
-        // clip lands near the codec's steady state.
         let snr = snr_db(&pcm, &decoded);
         assert!(snr > 30.0, "clip round trip should clear 30 dB, got {snr}");
     }
 
     #[test]
     fn clip_size_matches_the_declared_bitrate() {
-        // One second of 8 kHz speech at 4 bits per sample, plus 3 header
-        // bytes per 20 ms frame: the airtime number the scoping doc quotes.
         let clip = encode_clip(&speech(8_000), ClipParams::default()).unwrap();
         assert_eq!(clip.len(), HEADER_LEN + 50 * 83);
         assert!(clip.len() < 4_300, "~33 kbps, not more: {}", clip.len());
@@ -141,7 +132,6 @@ mod clips {
 
     #[test]
     fn partial_final_frame_is_padded_and_trimmed() {
-        // 170 samples is one full frame plus ten.
         let pcm = speech(170);
         let clip = encode_clip(&pcm, ClipParams::default()).unwrap();
         let (header, decoded) = decode_clip(&clip).unwrap();
@@ -162,8 +152,6 @@ mod clips {
     #[test]
     fn truncated_clip_is_refused_not_allocated() {
         let clip = encode_clip(&speech(8_000), ClipParams::default()).unwrap();
-        // A header promising 50 frames with only a few present must fail,
-        // rather than sizing a buffer from the declared count.
         assert!(matches!(
             decode_clip(&clip[..HEADER_LEN + 83]),
             Err(Error::Truncated)
@@ -172,8 +160,6 @@ mod clips {
 
     #[test]
     fn vocoder_clip_round_trips_and_fits_a_lora_frame() {
-        // The number Rung 1 exists for: ten seconds of speech small enough
-        // to carry over LoRa, where the same memo in ADPCM is 40 KB.
         let pcm = speech(80_000);
         let clip = encode_clip(&pcm, ClipParams::lpc10()).unwrap();
 
@@ -187,8 +173,6 @@ mod clips {
             clip.len()
         );
 
-        // Resynthesised speech, so the level should be in the same country
-        // as the original even though the waveform is not.
         let energy = |x: &[i16]| {
             let sum: f64 = x.iter().map(|s| (*s as f64) * (*s as f64)).sum();
             (sum / x.len() as f64).sqrt()
@@ -211,7 +195,6 @@ mod clips {
 
     #[test]
     fn vocoder_partial_final_frame_is_trimmed() {
-        // 200 samples is one 180-sample frame plus twenty.
         let pcm = speech(200);
         let clip = encode_clip(&pcm, ClipParams::lpc10()).unwrap();
         let (header, decoded) = decode_clip(&clip).unwrap();
@@ -222,8 +205,6 @@ mod clips {
 
     #[test]
     fn half_rate_clip_round_trips_at_a_third_less_airtime() {
-        // The number Rung 2 exists for: the same ten seconds that costs
-        // 40 KB as ADPCM and 3.1 KB through the vocoder.
         let pcm = speech(80_000);
         let full = encode_clip(&pcm, ClipParams::lpc10()).unwrap();
         let clip = encode_clip(&pcm, ClipParams::lpc10_half()).unwrap();

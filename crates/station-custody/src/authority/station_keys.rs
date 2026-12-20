@@ -1,21 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! A station's wallet keys as djinn serves them (dramatis persona document
-//! D106): Reticulum identities, storage keys and the Tucket and Sennet seeds
-//! arrive as released secrets; the control and readings keys are attested
-//! and sign in djinn. Nothing here holds a keypair (D92).
-
 use super::*;
 use castellan_client::custody_client::Secrets;
 use insigne::DerivedKeyAttestation;
 use personae::{Ed25519Keypair, Ed25519PublicKey, IdentityError, IdentityProvider};
 use zeroize::Zeroizing;
 
-/// The secrets one release returned, and djinn for the keys that sign there.
 pub struct StationKeys {
     secrets: Secrets,
     authority: DjinnStationAuthority,
@@ -26,7 +14,6 @@ impl StationKeys {
         Self { secrets, authority }
     }
 
-    /// Whether every one of `salts` was released.
     pub fn holds(&self, salts: &[Vec<u8>]) -> bool {
         salts
             .iter()

@@ -1,19 +1,3 @@
-"""Path-request gate: stock RNS asks Retinue for a path to Retinue's own destination.
-
-RNS connects to Retinue twice, as interfaces A and B, and has never heard the destination
-announced. It calls `RNS.Transport.request_path`, which sends one request, with one tag, on
-both interfaces. Retinue must answer once: RNS drops a repeated destination and tag, and
-answers a local destination on the requesting interface only (`Transport.py` 1838-1856,
-3452-3456). RNS must then hold the path. A second request with a new tag, on B alone, must
-be answered on B alone.
-
-Both Retinue cores run in turn: the `Endpoint`, and a `Node` behind a small TCP shell
-(examples/path_request_oracle.rs). Before this gate, the Endpoint answered every request on
-every interface (four responses to the first ask) and the Node never answered.
-
-Build: cargo build -p retinue --examples --all-features --locked
-Run:   python -u interop_path_request.py   (CARGO_TARGET_DIR as for the build)
-"""
 from __future__ import annotations
 
 import os
@@ -35,7 +19,6 @@ RUN_SECONDS = 40
 
 
 class Oracle:
-    """The running path_request_oracle example and its captured output."""
 
     def __init__(self, mode: str) -> None:
         default_target = str(REPO.parent.parent / "target")
@@ -114,7 +97,6 @@ def rns_interface(name: str):
 
 
 def settle(oracle: Oracle, count: int, timeout: float) -> list[str]:
-    """Wait until `count` responses have been seen, then a little longer for strays."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline and len(oracle.responses()) < count:
         time.sleep(0.05)
@@ -176,7 +158,6 @@ def peer(mode: str) -> int:
 
 
 def supervise(mode: str, timeout: float) -> int:
-    """Run one mode's RNS peer in its own process, with a private config directory."""
     config_dir = Path(tempfile.mkdtemp(prefix="retinue-path-request-"))
     env = os.environ.copy()
     env[CONFIG_ENV] = str(config_dir)

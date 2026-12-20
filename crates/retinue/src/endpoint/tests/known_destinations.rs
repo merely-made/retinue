@@ -1,8 +1,5 @@
-//! Address-book persistence across a restart.
-
 use super::*;
 
-/// A ratcheted peer's announce, with the ratchet's secret half.
 fn ratcheted_peer() -> (PrivateIdentity, [u8; KEY_LEN], Packet, Announce) {
     let peer = PrivateIdentity::from_secret_bytes(&[0xC2; 64]);
     let secret = [0xC3; KEY_LEN];
@@ -18,9 +15,6 @@ fn ratcheted_peer() -> (PrivateIdentity, [u8; KEY_LEN], Packet, Announce) {
     (peer, secret, packet, decoded)
 }
 
-/// A restarted endpoint restores its signed address book and sends to a peer's received
-/// ratchet without hearing it announce again (RNS `Identity.py` 177-240, 484-508). A
-/// tampered or foreign snapshot is refused and restores nothing.
 #[tokio::test]
 async fn a_restarted_endpoint_sends_to_a_restored_peer() {
     let identity = PrivateIdentity::from_secret_bytes(&[0xC1; 64]);

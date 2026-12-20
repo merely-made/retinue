@@ -1,4 +1,3 @@
-//! The attended face and Comms share the same Signalman journal owner.
 use crate::messages::MessageStore;
 use crate::station::StationSender;
 use signalman::comms_adapter::{LxmfAdapter, LxmfMailbox, comms};
@@ -42,9 +41,6 @@ impl LxmfMailbox for Mailbox {
         if let Some(station) = &self.station {
             let book = self.store.book();
             let record = book.get(id).expect("persisted message is present");
-            // A busy/offline actor leaves the already persisted intent queued.
-            // The host retries queued intents after station progress; it never
-            // reports a network failure as a failure to persist this draft.
             let _ = station.submit(record.message.clone());
         }
         Ok(id)

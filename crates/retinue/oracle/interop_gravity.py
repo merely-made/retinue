@@ -1,14 +1,3 @@
-"""Gravity gate: the same emission heard later on a higher-gravity interface takes the path.
-
-A stock announcer reaches Retinue through two stock transports, X1 and X2, on Retinue
-interfaces of gravity 0 and 5. A stock node in the same spot has the same two interfaces and
-gravities. The announcer sends one announce through X1 only, then the identical packet
-through X2, so both arrive at 1 hop, gravity-0 side first. RNS moves the path to the
-higher-gravity interface (`Transport.py` 2229-2251); Retinue must do the same.
-
-Build: cargo build -p retinue --examples --all-features
-Run:   python -u interop_gravity.py   (CARGO_TARGET_DIR as for the build)
-"""
 from __future__ import annotations
 
 import time

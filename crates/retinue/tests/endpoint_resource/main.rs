@@ -1,5 +1,3 @@
-//! Endpoint-level resource publish/fetch over the raw interface seam.
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -21,9 +19,6 @@ mod receipts;
 mod segments;
 mod transfer;
 
-/// Connect `a` to `b`, dropping `b`'s resource proofs and counting `a`'s cache requests.
-/// Only the first proof is dropped, or with `until_asked` every proof until `a` has sent a
-/// cache request. Returns the count of proofs dropped and of cache requests.
 fn connect_dropping_resource_proofs(
     a: &Endpoint,
     b: &Endpoint,
@@ -70,7 +65,6 @@ fn connect_dropping_resource_proofs(
     (dropped, cache_requests)
 }
 
-/// Connect `a` to `b`, delivering only the packets `a_to_b` and `b_to_a` pass.
 fn connect_filtered(
     a: &Endpoint,
     b: &Endpoint,
@@ -103,7 +97,6 @@ fn quick(timeout: Duration) -> ResourceTransferConfig {
     }
 }
 
-/// Distinct bytes bz2 cannot shrink below a few parts.
 fn incompressible(len: usize) -> Vec<u8> {
     (0..len as u32)
         .flat_map(|n| retinue::hash::full_hash(&n.to_be_bytes()))

@@ -1,5 +1,3 @@
-//! T114 ST7789, user-button, and green-LED adapter for `radio-face`.
-
 use core::convert::Infallible;
 use core::sync::atomic::{AtomicU32, Ordering};
 
@@ -283,7 +281,6 @@ pub async fn screen_task(hardware: ScreenHardware, initial: LocalStatus) {
     }
 }
 
-/// Uptime from the task's start, and drop an expired host snapshot.
 fn refresh(face: &mut BoardState<Instant>, started: Instant) {
     face.set_uptime(started.elapsed().as_secs().min(u64::from(u32::MAX)) as u32);
     if face.expire_host(|at| at.elapsed().as_secs().min(u64::from(u32::MAX)) as u32) {

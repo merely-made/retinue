@@ -5,9 +5,6 @@ fn main() {
     let source = include_str!("memory.x");
     fs::write(out.join("memory.x"), source).expect("write memory.x");
 
-    // The Rust side needs both persistent-pair addresses, and the linker needs
-    // all three kept clear of code. Deriving all of them from the same lines
-    // means the pairs cannot drift into one another or application code.
     let (flash_origin, flash_length) = region(source, "FLASH");
     let (contacts_origin, contacts_length) = region(source, "CONTACTS");
     let (control_origin, control_length) = region(source, "CONTROL");
@@ -89,9 +86,7 @@ fn main() {
     fs::write(
         out.join("store_region.rs"),
         format!(
-            "/// Absolute flash address of the store's first page, from `memory.x`.\n\
-             pub const STORE_ORIGIN: u32 = {store_origin:#010X};\n\
-             /// Bytes the store spans, from `memory.x`.\n\
+            "pub const STORE_ORIGIN: u32 = {store_origin:#010X};\n\
              pub const STORE_LENGTH: u32 = {store_length:#010X};\n"
         ),
     )
@@ -100,9 +95,7 @@ fn main() {
     fs::write(
         out.join("control_region.rs"),
         format!(
-            "/// Absolute flash address of the control journal's first page, from `memory.x`.\n\
-             pub const CONTROL_ORIGIN: u32 = {control_origin:#010X};\n\
-             /// Bytes the control journal spans, from `memory.x`.\n\
+            "pub const CONTROL_ORIGIN: u32 = {control_origin:#010X};\n\
              pub const CONTROL_LENGTH: u32 = {control_length:#010X};\n"
         ),
     )
@@ -111,9 +104,7 @@ fn main() {
     fs::write(
         out.join("reservation_region.rs"),
         format!(
-            "/// Absolute flash address of the announce-reservation pair, from `memory.x`.\n\
-             pub const RESERVATION_ORIGIN: u32 = {reservation_origin:#010X};\n\
-             /// Bytes the reservation pair spans, from `memory.x`.\n\
+            "pub const RESERVATION_ORIGIN: u32 = {reservation_origin:#010X};\n\
              pub const RESERVATION_LENGTH: u32 = {reservation_length:#010X};\n"
         ),
     )
@@ -122,9 +113,7 @@ fn main() {
     fs::write(
         out.join("announce_lease.rs"),
         format!(
-            "/// Ordinals reserved per native-node boot. Set by \
-             `RETINUE_ANNOUNCE_LEASE_ORDINALS`, defaulting to 65,536.\n\
-             pub const ANNOUNCE_TIMEBASE_LEASE: u64 = {announce_lease};\n"
+            "pub const ANNOUNCE_TIMEBASE_LEASE: u64 = {announce_lease};\n"
         ),
     )
     .expect("write announce_lease.rs");
@@ -134,7 +123,6 @@ fn main() {
     println!("cargo:rerun-if-env-changed=RETINUE_ANNOUNCE_LEASE_ORDINALS");
 }
 
-/// Read one `NAME : ORIGIN = 0x…, LENGTH = 0x…` line out of a linker memory map.
 fn region(source: &str, name: &str) -> (u32, u32) {
     let line = source
         .lines()

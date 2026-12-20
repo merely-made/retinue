@@ -1,8 +1,5 @@
-//! Carried links: MTU clamping, proof validation and bridge-slot pressure.
-
 use super::*;
 
-/// Where a set of actions sends its first packet, and what.
 fn sent_on<const N: usize>(actions: &Actions<N>) -> Option<(InterfaceId, Packet)> {
     actions.iter().find_map(|a| match a {
         Action::Send { interface, packet } => Some((*interface, packet.clone())),
@@ -13,9 +10,6 @@ fn sent_on<const N: usize>(actions: &Actions<N>) -> Option<(InterfaceId, Packet)
 const SOURCE_SIDE: InterfaceId = 1;
 const DESTINATION_SIDE: InterfaceId = 2;
 
-/// A transit relay between `source` (on [`SOURCE_SIDE`]) and `destination` (on
-/// [`DESTINATION_SIDE`]), the relayed announce learned by the source, and the source's
-/// type-2 request already forwarded. Returns the relay and the forwarded request.
 fn relayed_request(
     relay_mtu: u32,
     source: &mut Node<32, 8, 4>,
@@ -44,8 +38,6 @@ fn relayed_request(
     (relay, forwarded)
 }
 
-/// A relay that carries 247 bytes lowers the signalled MTU of a 255-byte request, and
-/// both ends then agree on 247 rather than on frames the relay would refuse.
 #[test]
 fn a_relay_clamps_the_link_mtu_to_what_it_carries() {
     let (mut source, mut destination) = pair();
@@ -63,8 +55,6 @@ fn a_relay_clamps_the_link_mtu_to_what_it_carries() {
     assert_eq!(source.links[0].0.mtu(), 247);
 }
 
-/// A destination offers the smaller of its own budget and the request's, so a 247-byte
-/// initiator is not held to a 255-byte link it cannot carry.
 #[test]
 fn a_responder_offers_no_more_than_was_requested() {
     let (mut a, mut b) = pair();
@@ -77,8 +67,6 @@ fn a_responder_offers_no_more_than_was_requested() {
     assert_eq!(a.links[0].0.mtu(), 247);
 }
 
-/// A bridge carries nothing until the destination proves it: early link traffic, a proof
-/// signed by someone else, and a genuine proof from the initiator's side are all dropped.
 #[test]
 fn a_bridge_carries_nothing_until_the_destination_proves_it() {
     let (mut source, mut destination) = pair();
@@ -121,8 +109,6 @@ fn a_bridge_carries_nothing_until_the_destination_proves_it() {
     assert_eq!(out, DESTINATION_SIDE);
 }
 
-/// An unproved bridge lapses at its proof deadline: one per-hop allowance for each hop
-/// still ahead, as RNS gives a carried request. A late proof is not carried.
 #[test]
 fn an_unproved_bridge_lapses_at_its_proof_deadline() {
     let (mut source, mut destination) = pair();
@@ -136,8 +122,6 @@ fn an_unproved_bridge_lapses_at_its_proof_deadline() {
     assert_eq!(relay.transport_counters().expired_bridges, 1);
 }
 
-/// At capacity a new request displaces the stalest unproved bridge, never a validated
-/// one; with every slot validated it is refused and not carried.
 #[test]
 fn a_full_transit_table_never_evicts_a_validated_link() {
     let mut relay = Node::<8, 8, 4, 2>::new(
@@ -154,7 +138,6 @@ fn a_full_transit_table_never_evicts_a_validated_link() {
     assert!(relay.bridges.iter().any(|b| b.key == id(1)));
     assert!(!relay.bridges.iter().any(|b| b.key == id(2)));
 
-    // A replayed request leaves a validated bridge as it was.
     assert!(relay.remember_bridge(id(1), id(0), 3, 3, 100, 3));
     let validated = relay.bridges.iter().find(|b| b.key == id(1)).unwrap();
     assert_eq!(
@@ -176,7 +159,6 @@ fn a_full_transit_table_never_evicts_a_validated_link() {
     assert_eq!(relay.bridges.len(), 2);
 }
 
-/// The source's next type-2 link request to `destination` through `relay`.
 fn next_request(
     source: &mut Node<32, 8, 4>,
     destination: &Node<32, 8, 4>,
@@ -195,9 +177,6 @@ fn next_request(
     request
 }
 
-/// A relay whose every slot holds a recently heard validated link carries no new request
-/// at all; once those links have gone unheard for the RNS link timeout, the stalest one
-/// yields and the request is carried.
 #[test]
 fn idle_validated_bridges_yield_but_live_ones_refuse_new_requests() {
     let (mut source, destination) = pair();
@@ -230,7 +209,6 @@ fn idle_validated_bridges_yield_but_live_ones_refuse_new_requests() {
     );
 }
 
-/// A request the relay cannot send, for want of action space, takes no bridge slot.
 #[test]
 fn an_unsent_request_takes_no_bridge_slot() {
     let (mut source, destination) = pair();
@@ -255,8 +233,6 @@ fn an_unsent_request_takes_no_bridge_slot() {
     assert!(relay.bridges.is_empty());
 }
 
-/// A link request that is not sent leaves the bridge table as it was: nothing it would have
-/// evicted is lost, and a retransmission does not replace its unproved bridge (D36).
 #[test]
 fn a_refused_link_request_leaves_the_bridges_as_they_were() {
     for retransmission in [false, true] {
@@ -298,8 +274,6 @@ fn a_refused_link_request_leaves_the_bridges_as_they_were() {
     }
 }
 
-/// A request whose MTU must be lowered under a link mode this relay cannot encode is
-/// dropped and takes no slot; one that already fits passes as it is.
 #[test]
 fn a_relay_drops_a_request_it_cannot_clamp() {
     let (mut source, destination) = pair();
@@ -317,8 +291,6 @@ fn a_relay_drops_a_request_it_cannot_clamp() {
     assert_eq!(carried.payload[trailer..], [0xe0, 0, 200]);
 }
 
-/// With the destination's identity unknown, a bridge cannot check the proof's signature;
-/// the proof is still carried only from the destination's side.
 #[test]
 fn without_the_destinations_identity_only_its_side_proves() {
     let (mut source, mut destination) = pair();
@@ -332,8 +304,6 @@ fn without_the_destinations_identity_only_its_side_proves() {
     assert!(relay.bridges[0].entry.proof_deadline.is_none());
 }
 
-/// A proof the relay does not send on, here for the hop ceiling, leaves its bridge
-/// unvalidated; RNS marks a bridge validated only as it transmits the proof.
 #[test]
 fn a_proof_validates_its_bridge_only_once_carried() {
     let (mut source, mut destination) = pair();
@@ -345,8 +315,6 @@ fn a_proof_validates_its_bridge_only_once_carried() {
     assert!(relay.bridges[0].entry.proof_deadline.is_some());
 }
 
-/// A packet forwarded with `PATHFINDER_M` hops is refused by the next hop (`Packet.py` 250),
-/// so a relay forwards only while its incremented hop count stays below the ceiling.
 #[test]
 fn a_relay_never_transmits_at_the_hop_ceiling() {
     let (mut source, mut destination) = pair();
@@ -360,8 +328,6 @@ fn a_relay_never_transmits_at_the_hop_ceiling() {
     assert_eq!(carried.hops, relay.transport.max_hops - 1);
 }
 
-/// A destination treats a signalled MTU of 0 as RNS's 500-byte default, and holds a
-/// request below the smallest workable budget to that floor.
 #[test]
 fn a_responder_floors_what_it_offers() {
     let (mut a, mut b) = pair();

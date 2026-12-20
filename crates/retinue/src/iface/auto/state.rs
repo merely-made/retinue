@@ -1,5 +1,3 @@
-//! What the carriers of one AutoInterface share, and the per-peer send pump.
-
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -55,8 +53,6 @@ impl State {
     }
 }
 
-/// Give a peer interface its parent's policy, as stock copies it (`AutoInterface.py`
-/// 543-593). An unset bitrate becomes [`BITRATE_GUESS`].
 pub(super) fn apply_policy(ep: &Endpoint, id: InterfaceId, p: &IfacePolicy) {
     ep.set_interface_ingress_policy(id, p.ingress);
     ep.set_interface_announce_rate(id, p.announce_rate);
@@ -67,8 +63,6 @@ pub(super) fn apply_policy(ep: &Endpoint, id: InterfaceId, p: &IfacePolicy) {
     ep.set_interface_mode_flags(id, p.announces_from_internal, p.announces_to_internal);
 }
 
-/// Send a peer's packets from the interface's current data socket until the endpoint
-/// detaches it.
 pub(super) async fn pump(
     mut out: OutboundPackets,
     data: watch::Receiver<Arc<UdpSocket>>,

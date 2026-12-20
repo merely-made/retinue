@@ -1,5 +1,3 @@
-//! Retain the first USB bytes while the physical-claim observer owns startup.
-
 use embedded_io_async::{ErrorType, Read};
 
 const QUERIES: [&[u8]; 12] = [
@@ -17,9 +15,6 @@ const QUERIES: [&[u8]; 12] = [
     b"ui\r\n",
 ];
 
-/// A stock RNode host opens with this read-only frame, its other probes following in the
-/// same write, and gives up within a fraction of a second. First-owner frames open with
-/// their version byte, 1, so they never match.
 const RNODE_DETECT: &[u8] = &[0xC0, 0x08, 0x73, 0xC0];
 
 pub struct BootRx<R> {
@@ -39,9 +34,6 @@ impl<R: Read> BootRx<R> {
         }
     }
 
-    /// Read-only queries can select ordinary service only when both journals
-    /// permit it. Other bytes remain intact for the physical first-owner carrier
-    /// or the ordinary parser after the existing observation window expires.
     pub async fn prefetch_query(&mut self, ordinary_eligible: bool) -> Result<bool, R::Error> {
         while self.length < self.bytes.len() {
             let read = self.inner.read(&mut self.bytes[self.length..]).await?;

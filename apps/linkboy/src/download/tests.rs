@@ -1,5 +1,3 @@
-//! Downloads are tested through an injected fetcher; no test touches the network.
-
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
@@ -23,7 +21,6 @@ impl Scratch {
         FirmwareCache::new(self.0.join("cache"))
     }
 
-    /// Every file under the cache, temporary names included.
     fn cached_files(&self) -> Vec<PathBuf> {
         fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
             for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -62,7 +59,6 @@ fn an_unprotected_cache_directory_is_refused() {
     assert_eq!(fs::read_dir(cache.root()).unwrap().count(), 0);
 }
 
-/// Serves fixed responses by URL and counts requests. An unknown URL fails the test.
 #[derive(Default)]
 struct Served {
     responses: BTreeMap<String, (String, Option<u64>, Vec<u8>)>,
@@ -100,7 +96,6 @@ impl Fetch for Served {
     }
 }
 
-/// A fetcher that must never be called.
 struct Offline;
 
 impl Fetch for Offline {
@@ -113,7 +108,6 @@ fn uf2() -> Vec<u8> {
     crate::uf2::encode_application(&[7; 2048], 0x26000, crate::uf2::NRF52840_FAMILY_ID).unwrap()
 }
 
-/// A complete download manifest for `bytes`, whose UF2 blocks span `0x26000+0x800`.
 fn manifest_text(source: &str, bytes: &[u8], qualification: &str) -> String {
     format!(
         r#"schema = 2
@@ -193,7 +187,6 @@ fn parse(text: &str) -> Result<FlashPackageManifest, PackageError> {
     Ok(manifest)
 }
 
-/// A one-entry catalog naming the download manifest.
 fn catalog(scratch: &Scratch, manifest: &str) -> PathBuf {
     let dir = scratch.0.join("packages");
     fs::create_dir_all(&dir).unwrap();
@@ -289,7 +282,6 @@ fn the_catalog_lists_a_download_without_fetching_it() {
         .unwrap();
     assert_eq!(listings.len(), 1);
     assert_eq!(listings[0].availability, Availability::OnDemand);
-    // Loading without a fetcher refuses rather than reaching for the network.
     let error = load(&scratch, &index, None).unwrap_err().to_string();
     assert!(error.contains("has not been downloaded"), "{error}");
     assert!(scratch.cached_files().is_empty());
@@ -311,11 +303,9 @@ fn a_fetch_verifies_caches_and_is_reverified_before_reuse() {
     assert_eq!(package.parts()[0].path(), cached.as_path());
     assert_eq!(scratch.cached_files(), vec![cached.clone()]);
 
-    // A second load reads the cache and fetches nothing.
     load(&scratch, &index, None).unwrap();
     assert_eq!(served.requests(), 1);
 
-    // A cached file that no longer matches is deleted, not used.
     fs::write(&cached, b"replaced").unwrap();
     assert!(load(&scratch, &index, None).is_err());
     assert!(scratch.cached_files().is_empty());
@@ -323,7 +313,6 @@ fn a_fetch_verifies_caches_and_is_reverified_before_reuse() {
     assert_eq!(served.requests(), 2);
 }
 
-/// A named response and the refusal it must produce.
 type Case = (&'static str, Served, fn(&DownloadError) -> bool);
 
 #[test]
@@ -458,7 +447,6 @@ fn qualify_drafts_an_entry_from_fetched_bytes() {
         value["qualification"]["companion_checked"].as_bool(),
         Some(false)
     );
-    // A draft is not a package until a person fills it in.
     assert!(draft.toml.contains("FILL"));
 }
 

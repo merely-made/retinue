@@ -1,15 +1,6 @@
-//! A verified catalog for tests that need one.
-//!
-//! The checkout holds package templates, not built firmware (protocol_parity
-//! D4). Tests stage the repository's own index with small synthetic images
-//! through Linkboy's staging code, so the flow sees a catalog that passed the
-//! same verification an installed stage passes, with no firmware toolchain.
-
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-/// The staged `index.toml`, staged once per test binary under Cargo's
-/// temporary directory for integration tests.
 pub fn synthetic_catalog() -> PathBuf {
     static INDEX: OnceLock<PathBuf> = OnceLock::new();
     INDEX

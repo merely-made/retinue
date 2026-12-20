@@ -17,7 +17,6 @@ fn budget_node() -> TestNode {
 #[test]
 fn oversized_announce_is_refused_before_learning_or_freshness() {
     let mut node = budget_node();
-    // Built directly: the local announce setter would refuse this payload.
     let packet = retinue::announce::build(
         &PrivateIdentity::from_secret_bytes(&[0x11; 64]),
         DestinationName::new("retinue", ["oversized"]).name_hash(),
@@ -78,7 +77,6 @@ fn payload_budgets_refuse_oversized_work_without_losing_the_link() {
 fn configured_resource_part_limit_refuses_offer() {
     let mut small = budget_node();
     let mut peer = pair().0;
-    // Incompressible, so bz2 cannot shrink the offer under the one-part ceiling.
     let payload: Vec<u8> = (0..350u32)
         .map(|n| (n.wrapping_mul(2_654_435_761) >> 8) as u8)
         .collect();
@@ -98,7 +96,6 @@ fn configured_resource_part_limit_refuses_offer() {
             .publish(id, IFACE, &payload, [6; 4], &[7; 16], 0)
             .unwrap(),
     );
-    // The refusal goes on the wire, as RNS rejects an offer: one sealed receiver cancel.
     let refusal = sent(&small.ingest(IFACE, &offer, 0));
     assert_eq!(refusal.context, retinue::link::CTX_RESOURCE_RCL);
     assert_eq!(small.refused_offers(), 1);

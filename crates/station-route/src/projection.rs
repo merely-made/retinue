@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The station's three projections, each a column of cards.
-
 use std::collections::BTreeMap;
 
 use chirograph::{
@@ -22,7 +14,6 @@ use sceno::{
 use crate::cadence;
 use crate::station::{Board, State};
 
-/// The station never rebases its scenes.
 pub(crate) const EPOCH: SceneEpoch = SceneEpoch(1);
 const ADAPTER: &str = "station-route";
 const CARD: Size2 = Size2 { w: 320.0, h: 160.0 };
@@ -30,11 +21,8 @@ const ROW: f32 = 176.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
-    /// Each board's latest reading. Advertises nothing.
     Readings,
-    /// Each board's cadence, with the action that asks to change it.
     Boards,
-    /// What waits for the owner. Advertises nothing.
     Requests,
 }
 
@@ -84,7 +72,6 @@ struct Entry {
     source: String,
     card: PortableCardV1,
     actions: Vec<AdvertisedAction>,
-    /// Bytes the card points to, fetched like the card itself.
     media: Option<Vec<u8>>,
 }
 
@@ -95,7 +82,6 @@ fn value(label: &str, value: impl Into<String>) -> CardValueV1 {
     }
 }
 
-/// Two decimals at most, without trailing zeros.
 fn number(value: f64) -> String {
     let text = format!("{value:.2}");
     text.trim_end_matches('0').trim_end_matches('.').to_string()
@@ -105,9 +91,6 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// A board's latest reading, and the signed reading the card points to. A
-/// signature is checked against the station's name and the reading held
-/// before the card says "signed".
 fn reading_card(station: &str, board: &Board) -> (PortableCardV1, Option<Vec<u8>>) {
     let label = &board.label;
     let Some(reading) = &board.latest else {
@@ -232,7 +215,6 @@ fn entries(state: &State, kind: Kind) -> Vec<Entry> {
     }
 }
 
-/// The projection as it stands, and the card bytes it discloses.
 pub(crate) fn build(
     state: &State,
     kind: Kind,

@@ -1,8 +1,3 @@
-//! Board-owned, one-shot direct-PHY excursions.
-//!
-//! This scheduler has no protocol adapter state.  It changes only the V4 PHY at a
-//! completed command/event boundary and always restores the captured home profile.
-
 use selvage::PhyProfile;
 use selvage::personality::{
     Acknowledgement, Controller, ControllerConfig, ControllerError, ControllerEvent,
@@ -120,8 +115,6 @@ impl BoardExcursion {
         Ok(())
     }
 
-    /// Advance the board clock and begin an owed restore.  Every pause fact is `Ready`
-    /// because this direct-PHY board contains no resident protocol adapter.
     pub(crate) fn tick(&mut self, now: u64) -> Result<Option<Transition>, ControllerError> {
         match self
             .controller

@@ -1,15 +1,3 @@
-//! Replay of RNS 1.5.2 and 1.5.4 signed artifacts from the shipped `rnid` executable.
-//!
-//! This is the evidence behind ASSURE3. The claim being tested is narrow and worth stating
-//! exactly: given the same identity, message, and metadata, retinue emits the *same bytes*
-//! RNS emits, and validates what RNS produced. Ed25519 is deterministic, so byte equality is
-//! reachable and anything less would be a weaker claim dressed up as a passing test.
-//!
-//! Regenerate with
-//! `oracle/.venv/Scripts/python.exe -u oracle/capture_signed_artifact.py`, adding
-//! `--rns-version 1.5.2` for the historical version's fixture. The matching tool must be
-//! installed. Both fixtures are committed, so this suite needs no Python.
-
 use retinue::artifact::{self, Error};
 use retinue::hash::AddressHash;
 use retinue::identity::PrivateIdentity;
@@ -82,7 +70,6 @@ fn fixture_cases(version: &str, filename: &str) -> Vec<Case> {
         .collect()
 }
 
-/// Rebuild the typed metadata value from the literal `rnid`'s configobj spec coerced.
 fn value_of(kind: &str, literal: &str) -> Value {
     match kind {
         "str" => Value::Str(literal.to_string()),
@@ -124,7 +111,6 @@ fn every_captured_artifact_is_reproduced_byte_for_byte() {
 fn every_captured_artifact_validates_and_says_what_rns_put_in_it() {
     for case in &cases() {
         let signer = PrivateIdentity::from_secret_bytes(&case.secret);
-        // A detached artifact needs its message supplied; an embedded one carries it.
         let supplied = (!case.embed).then_some(case.message.as_slice());
         let validated = artifact::validate(&case.artifact, supplied, Some(signer.hash()))
             .unwrap_or_else(|e| panic!("{}: validate failed: {e}", case.name));
@@ -152,8 +138,6 @@ fn every_captured_artifact_validates_and_says_what_rns_put_in_it() {
 
 #[test]
 fn a_captured_artifact_refuses_the_wrong_message_and_the_wrong_signer() {
-    // Same vectors, run backwards. Reproducing bytes proves the encoder; refusing these
-    // proves the checks are load-bearing rather than decorative.
     for case in &cases() {
         let elsewhere = AddressHash::from_bytes([0x55; 16]);
         assert_eq!(
@@ -169,8 +153,6 @@ fn a_captured_artifact_refuses_the_wrong_message_and_the_wrong_signer() {
             case.name
         );
 
-        // Flip one bit of the signature. Everything else still parses, so this isolates the
-        // signature check from the hash check.
         let mut forged = case.artifact.clone();
         forged[0] ^= 0x01;
         let supplied = (!case.embed).then_some(case.message.as_slice());

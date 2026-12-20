@@ -1,6 +1,3 @@
-//! Identity tokens sealed to and opened by destinations outside any packet, for payloads an
-//! application stores and forwards itself (an LXMF propagated message, for one).
-
 use alloc::vec::Vec;
 
 use std::io;
@@ -15,11 +12,6 @@ use super::runtime::Endpoint;
 use super::shared::Shared;
 
 impl Endpoint {
-    /// Encrypt `plaintext` to an announced destination as [`send_single`] does: to its
-    /// advertised ratchet, or to its identity key when it advertises none (RNS
-    /// `Destination.encrypt`). Returns the token and the ratchet it was sealed to.
-    ///
-    /// [`send_single`]: Self::send_single
     pub fn encrypt_for(
         &self,
         dest: AddressHash,
@@ -29,10 +21,6 @@ impl Endpoint {
         Ok((sealed.token, sealed.ratchet_id))
     }
 
-    /// Decrypt a token addressed to a registered destination as inbound single packets are:
-    /// its retained ratchets first, then the identity key unless it enforces ratchets (RNS
-    /// `Destination.decrypt`). Returns the plaintext and the ratchet that opened it, `None`
-    /// for the identity key.
     pub fn decrypt_for(
         &self,
         name: &DestinationName,
@@ -54,15 +42,12 @@ impl Endpoint {
     }
 }
 
-/// A token sealed to an announced destination, with the ratchet and identity it went to.
 pub(super) struct Sealed {
     pub(super) token: Vec<u8>,
     pub(super) ratchet_id: Option<NameHash>,
     pub(super) peer: Identity,
 }
 
-/// Seal to `dest`'s advertised ratchet, or to its identity key when it advertises none
-/// (RNS `Destination.encrypt`). Every outbound single token is sealed here.
 pub(super) fn seal(shared: &Shared, dest: AddressHash, plaintext: &[u8]) -> io::Result<Sealed> {
     let (peer, ratchet) = {
         let mut address_book = shared.address_book.lock().unwrap();
@@ -87,8 +72,6 @@ pub(super) fn seal(shared: &Shared, dest: AddressHash, plaintext: &[u8]) -> io::
     })
 }
 
-/// Open a token with a registration's retained ratchets, then the identity key unless it
-/// enforces ratchets (RNS `Identity.decrypt`). Every inbound single token is opened here.
 pub(super) fn open(
     shared: &Shared,
     ratchets: Option<&RatchetStore>,

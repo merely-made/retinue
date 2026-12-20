@@ -1,9 +1,3 @@
-//! What Retinue does in the serial and RNode gates, whichever carrier it rides.
-//!
-//! It announces `retinue.serial-peer` until a link arrives, echoes one request, takes one
-//! Resource, and optionally publishes one to stock RNS's `retinue.serial-sink`. Markers on
-//! stdout tell the Python driver what happened; the driver judges by stock's own state.
-
 #[path = "../support/stock.rs"]
 mod stock;
 
@@ -18,7 +12,6 @@ use retinue::identity::PrivateIdentity;
 use retinue::request::Request;
 
 pub const IDENTITY_SEED: [u8; 64] = [0x63; 64];
-/// Stock RNS's sink identity; the Python driver builds it from the same bytes.
 pub const RNS_SINK_SEED: [u8; 64] = [0x64; 64];
 const NETWORK_NAME: &str = "retinue-serial-gate";
 const PASSPHRASE: &str = "serial-and-radio";
@@ -31,14 +24,12 @@ pub fn endpoint() -> Arc<Endpoint> {
     ))
 }
 
-/// The gate's IFAC credentials at `bits` (an RNS `ifac_size`).
 pub fn ifac(bits: Option<usize>) -> Result<Option<Ifac>, String> {
     bits.map(|bits| Ifac::new(Some(NETWORK_NAME), Some(PASSPHRASE), bits / 8))
         .transpose()
         .map_err(|e| format!("ifac: {e:?}"))
 }
 
-/// A xorshift32 stream, one low byte per step, matching the driver's.
 pub fn payload(len: usize, seed: u32) -> Vec<u8> {
     let mut x = seed.max(1);
     (0..len)
@@ -51,7 +42,6 @@ pub fn payload(len: usize, seed: u32) -> Vec<u8> {
         .collect()
 }
 
-/// Count every validated announce, for the flood check.
 pub fn count_announces(endpoint: &Arc<Endpoint>) -> Arc<AtomicU64> {
     let count = Arc::new(AtomicU64::new(0));
     let (ep, seen) = (Arc::clone(endpoint), Arc::clone(&count));
@@ -63,7 +53,6 @@ pub fn count_announces(endpoint: &Arc<Endpoint>) -> Arc<AtomicU64> {
     count
 }
 
-/// Announce `count` destinations back to back, then wait for stdin to close.
 pub async fn burst(endpoint: Arc<Endpoint>, count: usize) {
     for n in 0..count {
         endpoint.announce(
@@ -75,8 +64,6 @@ pub async fn burst(endpoint: Arc<Endpoint>, count: usize) {
     until_stdin_closes().await;
 }
 
-/// Serve one link, then publish `publish` bytes to stock if asked, then idle until stdin
-/// closes.
 pub async fn serve(endpoint: Arc<Endpoint>, publish: Option<usize>) {
     let announces = count_announces(&endpoint);
     if let Err(error) = serve_link(&endpoint).await {
@@ -145,7 +132,6 @@ async fn serve_link(endpoint: &Arc<Endpoint>) -> Result<(), String> {
         Ok(other) => println!("UNEXPECTED {other:?}"),
         Err(e) => println!("RESOURCE_ERR {e}"),
     }
-    // Hold the link until stock hangs up, so its proof lands before any close.
     let _ = tokio::time::timeout(Duration::from_secs(30), session.receive()).await;
     Ok(())
 }

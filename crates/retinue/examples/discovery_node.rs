@@ -1,12 +1,3 @@
-//! A retinue transport that answers and searches path requests by interface mode, for the
-//! discovery gate (`oracle/interop_path_discovery.py`).
-//!
-//! Arguments are `port:mode` peers to dial on 127.0.0.1, in order (modes: full,
-//! point_to_point, access_point, roaming, boundary, gateway, internal). Prints
-//! `IFACE <index> <id>` per peer, then `UP <transport id>`. Stdin commands:
-//! `route <hex>` prints `ROUTE <hex> <iface> <hops>` or `ROUTE <hex> none`; `counters` prints
-//! `COUNTERS <answered> <searched> <egress limited> <ingress limited>`.
-
 #[path = "support/stock.rs"]
 mod stock;
 

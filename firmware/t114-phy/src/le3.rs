@@ -1,9 +1,3 @@
-//! The bounded LE3 bench registry.
-//!
-//! This is a consumer of `radio_hand::profiles`, not a second scheduler model.
-//! It fixes one receipt-shaped registry: two CAD groups and three exact capture
-//! profiles, including the otherwise-identical MeshCore and Meshtastic sync words.
-
 use radio_hand::profiles::{
     CadParameters, DetectionProfile, DetectionProfileId, ProfileError, ReceiveProfile,
     ReceiveProfileId, ScanPlan,
@@ -20,7 +14,6 @@ pub const CYCLE_BUDGET_MS: u64 = 3_000;
 
 pub type BenchPlan = ScanPlan<2, 3>;
 
-/// Build the one registry exercised by the T114 receipt.
 pub fn plan(frequency_hz: u32) -> Result<BenchPlan, ProfileError> {
     let meshtastic = PhyProfile::meshtastic_long_fast(frequency_hz);
     let mut meshcore = meshtastic;
@@ -66,7 +59,6 @@ pub fn plan(frequency_hz: u32) -> Result<BenchPlan, ProfileError> {
     Ok(plan)
 }
 
-/// Complete driver profile for one CAD group.
 pub fn detection_phy(plan: &BenchPlan, id: DetectionProfileId) -> Option<PhyProfile> {
     let detection = plan.detection(id)?;
     let mut profile = PhyProfile::meshtastic_long_fast(detection.frequency_hz);
@@ -75,16 +67,12 @@ pub fn detection_phy(plan: &BenchPlan, id: DetectionProfileId) -> Option<PhyProf
     Some(profile)
 }
 
-/// Complete driver profile for one exact receive window.
 pub fn receive_phy(plan: &BenchPlan, id: ReceiveProfileId) -> Option<(ReceiveProfile, PhyProfile)> {
     let receive = plan.receive(id)?;
     let phy = plan.receive_phy(receive, 7)?;
     Some((receive, phy))
 }
 
-/// This registry fits its declared cycle, while the immediately smaller budget
-/// is refused. The second fact is printed by the board so the receipt proves the
-/// runtime consumer called the guard rather than relying only on a host unit test.
 pub fn budget_facts(plan: &BenchPlan) -> (bool, bool) {
     (
         plan.require_cycle_budget(CYCLE_BUDGET_MS).is_ok(),

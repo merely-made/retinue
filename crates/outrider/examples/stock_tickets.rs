@@ -1,8 +1,3 @@
-//! Black-box ticket oracle: stock LXMF hands Outrider a ticket, Outrider replies with it
-//! instead of proof of work and hands one back, and stock's next message spends it.
-//!
-//! Driven by `oracle/interop_tickets.py`, which judges stock's side of each step.
-
 #[path = "support/stamp_policy.rs"]
 mod stamp_policy;
 
@@ -66,7 +61,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let delivered = DeliveredCache::default();
     let inbound = |source: &AddressHash| book.lock().unwrap().inbound(source, now());
 
-    // 1. Stock's first message pays proof of work and carries its ticket.
     let accepted = tokio::time::timeout(Duration::from_secs(60), endpoint.accept_resource())
         .await
         .map_err(|_| "timed out waiting for stock's first message")??;
@@ -91,7 +85,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("FIRST_ID {}", hex::encode(first.message.message_id));
     println!("LEARNED {}", hex::encode(learned.ticket));
 
-    // 2. The reply spends that ticket and carries one of ours.
     let peer = loop {
         if let Some(peer) = stock.lock().unwrap().clone() {
             break peer;
@@ -112,7 +105,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         issued
     };
     let receipt = outrider::send_direct(&endpoint, &identity, &peer, &reply).await?;
-    // The issuance interval starts at the proven delivery (`LXMRouter.py` 2765-2768).
     if !receipt.delivered {
         return Err("stock did not prove the reply".into());
     }
@@ -120,7 +112,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("ISSUED {}", hex::encode(issued.ticket));
     println!("REPLY_ID {}", hex::encode(receipt.message_id));
 
-    // 3. Stock's next message spends our ticket in place of proof of work.
     let accepted = tokio::time::timeout(Duration::from_secs(60), endpoint.accept_resource())
         .await
         .map_err(|_| "timed out waiting for stock's ticketed message")??;

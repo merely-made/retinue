@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Public-only custody receipt probe. No radio access or identity fallback.
 use station_custody::DjinnStationAuthority;
 use personae::carry::DeviceId;
 use std::{
@@ -55,8 +48,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             use castellan_client::custody::{CustodyRefusal, KeySource};
             use castellan_client::custody_client::{BlockingCustodyClient, CustodyClientError};
             let salt = personae::sennet::station_salt(device.as_uuid().as_bytes(), &args[2])?;
-            // Another application, granted the whole Signalman wallet
-            // namespace: a station's keys still stay (the station floor).
             let broad = ostiary::declaration::AppDeclaration {
                 routes: vec![ostiary::declaration::NamePattern::exact("custody")],
                 custody: ostiary::declaration::CustodyUse {

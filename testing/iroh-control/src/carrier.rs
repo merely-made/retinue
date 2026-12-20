@@ -1,7 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-//! Probe-only framing: one command and one existing WN0 response per FIN-delimited stream.
-
 use std::{
     fs,
     net::SocketAddr,
@@ -32,7 +28,6 @@ pub async fn endpoint(server: bool) -> Result<Endpoint> {
         .relay_mode(RelayMode::Disabled)
         .bind_addr("127.0.0.1:0".parse::<SocketAddr>()?)?;
     if server {
-        // Known public test fixture; stable transport identity across fresh processes.
         builder = builder
             .secret_key(SecretKey::from_bytes(&[0x41; 32]))
             .alpns(vec![ALPN.to_vec()]);
@@ -87,7 +82,6 @@ pub async fn serve(directory: &Path) -> Result<()> {
                 _ = timer.tick() => board.expire(started.elapsed().as_millis() as u64).await?,
                 exchange = rx.recv() => {
                     let Some(exchange) = exchange else { return Ok::<_, anyhow::Error>(()); };
-                    // Complete and journal the admitted operation even if its client vanishes.
                     let result = board.command(&exchange.wire, started.elapsed().as_millis() as u64).await;
                     let _ = exchange.answer.send(result);
                 }
@@ -122,9 +116,6 @@ pub async fn serve(directory: &Path) -> Result<()> {
                             Ok(wire) => wire,
                             Err(error) => {
                                 send.reset(2u32.into())?;
-                                // A reset is queued, not delivered synchronously. Dropping
-                                // the final connection handle here can replace it with a
-                                // connection close before the peer observes the refusal.
                                 connection.closed().await;
                                 return Err(anyhow!("bounded input: {error}"));
                             }
@@ -133,7 +124,6 @@ pub async fn serve(directory: &Path) -> Result<()> {
                         tx.send(Exchange { wire, answer }).await?;
                         match result.await? {
                             Ok(response) => {
-                                // Fault injection occurs only after durable board execution.
                                 if directory.join("drop-next-response").exists() {
                                     fs::remove_file(directory.join("drop-next-response"))?;
                                     send.reset(3u32.into())?;
@@ -149,12 +139,9 @@ pub async fn serve(directory: &Path) -> Result<()> {
                                 send.reset(1u32.into())?;
                             }
                         }
-                        // Keep the transport alive until the response/reset reaches the peer.
                         connection.closed().await;
                         Ok::<_, anyhow::Error>(())
                     }).await;
-                    // Timeouts and peer disconnects are deliberate negative cases. Board
-                    // errors are returned via the stream and separately retained above.
                     let _ = result;
                 });
             }

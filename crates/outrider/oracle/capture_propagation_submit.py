@@ -1,5 +1,3 @@
-"""Submit one message from stock LXMF to a Retinue propagation capture node."""
-
 from __future__ import annotations
 
 import atexit
@@ -127,7 +125,7 @@ def main() -> int:
 
         RNS.Transport.register_announce_handler(PropagationAnnounce())
 
-        if not node_seen.wait(timeout=240):  # lxmd mines a 1.6.2 destination stamp first
+        if not node_seen.wait(timeout=240):
             print("stock learned capture node: FAIL")
             return 1
         destination = RNS.Destination(

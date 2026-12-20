@@ -1,15 +1,3 @@
-//! LXMF opportunistic delivery over ratcheted Reticulum single packets.
-//!
-//! The Reticulum packet header already carries the 16-byte LXMF destination. Stock LXMF
-//! therefore strips that field from the encrypted plaintext:
-//!
-//! ```text
-//! source(16) || signature(64) || msgpack_payload
-//! ```
-//!
-//! Prepending the packet destination reconstructs the ordinary signed LXMF object used by
-//! direct and propagation delivery. Signature and message-id rules do not fork here.
-
 use crate::stamp::StampCost;
 use retinue::endpoint::{
     Endpoint, InterfaceId, PeerAnnounce, ProofStrategy, ReceivedSingle, SinglePacketReceipt,
@@ -31,41 +19,21 @@ use crate::ticket::{StampFault, StampOutcome, TICKET_LEN, is_ticket_stamp};
 #[derive(Debug)]
 pub struct OpportunisticReceipt {
     pub message_id: [u8; 32],
-    /// The complete signed LXMF object. The on-wire plaintext omits its first 16 bytes.
     pub packed: Vec<u8>,
-    /// Retinue's receipt for the packet: the peer ratchet it was encrypted to (`None` when
-    /// the peer advertised none and its identity key was used, as stock LXMF does), the
-    /// queues that took it, and [`SinglePacketReceipt::delivery`], which resolves once the
-    /// recipient proves it. Stock proves before it validates, so a proof, stock's DELIVERED,
-    /// means received rather than accepted.
     pub packet: SinglePacketReceipt,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReceivedOpportunistic {
     pub message: DecodedLxmf,
-    /// [`Verification::Verified`] or [`Verification::SourceUnknown`]; an invalid signature is
-    /// refused. An unknown source's packet is left unproved, so stock sends it again and the
-    /// retry is delivered once the source verifies: there is no need to hold it.
     pub verification: Verification,
-    /// The sender's identity, when it verified.
     pub source_identity: Option<Identity>,
-    /// The stamp's worth, when this destination asks for one.
     pub stamp: Option<StampOutcome>,
     pub interface: InterfaceId,
-    /// The receive ratchet that decrypted the packet, or `None` for the identity key, which
-    /// stock accepts unless ratchets are enforced (`Endpoint::set_enforce_ratchets`).
     pub ratchet_id: Option<NameHash>,
-    /// The reconstructed complete signed LXMF object.
     pub packed: Vec<u8>,
 }
 
-/// Register `lxmf.delivery` for link, Resource, and ratcheted opportunistic delivery.
-///
-/// The endpoint takes ownership of `ratchets` (empty, or restored from a snapshot). Each
-/// [`Endpoint::announce`] rotates it when due and carries the current ratchet; install
-/// [`Endpoint::set_ratchet_persistence`] first to keep retained epochs across restarts.
-/// [`receive`] proves each packet it verifies.
 pub fn register(
     endpoint: &Endpoint,
     announce: &DeliveryAnnounce,
@@ -79,7 +47,6 @@ pub fn register(
     Ok(destination)
 }
 
-/// Send one signed LXMF object as a link-less packet, ratcheted when the peer advertises one.
 pub fn send(
     endpoint: &Endpoint,
     sender: &PrivateIdentity,
@@ -91,10 +58,6 @@ pub fn send(
     finish_send(endpoint, sender, peer.destination, prepared)
 }
 
-/// Generate any stamp required by the peer, then send opportunistically.
-///
-/// The size is checked before minting, so a message that cannot fit one packet costs no
-/// work, and the minted stamp is attached as found rather than checked again.
 pub fn send_stamped(
     endpoint: &Endpoint,
     sender: &PrivateIdentity,
@@ -104,7 +67,6 @@ pub fn send_stamped(
     max_stamp_attempts: u64,
 ) -> Result<OpportunisticReceipt, OpportunisticError> {
     let (announce, prepared) = prepare_for(endpoint, sender, peer, payload)?;
-    // A payload already carrying a ticket stamp needs no proof of work.
     let ticketed = is_ticket_stamp(payload.stamp.as_deref());
     let Some(target) = announce.stamp_cost.filter(|_| !ticketed) else {
         return finish_send(endpoint, sender, peer.destination, prepared);
@@ -128,7 +90,6 @@ pub fn send_stamped(
     )
 }
 
-/// Check the sender and peer, and prepare the message for the peer's delivery destination.
 fn prepare_for(
     endpoint: &Endpoint,
     sender: &PrivateIdentity,
@@ -168,7 +129,6 @@ fn finish_send(
     })
 }
 
-/// Decode and authenticate one accepted opportunistic packet.
 pub fn receive(
     endpoint: &Endpoint,
     received: ReceivedSingle,
@@ -178,13 +138,6 @@ pub fn receive(
     receive_with_stamp_cost(endpoint, received, delivered, max_message_bytes, None)
 }
 
-/// Decode and authenticate one opportunistic packet, enforcing the local advertised cost.
-///
-/// A verified packet is proved, a duplicate included, so the sender stops retrying
-/// (`LXMRouter.py` 1995-1996). One from an unknown source is returned unproved: the sender
-/// retries while the path request [`resolve_source`](crate::resolve_source) sent fetches its
-/// keys. A verified message already in `delivered` is refused as
-/// [`Duplicate`](OpportunisticError::Duplicate).
 pub fn receive_with_stamp_cost(
     endpoint: &Endpoint,
     received: ReceivedSingle,
@@ -203,9 +156,6 @@ pub fn receive_with_stamp_cost(
     )
 }
 
-/// As [`receive_with_stamp_cost`], also accepting a stamp made with one of the tickets
-/// `inbound_tickets` returns for the source, such as
-/// [`TicketBook::inbound`](crate::TicketBook::inbound).
 pub fn receive_with_tickets(
     endpoint: &Endpoint,
     received: ReceivedSingle,
@@ -266,7 +216,6 @@ fn enforce_stamp(
     let Some(target) = announce.stamp_cost else {
         return Ok(());
     };
-    // A ticket stamp only its receiver can check.
     if is_ticket_stamp(payload.stamp.as_deref()) {
         return Ok(());
     }

@@ -1,18 +1,3 @@
-"""Link MTU autoconfiguration gate: stock RNS 1.5.7 <-> retinue over TCP.
-
-A stock TCP interface autoconfigures HW_MTU 16384 at its 10 Mbit/s guess and signals it in
-link requests (Interface.py 251-265; Link.py 300-315; Transport.py 2543-2563, 3173-3178).
-Each case moves a 1 MiB Resource each way over one link and passes on stock's own state:
-  * stock's link reports get_mtu() == 16384 (500 in the baseline, where retinue sets a
-    500-byte link MTU ceiling);
-  * stock's outbound Resource reaches COMPLETE (retinue proved it);
-  * stock's inbound Resource concludes COMPLETE with retinue's exact bytes.
-Cases: stock initiates (TCPClientInterface -> retinue listener), and retinue initiates
-(examples/link_mtu_peer.rs dialling a stock TCPServerInterface). Throughput is reported
-against the 500-byte baseline.
-
-Run: python -u interop_link_mtu.py   (CARGO_TARGET_DIR as for the build)
-"""
 from __future__ import annotations
 
 import os
@@ -31,7 +16,7 @@ from library_gate import RESOURCE_STATUS, payload
 
 EXAMPLE = "link_mtu_peer"
 RESOURCE_LEN = 1024 * 1024
-SEED = 0x4D7  # examples/link_mtu_peer.rs: stock sends SEED, retinue sends SEED + 1
+SEED = 0x4D7
 TCP_MTU = 16384
 CASES = [("stock", None), ("stock", 500), ("retinue", None), ("retinue", 500)]
 
@@ -55,7 +40,6 @@ def case(initiator: str, ceiling: int | None) -> int:
     args = ["accept" if initiator == "stock" else "open", str(port)]
     args += [str(ceiling)] if ceiling else []
     if initiator == "stock":
-        # Listen first, so stock's client connects on its first attempt.
         retinue = Child([str(binary()), *args], "retinue")
         if retinue.wait_for("LISTENING", 30) is None:
             raise RuntimeError("link_mtu_peer did not listen")

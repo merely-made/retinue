@@ -1,32 +1,5 @@
+#![cfg_attr(doctest, doc = include_str!("../tests/doctests.md"))]
 #![forbid(unsafe_code)]
-
-//! Postilion: the shared radio-host library of the retinue family.
-//!
-//! The host-side work every radio-driving application repeats, held once (compare
-//! [`outrider`](https://crates.io/crates/outrider), which escorts from alongside).
-//!
-//! A [`Station`] is one operator on one radio: a caller-supplied identity, a board on a serial
-//! port in either personality, an announce cadence, a table of peers heard, and a stream of
-//! [`Event`]s. It has no user interface or identity store, so a terminal, a GUI and a test
-//! harness can share one implementation.
-//!
-//! ```no_run
-//! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-//! use postilion::{Event, Radio, Station, StationConfig};
-//! use retinue::identity::PrivateIdentity;
-//!
-//! let identity = PrivateIdentity::from_secret_bytes(&[0x42; 64]);
-//! let mut station = Station::open(StationConfig::new("COM6", "alice", identity))
-//! .await?;
-//!
-//! println!("you are {}", station.address());
-//! while let Some(event) = station.next_event().await {
-//!     if let Event::Message { from, payload, .. } = event {
-//!         println!("[{from}] {}", String::from_utf8_lossy(&payload.content));
-//!     }
-//! }
-//! # Ok(()) }
-//! ```
 
 pub mod control;
 pub mod management;
@@ -65,8 +38,6 @@ mod tests {
         assert_eq!(config.identity.public().hash(), identity.public().hash());
     }
 
-    /// Station carriage must use the same strict half-duplex policy as the qualified
-    /// two-board Resource receipt. The fast-link default reproduces collisions on hardware.
     #[test]
     fn radio_resource_policy_is_profile_derived_and_single_turn() {
         let params = tulle::lora::LoRaParams::try_from(profile(250_000)).unwrap();
@@ -89,8 +60,6 @@ mod tests {
         assert_eq!(Radio::default(), Radio::Phy);
     }
 
-    /// The on-air settings a host protocol cannot reach are this family's own, and both
-    /// personalities must agree on them or two of our own boards cannot hear each other.
     #[test]
     fn the_trunk_profile_is_the_familys_own_air() {
         let profile = profile(250_000);

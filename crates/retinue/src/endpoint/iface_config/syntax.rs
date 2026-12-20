@@ -1,19 +1,14 @@
-//! The ConfigObj subset RNS config files use: `[section]`, `[[subsection]]`, `key = value`,
-//! `#` comments, quoted values, comma lists and ConfigObj's booleans.
-
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use super::RnsConfigError;
 
-/// One `[section]` or `[[subsection]]`: its name and keys in file order.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Section {
     pub(super) name: String,
     pub(super) keys: Vec<(String, String)>,
 }
 
-/// The two parts of a config RNS's interface setup reads.
 #[derive(Debug, Default)]
 pub(super) struct Document {
     pub(super) reticulum: Section,
@@ -74,8 +69,6 @@ pub(super) fn parse(text: &str) -> Result<Document, RnsConfigError> {
     Ok(doc)
 }
 
-/// A value without its quotes or trailing comment. A quoted value ends at its closing
-/// quote; an unquoted one at `#`.
 fn unquote(value: &str) -> Option<String> {
     let value = value.trim();
     match value.chars().next() {
@@ -88,7 +81,6 @@ fn unquote(value: &str) -> Option<String> {
     }
 }
 
-/// ConfigObj's `as_bool` (any case).
 pub(super) fn boolean(value: &str) -> Option<bool> {
     const TRUE: [&str; 4] = ["true", "yes", "on", "1"];
     const FALSE: [&str; 4] = ["false", "no", "off", "0"];
@@ -102,7 +94,6 @@ pub(super) fn boolean(value: &str) -> Option<bool> {
     }
 }
 
-/// ConfigObj's comma list, as `as_list` reads `devices` and `peers`.
 #[cfg(any(all(feature = "auto", unix), feature = "i2p"))]
 pub(super) fn list(value: &str) -> Vec<String> {
     value
@@ -113,10 +104,6 @@ pub(super) fn list(value: &str) -> Vec<String> {
         .collect()
 }
 
-/// Split a command line as Python's `shlex.split` does in POSIX mode: whitespace
-/// separates words, single quotes are literal, double quotes take `\` before `"`, `\`, `$`
-/// and `` ` ``, and a bare `\` escapes the next character. `None` for an open quote or a
-/// trailing escape.
 #[cfg(any(feature = "pipe", test))]
 pub(super) fn shell_words(line: &str) -> Option<Vec<String>> {
     let mut words = Vec::new();

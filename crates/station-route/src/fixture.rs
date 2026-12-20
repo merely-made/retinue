@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! What an application does to ask for a cadence, for a host's tests: read
-//! the boards, compose the advertised form, invoke the advertised intent.
-
 use std::collections::BTreeMap;
 
 use chirograph::{IntentInvocation, IntentResult};
@@ -17,11 +8,6 @@ use crate::projection::Kind;
 use crate::{BoardId, CADENCE_FIELD, Cadence, Viewer};
 
 impl Viewer {
-    /// Ask for `board` to be recorded `every`, the way an admitted
-    /// application would.
-    ///
-    /// # Errors
-    /// When the board is not offered, or the station refuses, with its reason.
     pub fn ask(&mut self, board: &BoardId, every: Cadence) -> Result<(), String> {
         let (session, index) = {
             let state = self.station.lock();

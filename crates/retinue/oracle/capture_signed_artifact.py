@@ -1,4 +1,13 @@
-"""Capture pinned RNS signed artifacts (.rsg / .rsm) as byte-exact vectors.
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+CLI_DESCRIPTION = """Capture pinned RNS signed artifacts (.rsg / .rsm) as byte-exact vectors.
 
 Black-box, and deliberately at arm's length: this drives the `rnid` executable RNS ships,
 as an operator would, and reads the files it writes. Nothing here imports RNS, so the
@@ -16,28 +25,15 @@ Preserves separate fixture files for 1.5.2 and 1.5.4.
     ./.venv/Scripts/python.exe -u capture_signed_artifact.py --rns-version 1.5.2
 """
 
-from __future__ import annotations
-
-import argparse
-import json
-import subprocess
-import sys
-import tempfile
-from pathlib import Path
-
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE.parent / "tests" / "fixtures"
 RNID = HERE / ".venv" / "Scripts" / "rnid.exe"
-if not RNID.exists():  # POSIX layout
+if not RNID.exists():
     RNID = HERE / ".venv" / "bin" / "rnid"
 
-# The identity every other fixture in this directory is derived from.
 RETINUE_SECRET = "f0ecbba49e783dee14ffc6c9f1e1251efa7d7629e0fa32413c5c59ec2e0f6d6c" * 2
-# A second project-selected deterministic test identity.
 SECOND_SECRET = bytes(range(64)).hex()
 
-# Ordered metadata, as (key, configobj-spec type, literal, json type tag). The spec is what
-# gives RNS's configobj reader a type to coerce to; without it every value is a string.
 METADATA = [
     ("name", "string", "Retinue fixture", "str"),
     ("version", "integer", "3", "uint"),
@@ -76,7 +72,6 @@ def metadata_files(work: Path) -> tuple[Path, Path]:
 
 
 def capture_rsg(work: Path, identity: Path, message: bytes) -> str:
-    """A detached signature: `rnid --sign`, which writes <input>.rsg beside its input."""
     target = work / "detached.bin"
     target.write_bytes(message)
     rnid(work, "-i", str(identity), "-s", str(target), "-f")
@@ -84,7 +79,6 @@ def capture_rsg(work: Path, identity: Path, message: bytes) -> str:
 
 
 def capture_rsm(work: Path, identity: Path, message: bytes, with_metadata: bool) -> str:
-    """An embedded signed message: `rnid --sign-message`, optionally with metadata."""
     target = work / "embedded.bin"
     target.write_bytes(message)
     out = work / "embedded.rsm"
@@ -97,7 +91,7 @@ def capture_rsm(work: Path, identity: Path, message: bytes, with_metadata: bool)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("--rns-version", choices=("1.5.2", "1.5.4"), default="1.5.4")
     version = parser.parse_args().rns_version
     if not RNID.exists():

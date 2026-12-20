@@ -1,9 +1,3 @@
-"""Observe stock RNS 1.5.4 IFAC frames through public APIs and TCP capture.
-
-TCP deliberately carries 256-byte frames too: the 255-byte radio admission rule
-is Retinue's responsibility and is qualified by the Rust fixture replay.
-No reference implementation source is read and no IFAC transform is recreated.
-"""
 from __future__ import annotations
 
 import argparse
@@ -24,12 +18,19 @@ import RNS
 
 from capture_ifac import hdlc_deframe
 
+CLI_DESCRIPTION = """Observe stock RNS 1.5.4 IFAC frames through public APIs and TCP capture.
+
+TCP deliberately carries 256-byte frames too: the 255-byte radio admission rule
+is Retinue's responsibility and is qualified by the Rust fixture replay.
+No reference implementation source is read and no IFAC transform is recreated.
+"""
+
 NETWORK = "retinue-firmware-ifac"
 PASSPHRASE = "public-oracle-fixture"
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parent.parent / "tests/fixtures/rns_ifac_1_5_4.json")
     parser.add_argument("--child-config", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -38,8 +39,6 @@ def main() -> int:
     if args.output.exists():
         raise FileExistsError(f"Refusing to overwrite retained capture: {args.output}")
     if args.child_config is None:
-        # RNS.exit terminates the interpreter; only the supervised child calls it.
-        # The parent owns the temporary directory and removes it after child exit.
         with tempfile.TemporaryDirectory(prefix="retinue-firmware-ifac-") as directory:
             process = subprocess.Popen([sys.executable, "-u", str(Path(__file__).resolve()),
                                         "--output", str(args.output.resolve()), "--child-config", directory])

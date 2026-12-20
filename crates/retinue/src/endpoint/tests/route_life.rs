@@ -1,9 +1,5 @@
-//! Route life as stock RNS 1.6.0: what marks a route used, and what moves its expiry.
-
 use super::*;
 
-/// An accepted announce writes a new route, keeping the used mark of the one it replaces
-/// (RNS `Transport.py` 2510, 2726). A new destination starts never used.
 #[tokio::test]
 async fn an_announce_that_replaces_a_route_keeps_its_used_mark() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x64; 64]));
@@ -25,8 +21,6 @@ async fn an_announce_that_replaces_a_route_keeps_its_used_mark() {
     assert_eq!(entry(fresh).used, None);
 }
 
-/// Carrying a packet across a bridge marks the route of the bridge's destination used once
-/// the send is accepted (RNS `Transport.py` 2440), and moves nothing else.
 #[tokio::test]
 async fn carrying_across_a_bridge_marks_the_destination_route_used() {
     for accepted in [false, true] {
@@ -63,10 +57,6 @@ async fn carrying_across_a_bridge_marks_the_destination_route_used() {
     }
 }
 
-/// Carrying a link proof whose signature this node verified proves the destination alive
-/// once the proof is sent (RNS `Transport.py` 2928-2938): the route's life starts over in its
-/// interface's current mode. A proof passed on the side check alone, the destination's
-/// identity unknown, marks the route used and moves nothing else.
 #[tokio::test]
 async fn a_verified_carried_link_proof_proves_its_destination_alive() {
     for (known, accepted) in [(true, true), (true, false), (false, true)] {
@@ -109,9 +99,6 @@ async fn a_verified_carried_link_proof_proves_its_destination_alive() {
     }
 }
 
-/// Establishing a link as its initiator proves the destination alive (RNS `Link.py` 513,
-/// `Transport.py` 3632-3641): the route's life starts over in its interface's current mode,
-/// and it is marked used.
 #[tokio::test]
 async fn an_own_link_proves_its_destination_alive() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x65; 64]));
@@ -142,8 +129,6 @@ async fn an_own_link_proves_its_destination_alive() {
     assert_eq!(route.mode, InterfaceMode::Roaming);
 }
 
-/// A full table drops, after the routes past their lifetime, the never-used routes, the one
-/// that would expire soonest first, and then the route used longest ago (D30).
 #[tokio::test]
 async fn a_full_table_drops_never_used_then_least_recently_used() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x77; 64]));
@@ -193,9 +178,6 @@ async fn a_full_table_drops_never_used_then_least_recently_used() {
     assert_eq!(ep.routing_counters().paths_evicted, 3);
 }
 
-/// The desktop culls a never-used route once it outlives stock's linger (D29;
-/// `Transport.py` 228-233, 1145): 12 minutes on a leaf, 1.75 hours on a transport node, and
-/// ten times that on an interface slower than 25 kbit/s. A used route keeps its lifetime.
 #[tokio::test]
 async fn a_never_used_route_is_culled_after_its_linger() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x78; 64]));
@@ -250,8 +232,6 @@ async fn a_never_used_route_is_culled_after_its_linger() {
     );
 }
 
-/// An interface is slow by its configured bitrate, else by its first-hop airtime allowance:
-/// over 160 ms for one 500-byte MTU is under 25 kbit/s. With neither it is not slow.
 #[tokio::test]
 async fn a_slow_interface_is_known_by_bitrate_else_airtime() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x79; 64]));
@@ -276,7 +256,6 @@ async fn a_slow_interface_is_known_by_bitrate_else_airtime() {
         (&slow_bitrate, true),
     ];
     let leaf = Duration::from_secs(12 * 60);
-    // One case at a time: five routes would overflow the test table of four.
     for (n, (iface, slow)) in cases.iter().enumerate() {
         let dest = AddressHash::from_bytes([0xD0 + n as u8; 16]);
         ep.shared.learn_path_at(dest, iface.id(), 1, None, learned);

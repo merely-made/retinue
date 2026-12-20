@@ -1,11 +1,7 @@
-//! Bounded string-map requests, independently observed from NomadNet 1.4.2.
-
 use super::{Reader, write_bin, write_f64};
 use crate::{Error, Result, hash::AddressHash};
 use alloc::{collections::BTreeMap, string::String, vec::Vec};
 
-/// Limits on the complete envelope, checked before allocating fields.
-/// These do not enable segmented outgoing requests or replace the link packet limit.
 #[derive(Clone, Copy, Debug)]
 pub struct StringMapLimits {
     pub max_entries: usize,
@@ -21,9 +17,6 @@ impl Default for StringMapLimits {
     }
 }
 
-/// A request whose third array element is a MessagePack map of UTF-8 strings.
-/// Keys are transport data: callers add `field_`/`var_` prefixes and decide
-/// whether an endpoint may handle submissions. Decoding grants no authority.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StringMapRequest {
     pub path_hash: AddressHash,
@@ -40,7 +33,6 @@ impl StringMapRequest {
         }
     }
 
-    /// Pack a native map, never a binary blob containing a serialized map.
     pub fn pack(&self, limits: StringMapLimits) -> Result<Vec<u8>> {
         if !self.time.is_finite() || self.data.len() > limits.max_entries {
             return Err(Error::BadRequest);
@@ -90,8 +82,6 @@ impl StringMapRequest {
         Ok(out)
     }
 
-    /// Reject duplicate keys, non-string fields, invalid UTF-8, trailing data and
-    /// oversized envelopes. Check the map count before allocating any entries.
     pub fn unpack(bytes: &[u8], limits: StringMapLimits) -> Result<Self> {
         if bytes.len() > limits.max_encoded_bytes {
             return Err(Error::BadRequest);
@@ -136,7 +126,7 @@ impl StringMapRequest {
 }
 
 fn write_text(out: &mut Vec<u8>, value: &str) {
-    let len = value.len(); // pack checked u32 length and total budget
+    let len = value.len();
     match len {
         0..=31 => out.push(0xa0 | len as u8),
         32..=255 => {

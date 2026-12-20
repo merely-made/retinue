@@ -1,21 +1,3 @@
-"""Interface statistics gate: Retinue's per-interface counters match stock's view of the link.
-
-Topology: Retinue's `interface_stats_peer` listens with IFAC. A stock node dials it with the
-same network name and passphrase and exchanges announces and a path request. A second stock
-node dials the same port with a wrong passphrase and announces, so each of its frames is an
-IFAC violation on Retinue's side.
-
-Pass, after quiescence, when for the honest link Retinue's tx_bytes equals stock's `rxb`, its
-tx_packets equals the frames stock's TCP interface took in, its rx_bytes and rx_packets equal
-the frames and IFAC-sealed bytes stock handed its TCP interface to send, and its
-ifac_violations is 0; and Retinue's ifac_violations on the second link equals the frames the
-wrong-key node sent. Stock's `txb` counts HDLC flags and escapes (`TCPInterface.py` 320-327),
-so the rx side is compared with a tap of the bytes stock sealed, before framing, and stock's
-own `txb` is pinned as those bytes plus each frame's two flags and escapes.
-
-Build: cargo build -p retinue --example interface_stats_peer
-Run:   python -u interop_interface_stats.py   (CARGO_TARGET_DIR as for the build)
-"""
 from __future__ import annotations
 
 import atexit
@@ -37,7 +19,6 @@ INJECTED_ANNOUNCES = 5
 
 
 class Peer(Child):
-    """The interface_stats_peer example."""
 
     def __init__(self) -> None:
         subprocess.run(["cargo", "build", "--quiet", "-p", "retinue", "--example",
@@ -56,7 +37,6 @@ class Peer(Child):
 
 
 class Node(Child):
-    """A stock RNS node dialing Retinue, its TCP frames tapped."""
 
     def __init__(self, label: str, port: int, passphrase: str) -> None:
         self.config = Path(tempfile.mkdtemp(prefix=f"retinue-stats-{label}-"))
@@ -86,7 +66,7 @@ def node_main(config_dir: str) -> None:
     taps = {"frames_in": 0, "frames_out": 0, "sealed_out": 0, "framing_out": 0}
     incoming, outgoing = TCPClientInterface.process_incoming, TCPClientInterface.process_outgoing
 
-    def tap_in(self, data):  # counted under process_incoming's own conditions
+    def tap_in(self, data):
         if data and self.online and not self.detached:
             taps["frames_in"] += 1
         return incoming(self, data)
@@ -95,7 +75,7 @@ def node_main(config_dir: str) -> None:
         if self.online and not self.detached:
             taps["frames_out"] += 1
             taps["sealed_out"] += len(data)
-            taps["framing_out"] += 2 + data.count(0x7E) + data.count(0x7D)  # HDLC flags, escapes
+            taps["framing_out"] += 2 + data.count(0x7E) + data.count(0x7D)
         return outgoing(self, data)
 
     TCPClientInterface.process_incoming, TCPClientInterface.process_outgoing = tap_in, tap_out
@@ -151,7 +131,7 @@ def main() -> int:
     wait_until(lambda: wrong.call("online"), 20)
     wait_until(lambda: len(peer.stats()) == 2, 10)
     wrong.call("announce", n=INJECTED_ANNOUNCES)
-    time.sleep(3.0)  # quiescence
+    time.sleep(3.0)
 
     stock = honest.call("stats")
     injected = wrong.call("stats")["frames_out"]

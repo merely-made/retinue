@@ -26,8 +26,6 @@ sha2 = "0.11"
 tempfile = "3"
 thiserror = "2"
 toml = "1"
-# HTTPS fetch of qualified vendor releases (protocol_parity D5): the line graphshell's
-# mere-fetch uses, rustls on ring with bundled webpki roots.
 ureq = { version = "3.5", default-features = false, features = ["rustls"] }
 
 [target.'cfg(unix)'.dependencies]

@@ -1,21 +1,21 @@
-"""Attended USB commissioning of a public firmware label, with reboot readback.
-
-Requires pyserial, named firmware already installed, and the selected known USB
-carrier. Does not flash firmware, change radio settings, or reset identities.
-"""
-
 import argparse
 import hashlib
 import json
 import time
 from pathlib import Path
 
+CLI_DESCRIPTION = """Attended USB commissioning of a public firmware label, with reboot readback.
+
+Requires pyserial, named firmware already installed, and the selected known USB
+carrier. Does not flash firmware, change radio settings, or reset identities.
+"""
+
 
 def main():
     import serial
     from serial.tools.list_ports import comports
 
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("device", choices=["SB1", "SB2", "T114"])
     parser.add_argument("--name", required=True)
     parser.add_argument("--output", required=True, type=Path)
@@ -85,7 +85,6 @@ def main():
             assert "name=" + args.name + "\r\n" in after["status"]
             assert after["region"] == before["region"], "region changed"
             assert after["channel"] == before["channel"], "channel changed"
-            # Verification without --provision sends read-only queries exclusively.
             if args.provision:
                 assert query(link, session, "name set " + args.name) == after["name"]
             assert query(link, session, "status") == after["status"], "unchanged name caused a reset/write"

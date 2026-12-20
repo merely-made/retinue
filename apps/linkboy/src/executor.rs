@@ -1,5 +1,3 @@
-//! Structured execution beneath CLI and graphical faces.
-
 mod device;
 mod event;
 mod process;

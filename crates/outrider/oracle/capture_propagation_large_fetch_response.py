@@ -1,9 +1,3 @@
-"""Prove Outrider fetches a large response from stock LXMF.
-
-Outrider submits the fixed message through its already-proven Resource lane.
-Pinned stock lxmd stores it and emits the Resource-backed fetch response.
-"""
-
 from __future__ import annotations
 
 import os

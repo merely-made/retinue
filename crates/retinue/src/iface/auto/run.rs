@@ -1,5 +1,3 @@
-//! The AutoInterface carrier: one task per adopted interface, one pump per peer.
-
 use alloc::string::String;
 
 use std::io;
@@ -19,10 +17,8 @@ use crate::endpoint::{Endpoint, HwMtu};
 use crate::ifac::Ifac;
 use crate::iface::udp::{RX_BUF, RX_ERROR_PAUSE, frame_fits};
 
-/// Stock reads discovery datagrams into 1024 bytes (`AutoInterface.py` 367).
 const TOKEN_BUF: usize = 1024;
 
-/// One adopted interface's discovery and data task.
 pub(super) struct Carrier {
     pub ep: Weak<Endpoint>,
     pub state: Arc<State>,
@@ -32,7 +28,6 @@ pub(super) struct Carrier {
     pub index: u32,
     pub link_local: Ipv6Addr,
     pub sockets: Sockets,
-    /// The current data socket, which every peer pump of this interface sends from.
     pub data: watch::Sender<Arc<UdpSocket>>,
     pub follow: Option<LinkLocals>,
 }
@@ -90,8 +85,6 @@ impl Carrier {
         }
     }
 
-    /// Attach the peer's interface, inheriting mode and policy, and answer at once with a
-    /// unicast token. Stock waits for its next job (up to about 9 s); peering is the same.
     async fn add_peer(&mut self, addr: Ipv6Addr) {
         let Some(ep) = self.ep.upgrade() else { return };
         let attached = ep.attach_interface_with_hw_mtu(HwMtu::Fixed(HW_MTU), self.cfg.ifac.clone());
@@ -146,8 +139,6 @@ impl Carrier {
         let _ = sink.deliver_frame(frame);
     }
 
-    /// The 4 s job: follow the link-local, expire peers, send reverse tokens. False once
-    /// the endpoint is gone.
     async fn job(&mut self) -> bool {
         let Some(ep) = self.ep.upgrade() else {
             return false;
@@ -171,8 +162,6 @@ impl Carrier {
         true
     }
 
-    /// On a new link-local, rebind all three sockets and keep the peers. Stock rebinds only
-    /// the data listener and never closes the old one (`AutoInterface.py` 433-457).
     fn follow_link_local(&mut self, link_locals: LinkLocals) {
         let Some(now_all) = link_locals(&self.name) else {
             return;
@@ -183,7 +172,6 @@ impl Carrier {
         if next != self.link_local {
             let (group, port, data_port) =
                 (self.group, self.cfg.discovery_port, self.cfg.data_port);
-            // On failure the old sockets stay, and the next job tries again.
             let Ok(sockets) = Sockets::open(group, next, self.index, port, data_port) else {
                 return;
             };

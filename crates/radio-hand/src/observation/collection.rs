@@ -1,5 +1,3 @@
-//! Read-only, bounded projection of owner RAM into direct-PHY responses.
-//! This module cannot borrow a radio, clock, durable store or control runtime.
 use super::{
     owner::OwnerObservations,
     recorder::{CursorError, CursorRequest},
@@ -29,8 +27,6 @@ fn empty_cursor(request_id: u32, status: Status) -> CursorReply {
     }
 }
 
-/// Discovery uses boot zero and cursor zero. Subsequent reads require the
-/// discovered boot identity. Each request returns at most one record or gap.
 pub fn reply(owner: Option<&OwnerObservations>, request: Request) -> Reply {
     match request {
         Request::Cursor {
@@ -89,8 +85,6 @@ pub fn reply(owner: Option<&OwnerObservations>, request: Request) -> Reply {
             boot_id,
             profile_id,
         } => {
-            // Keep the immutable dictionary available even if recording later
-            // disables: previously retained events still refer to these ids.
             let mut result = ProfileReply {
                 request_id,
                 status: Status::Disabled,

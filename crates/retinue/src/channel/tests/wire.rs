@@ -1,11 +1,8 @@
-//! Gold tests against the RNS 1.3.8 wire captures.
-
 use super::{hex_bytes, hex_str};
 use crate::channel::{Envelope, MAX_DATA_LEN, STREAM_ID_MAX, STREAM_MSGTYPE, StreamFrame};
 
 #[test]
 fn envelope_matches_rns_capture() {
-    // Gold test: the encoding equals RNS 1.3.8's Envelope.pack() for every captured vector.
     let fixture = include_str!("../../../tests/fixtures/channel_wire.json");
     let doc: serde_json::Value = serde_json::from_str(fixture).unwrap();
     for v in doc["envelope_vectors"].as_array().unwrap() {
@@ -29,8 +26,6 @@ fn envelope_matches_rns_capture() {
 
 #[test]
 fn stream_frame_matches_rns_capture() {
-    // Gold test: retinue's StreamFrame encoding equals RNS 1.3.8's own
-    // StreamDataMessage.pack() for every captured vector, and our constants match.
     let fixture = include_str!("../../../tests/fixtures/buffer_wire.json");
     let doc: serde_json::Value = serde_json::from_str(fixture).unwrap();
     let c = &doc["constants"];

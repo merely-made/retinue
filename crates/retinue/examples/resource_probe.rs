@@ -1,9 +1,3 @@
-//! Dump every link packet RNS sends, decrypted, so we can reverse the resource protocol.
-//!
-//! retinue is the responder. After the link is up, it prints `(context, decrypted-hex)` for
-//! every packet on the link, without interpreting it. Driven by `oracle/capture_resource.py`,
-//! which sends retinue a small multi-part resource.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -53,10 +47,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )
     .await;
 
-    // Re-announce until a link arrives. A single announce races the driver's handler
-    // registration (RNS's interface connects during Reticulum() init, before the Python
-    // side registers its announce handler), which is exactly how the first introspection
-    // run silently saw nothing.
     let mut cadence = tokio::time::interval(Duration::from_secs(2));
     cadence.tick().await;
 
@@ -95,8 +85,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 link = Some(l);
             }
             Some(l) if packet.destination == l.id() => {
-                // Decrypt whatever it is (data/resource contexts are all token-encrypted)
-                // and dump context + plaintext. RTT (0xfe) and keepalive (0xfa) too.
                 match l.decrypt(&packet) {
                     Ok(pt) => println!(
                         "PKT ctx=0x{:02x} len={} {}",

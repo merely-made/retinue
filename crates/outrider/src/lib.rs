@@ -1,60 +1,12 @@
 #![forbid(unsafe_code)]
 
-//! Outrider: LXMF as a boundary crate in the retinue family.
-//!
-//! An outrider rides ahead of or beside the party to scout the road and carry
-//! word. This crate carries mail for the household: an implementation of LXMF,
-//! the message format and delivery system of the
-//! [Reticulum](https://reticulum.network/) ecosystem, riding on
-//! [retinue](https://github.com/merely-made/retinue)'s destinations, links, and
-//! resources. Not affiliated with the Reticulum or LXMF projects.
-//!
-//! Outrider is a boundary crate: a codec, delivery state machines, and a
-//! propagation client/server, consumed by an application at its edge. It does
-//! not define conversation, contact, or storage semantics; those belong to
-//! the consumer.
-//!
-//! # Status
-//!
-//! The message codec, ratcheted opportunistic lane, stamped direct-delivery
-//! lane, propagation submit/fetch client, and bounded in-memory propagation
-//! server are interoperable with pinned LXMF 1.1.1 / RNS 1.5.2 black-box
-//! oracles. Node peering remains open. Propagation-store state is versioned
-//! and caller-persisted.
-//! The founding scope, provenance discipline, and ordered gates live in
-//! `design_docs/2026-07-25_outrider_lxmf_founding.md` in the repository.
-//!
-//! # Provenance
-//!
-//! Outrider was implemented from the public LXMF specification prose and
-//! black-box observation of pinned stock clients. From 2026-10-05 the crate is
-//! under the Reticulum License, and the Python LXMF and RNS implementations may
-//! be read and adapted into it, with each adaptation listed in `NOTICE`. See
-//! `PROVENANCE.md`.
-//!
-//! # Building for a board
-//!
-//! The delivery, propagation and announce modules want a host: `rmpv`'s value tree,
-//! retinue's endpoint, its TCP interface. `default-features = false` turns all of that off
-//! and leaves [`portable`] and [`stamp`], which is firmware's shape: enough to read a
-//! message, know its identity, and mint or check the proof-of-work on it.
-
-// `not(test)` because a test harness needs `std` even when the crate under test does not.
-// Today the arm is unreachable: the dev-dependency on postilion depends back on outrider
-// with default features, so a test build always has `std` on. Which is the trap worth
-// naming, since it makes `cargo test --no-default-features` look like a `no_std` receipt
-// when it is an ordinary test run. Only a build for a target without `std` proves that.
 #![cfg_attr(all(not(feature = "std"), not(test)), no_std)]
 
 extern crate alloc;
 
-/// LXMF's field numbers and specifiers. `no_std`.
 pub mod fields;
-/// The `no_std` codec, which `codec` parses with.
 pub mod portable;
-/// Proof-of-work stamps. `no_std`, so a board can mint and check its own.
 pub mod stamp;
-/// Tickets: stamps a receiver issued, in place of proof of work. `no_std` but for the book.
 pub mod ticket;
 
 #[cfg(feature = "std")]
@@ -71,7 +23,6 @@ pub mod inbound;
 pub mod opportunistic;
 #[cfg(feature = "std")]
 pub mod propagation;
-/// Voice clips as message fields. Needs the `voice` feature.
 #[cfg(feature = "voice")]
 pub mod voice;
 

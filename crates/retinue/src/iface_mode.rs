@@ -1,30 +1,17 @@
-//! The seven RNS interface modes and their announce and path-request rules (`Interface.py` 45-56).
-
-/// How an interface's peers come and go: RNS's interface modes (`Interface.py` 45-51). A mode
-/// bounds route lifetime and decides which announces may leave on the interface.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum InterfaceMode {
-    /// Peers are stable: routes live for the configured route TTL.
     #[default]
     Full,
-    /// A link to exactly one peer; routes as [`Self::Full`].
     PointToPoint,
-    /// Peers are clients that come and go: routes live at most a day, and no announce is
-    /// broadcast to them, this node's own included.
     AccessPoint,
-    /// This node moves between peers: routes live at most six hours.
     Roaming,
-    /// The edge between two networks.
     Boundary,
-    /// A gateway into a network that should discover paths on behalf of its clients.
     Gateway,
-    /// A network internal to this instance.
     Internal,
 }
 
 impl InterfaceMode {
-    /// Every mode, for searches that do not filter by mode.
     pub const ALL: [Self; 7] = [
         Self::Full,
         Self::PointToPoint,
@@ -36,19 +23,13 @@ impl InterfaceMode {
     ];
 }
 
-/// The INTERNAL-mode switches that bear on one announce's broadcast.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ModeFlags {
-    /// The egress interface's `announces_from_internal`: whether announces learned on an
-    /// INTERNAL interface may leave on it.
     pub from_internal: bool,
-    /// The next-hop interface's `announces_to_internal`: whether announces learned there may
-    /// reach INTERNAL interfaces even from a BOUNDARY one.
     pub to_internal: bool,
 }
 
 impl Default for ModeFlags {
-    /// RNS's defaults (`Interface.py` 75-130).
     fn default() -> Self {
         Self {
             from_internal: true,
@@ -57,10 +38,6 @@ impl Default for ModeFlags {
     }
 }
 
-/// Whether an announce broadcast with no attached interface may go out on an `out`-mode
-/// interface (`Transport.py` 1458-1516). `from` is the mode of the interface its route was
-/// learned on, `None` if that interface is gone; `local` marks this instance's own
-/// destination. A path response, sent on one interface, is not subject to these rules.
 pub const fn announce_permitted(
     out: InterfaceMode,
     from: Option<InterfaceMode>,
@@ -86,9 +63,6 @@ pub const fn announce_permitted(
     }
 }
 
-/// The modes a transport node searches when a path request for an unknown destination arrives
-/// on a `mode` interface, or `None` if it does not search (`Interface.py` 55-56;
-/// `Transport.py` 3426-3433, 3574-3575).
 pub const fn discovers_paths(mode: InterfaceMode) -> Option<&'static [InterfaceMode]> {
     use InterfaceMode::{AccessPoint, Boundary, Gateway, Internal, Roaming};
     match mode {

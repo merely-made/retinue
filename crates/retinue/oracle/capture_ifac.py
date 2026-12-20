@@ -1,15 +1,3 @@
-"""Capture and explain stock RNS Interface Access Code bytes.
-
-This follows the oracle rule used throughout this directory: run the pinned RNS package
-through its public API, record its wire output, and test explicit hypotheses without
-reading the reference implementation's source.
-
-Run from the repository root:
-
-    crates/retinue/oracle/.venv/Scripts/python.exe -u \
-        crates/retinue/oracle/capture_ifac.py
-"""
-
 from __future__ import annotations
 
 import atexit

@@ -1,10 +1,3 @@
-//! The Retinue half of the Node resource-metadata live gate
-//! (`oracle/interop_node_resource_metadata.py`).
-//!
-//! A [`Node`] behind a minimal TCP shell announces `retinue.node-resource` until stock RNS
-//! links to it, then receives RNS's `Resource(data, metadata=...)`. Each delivery prints
-//! `RESOURCE <len> <sha256>` and `METADATA <hex>` (or `METADATA_NONE`).
-
 use std::time::Duration;
 
 #[path = "support/stock.rs"]
@@ -27,7 +20,6 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// A fresh announce blob: a nonce, then the emission time in seconds, as RNS mints them.
 fn blob(nonce: u8) -> AnnounceBlob {
     let seconds = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

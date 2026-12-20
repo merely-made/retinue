@@ -1,18 +1,7 @@
-//! The committed fuzz seeds for the command verifier, checked for the property that makes
-//! them worth committing.
-//!
-//! A seed corpus rots quietly. If the envelope layout changes and the seeds are not
-//! regenerated, `cargo fuzz` still runs, still reports coverage, and still finds nothing,
-//! because every seed now dies at the first length check instead of reaching the counter
-//! window and the signature. Nothing fails; the campaign just stops testing anything.
-//!
-//! So the seeds are asserted here, in the ordinary test run, where a break is loud.
-
 use retinue::command::{Refusal, Verifier};
 use retinue::hash::AddressHash;
 use retinue::identity::{IDENTITY_LEN, PrivateIdentity};
 
-/// The node the fuzz target verifies for. Must match `fuzz/fuzz_targets/retinue_command_accept.rs`.
 const NODE: AddressHash = AddressHash::from_bytes([0x0a; 16]);
 
 fn operator(fill: u8) -> PrivateIdentity {
@@ -50,8 +39,6 @@ fn every_seed_still_reaches_the_verifier_and_is_accepted() {
     assert!(!seeds.is_empty(), "the command fuzz corpus is empty");
 
     for (name, seed) in seeds {
-        // The fuzzer's input is `selector || body`; selector 0 hands the body to the
-        // verifier untouched, which is the shape every committed seed uses.
         let (selector, body) = seed.split_first().expect("seed carries a selector byte");
         assert_eq!(
             *selector, 0,
@@ -69,8 +56,6 @@ fn every_seed_still_reaches_the_verifier_and_is_accepted() {
             .unwrap_or_else(|e| panic!("{name}: seed no longer verifies ({e:?}). Regenerate it."));
         assert_eq!(accepted.key_id, trusted.hash(), "{name}");
 
-        // And the replay property the fuzz target asserts, checked once here so a failure
-        // during a campaign is not the first time anyone sees it.
         assert_eq!(
             verifier.accept(body).err(),
             Some(Refusal::CounterReplayed),

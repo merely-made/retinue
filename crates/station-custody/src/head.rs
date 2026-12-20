@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The unattended sited-station host.
-//!
-//! This is the place where a remote station's unavoidable delegated secret is
-//! held. It seals that Reticulum identity and the control receiver snapshot at
-//! a caller-selected relative record path. Retinue sees only the transient
-//! typed identity supplied to `Station::open`; it never reads this state.
-
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -31,12 +18,6 @@ use crate::{SitedStationControlAck, SitedStationControlError, SitedStationContro
 
 const HEAD_RECORD_SCHEMA_VERSION: u16 = 1;
 
-/// Sealed, non-exporting owner of an unattended station's delegated identity.
-///
-/// Provision it only after the device's secure-storage root is available. The
-/// record path is caller-selected but must be relative, as enforced by
-/// [`SealedRecordStorage`]. A reboot restores the same station address and its
-/// last accepted control state.
 #[derive(Clone)]
 pub struct SitedStationHead {
     station_identity: PrivateIdentity,
@@ -67,8 +48,6 @@ struct HeadPersistence {
 }
 
 impl SitedStationHead {
-    /// Seal a freshly provisioned delegated station identity and an empty
-    /// control receiver before opening any radio port.
     pub(crate) fn provision(
         storage: SealedRecordStorage,
         record_path: impl AsRef<Path>,
@@ -82,7 +61,6 @@ impl SitedStationHead {
         Ok(head)
     }
 
-    /// Restore an existing unattended station from its sealed record.
     pub fn restore(
         storage: SealedRecordStorage,
         record_path: impl AsRef<Path>,
@@ -142,25 +120,14 @@ impl SitedStationHead {
         })
     }
 
-    /// The durable device id this head controls.
     pub fn device_id(&self) -> DeviceId {
         self.core.persistence.device_id
     }
 
-    /// The public Reticulum station identity that signs its acknowledgements.
     pub fn public_identity(&self) -> &Identity {
         self.station_identity.public()
     }
 
-    /// Accept a titled LXMF delivery, persist any accepted transition, then
-    /// return the station-signed acknowledgement.
-    ///
-    /// `Ok(None)` means an ordinary application message. An accepted grant,
-    /// renewal, or revoke is written to sealed storage before its
-    /// acknowledgement returns. A late replacement that closes the receiver is
-    /// likewise written before its error returns. The running station's
-    /// watchdog is then woken so revocation and expiry stop it without waiting
-    /// for its old deadline.
     pub fn receive_delivery(
         &self,
         title: &[u8],
@@ -176,10 +143,6 @@ impl SitedStationHead {
         acknowledgement
     }
 
-    /// Recheck the stored delegated authority at one instant.
-    ///
-    /// Exact expiry fails closed. The closure itself is durably recorded before
-    /// returning, so a reboot cannot revive the station.
     pub fn authorize_at(&self, now_ms: u64) -> Result<u64, SitedStationHeadError> {
         let result = self.transition(|receiver| receiver.authorize_at(now_ms));
         if result.is_err() {
@@ -188,7 +151,6 @@ impl SitedStationHead {
         result
     }
 
-    /// Whether the retained receiver has permanently stopped this head.
     pub fn is_closed(&self) -> bool {
         self.core
             .receiver
@@ -197,10 +159,6 @@ impl SitedStationHead {
             .is_closed()
     }
 
-    /// Open the serial radio using the sealed delegated identity.
-    ///
-    /// The returned running station keeps that identity private and applies the
-    /// persisted receiver before every public radio operation.
     pub async fn open_station(
         &self,
         port: impl Into<String>,
@@ -264,8 +222,6 @@ impl HeadPersistence {
     }
 }
 
-/// A running radio whose identity and authorization are owned by a
-/// [`SitedStationHead`].
 pub struct RunningSitedStationHead {
     head: SitedStationHead,
     station: Arc<AsyncMutex<Option<Station>>>,
@@ -287,15 +243,10 @@ impl RunningSitedStationHead {
         }
     }
 
-    /// The durable authority owner for status rendering and control delivery.
     pub fn head(&self) -> &SitedStationHead {
         &self.head
     }
 
-    /// The delivery destination owned by this running station.
-    ///
-    /// The sealed receiver is rechecked before the address is exposed so an
-    /// expired or revoked head cannot keep presenting a live station handle.
     pub async fn address(&self) -> Result<AddressHash, SitedStationHeadError> {
         self.authorize_now()?;
         let station = self.station.lock().await;
@@ -305,8 +256,6 @@ impl RunningSitedStationHead {
             .address())
     }
 
-    /// Capture the station's read-only management facts under its sealed
-    /// authority. Retinue's mutable routing state stays private.
     pub async fn management_snapshot(&self) -> Result<ManagementSnapshot, SitedStationHeadError> {
         self.authorize_now()?;
         let station = self.station.lock().await;
@@ -316,7 +265,6 @@ impl RunningSitedStationHead {
             .management_snapshot())
     }
 
-    /// Announce while the sealed receiver remains live.
     pub async fn announce(&self) -> Result<(), SitedStationHeadError> {
         self.authorize_now()?;
         let station = self.station.lock().await;
@@ -327,10 +275,6 @@ impl RunningSitedStationHead {
         Ok(())
     }
 
-    /// Send text while the sealed receiver remains live.
-    ///
-    /// A control transition interrupts an in-flight send. A caller may retry
-    /// after a valid renewal; an expiry or revoke drops the radio instead.
     pub async fn send_text(
         &self,
         prefix: &str,
@@ -354,10 +298,6 @@ impl RunningSitedStationHead {
         }
     }
 
-    /// Carry one complete LXMF payload while the sealed receiver remains live.
-    ///
-    /// A renewal, expiry, or revoke interrupts the in-flight send just as it
-    /// does for text, while application fields retain their LXMF positions.
     pub async fn send_payload(
         &self,
         prefix: &str,
@@ -381,10 +321,6 @@ impl RunningSitedStationHead {
         }
     }
 
-    /// Wait for one Retinue event while the sealed receiver remains live.
-    ///
-    /// A control transition interrupts the wait so the caller cannot retain an
-    /// old receiver state through a renewal, expiry, or revoke.
     pub async fn next_event(&self) -> Result<Event, SitedStationHeadError> {
         let (now_ms, expires_at_ms) = self.authorize_now()?;
         let mut changed = self.head.core.changed.subscribe();
@@ -404,7 +340,6 @@ impl RunningSitedStationHead {
         }
     }
 
-    /// Stop the radio and refuse future activity in this running instance.
     pub async fn stop(&self) {
         self.watchdog.abort();
         self.station.lock().await.take();
@@ -482,26 +417,16 @@ impl Drop for SitedStationHeadRecord {
     }
 }
 
-/// Why an unattended station host could not load, persist, or run.
 #[derive(Debug)]
 pub enum SitedStationHeadError {
-    /// The record encryption or storage adapter failed.
     Storage(IdentityError),
-    /// The control receiver refused a frame or authorization check.
     Control(SitedStationControlError),
-    /// The sealed record was not provisioned yet.
     MissingState { record_path: PathBuf },
-    /// The sealed record uses a newer or incompatible schema.
     UnsupportedStateSchema { actual: u16 },
-    /// The sealed station secret did not have Reticulum's exact 64-byte size.
     InvalidStationSecretLength { actual: usize },
-    /// The host clock could not be read.
     Clock(std::time::SystemTimeError),
-    /// Postilion could not open or use the station.
     Station(postilion::Error),
-    /// The running station was already stopped.
     Stopped,
-    /// Authority changed while a radio operation was running but remains live.
     OperationInterrupted,
 }
 

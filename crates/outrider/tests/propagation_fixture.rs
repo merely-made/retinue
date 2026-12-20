@@ -42,8 +42,6 @@ fn stock_propagation_fixture_replays_without_python() {
     assert_eq!(message.payload.title, b"PROPAGATION TITLE");
     assert_eq!(message.payload.content, b"PROPAGATION BODY");
 
-    // These captures are also replayed by module tests that pin their exact
-    // offer and selection grammar.
     assert!(!fixture.offer_request_hex.is_empty());
     assert!(!fixture.selection_request_hex.is_empty());
 }

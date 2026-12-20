@@ -1,11 +1,3 @@
-//! The address book's persisted form.
-//!
-//! RNS keeps known destinations and received ratchets on disk across restarts
-//! (`Identity.py` 177-240, 410-443, 484-508), so a restarted node can reach peers without
-//! hearing them announce again. This is that state as one snapshot, signed by the owning
-//! identity like [`RatchetStore`](crate::ratchet::RatchetStore)'s, so a host's storage cannot
-//! plant a key for a destination. The host supplies the storage.
-
 use alloc::vec::Vec;
 
 use core::fmt;
@@ -21,12 +13,10 @@ const HEADER_LEN: usize = MAGIC.len() + 1 + 4;
 const FLAG_RETAINED: u8 = 0x01;
 const FLAG_RATCHET: u8 = 0x02;
 
-/// Why a snapshot was refused. A refused snapshot changes nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SnapshotError {
     Malformed,
     UnsupportedVersion(u8),
-    /// Not signed by the expected identity: tampered with, or another node's.
     InvalidSignature,
 }
 
@@ -42,23 +32,14 @@ impl fmt::Display for SnapshotError {
 
 impl core::error::Error for SnapshotError {}
 
-/// What [`AddressBook::restore`] did with a verified snapshot's peers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RestoreReceipt {
     pub loaded: usize,
-    /// Already in the book, whose live entry was kept.
     pub known: usize,
-    /// Left out because the book was full.
     pub refused: usize,
 }
 
 impl AddressBook {
-    /// Encode every peer as a versioned snapshot signed by `owner`, the node holding the book.
-    ///
-    /// `magic | version | count u32le | entry* | signature`, each entry being
-    /// `destination | public key | name hash | announces_seen, last_heard, last_used u64le |
-    /// flags | [ratchet | ratchet_received u64le] | app_data len u16le | app_data`, in
-    /// ascending destination order.
     pub fn encode_snapshot(&self, owner: &PrivateIdentity) -> Vec<u8> {
         let mut out = Vec::new();
         out.extend_from_slice(MAGIC);
@@ -83,7 +64,6 @@ impl AddressBook {
                 out.extend_from_slice(ratchet);
                 out.extend_from_slice(&peer.ratchet_received.to_le_bytes());
             }
-            // Announce app data fits one packet, so its length always fits.
             out.extend_from_slice(&(peer.app_data.len() as u16).to_le_bytes());
             out.extend_from_slice(&peer.app_data);
         }
@@ -92,9 +72,6 @@ impl AddressBook {
         out
     }
 
-    /// Verify `owner`'s signature over `snapshot`, then add its peers to this book. A peer
-    /// the book already holds keeps its live entry, and peers past capacity are left out.
-    /// Nothing changes unless the whole snapshot verifies and parses.
     pub fn restore(
         &mut self,
         snapshot: &[u8],
@@ -135,7 +112,6 @@ fn decode(snapshot: &[u8], owner: &Identity) -> Result<Vec<(AddressHash, Peer)>,
     let mut peers = Vec::new();
     for _ in 0..count {
         let destination = AddressHash::from_bytes(reader.array::<ADDRESS_HASH_LEN>()?);
-        // Ascending order, so no destination appears twice.
         if peers.last().is_some_and(|(last, _)| *last >= destination) {
             return Err(SnapshotError::Malformed);
         }
@@ -236,7 +212,6 @@ mod tests {
                 (b.announces_seen, b.last_heard, b.last_used, b.retained)
             );
         }
-        // Re-encoding the restored book gives the same bytes.
         assert_eq!(restored.encode_snapshot(&owner()), snapshot);
     }
 
@@ -281,7 +256,6 @@ mod tests {
             out.extend_from_slice(&owner().sign(body));
             out
         };
-        // A count past the entries present, and a trailing byte after them.
         let mut short = body.to_vec();
         short[5] = 3;
         let mut long = body.to_vec();

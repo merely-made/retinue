@@ -1,25 +1,3 @@
-"""Capture the RNS 1.3.8 Channel wire into a deterministic fixture.
-
-Same black-box discipline: we run RNS and observe it; we never read its source. Here
-the observation is direct — RNS's own `Channel.Envelope.pack()` is a pure function of
-(msgtype, sequence, payload), so we call it on known inputs and read the bytes it
-emits. We also record the Channel's public protocol constants (sequence modulus,
-window sizing, RTT tiers) and the link packet context Channel rides on.
-
-Findings (all from public API, no source read):
-  * A Channel message is a link data packet with context CHANNEL = 14 (0x0e).
-  * The envelope is  [msgtype u16 BE][sequence u16 BE][length u16 BE][payload].
-  * Sequence is windowed 16-bit (SEQ_MODULUS = 65536).
-  * The send window is dynamic: it grows toward an RTT-tiered maximum.
-
-Writes ../tests/fixtures/channel_wire.json for a Rust test to assert retinue's
-Channel envelope encoding matches, with no Python at test time.
-
-Run from the oracle/ directory:
-
-    ./.venv/Scripts/python.exe -u capture_channel.py
-"""
-
 from __future__ import annotations
 
 import json
@@ -33,7 +11,6 @@ FIXTURES = HERE.parent / "tests" / "fixtures"
 
 
 class ProbeMessage(MessageBase):
-    """A minimal Channel message: an opaque payload under a fixed msgtype."""
 
     MSGTYPE = 0xABCD
 
@@ -50,12 +27,9 @@ class ProbeMessage(MessageBase):
 def main() -> int:
     print(f"RNS {RNS.__version__}")
 
-    # Envelope byte layout: pack() is pure over (msgtype, sequence, payload), so we
-    # read its output directly. Each vector cross-checks by decoding back.
     vectors = []
     for seq, payload in [(7, b"hello"), (0, b""), (65535, b"AB"), (258, bytes(range(20)))]:
         packed = Envelope(outlet=None, message=ProbeMessage(payload), sequence=seq).pack()
-        # Cross-check the field split we claim: msgtype(2) seq(2) len(2) payload.
         assert packed[0:2] == ProbeMessage.MSGTYPE.to_bytes(2, "big")
         assert packed[2:4] == seq.to_bytes(2, "big")
         assert int.from_bytes(packed[4:6], "big") == len(payload)

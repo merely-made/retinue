@@ -1,5 +1,3 @@
-//! Version-pinned helper discovery for the public package path.
-
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -7,10 +5,6 @@ use std::path::{Path, PathBuf};
 use crate::executor::{ProcessFailure, ProcessRunner};
 use crate::package::{FlashRoute, HelperRequirement, sha256_hex};
 
-/// A release assembles helpers beside the executable, under this platform-name
-/// directory. It is deliberately a release layout rather than a repository
-/// path: the public program must not ask an owner to install Cargo or amend
-/// `PATH` before it can flash a verified package.
 pub fn bundled_platform_directory() -> String {
     crate::package::helper_platform()
 }
@@ -51,13 +45,6 @@ pub fn verify_installed<P: ProcessRunner>(
     Ok(())
 }
 
-/// Resolve one package helper before an install begins.
-///
-/// Installed applications use `<executable-dir>/helpers/<os>-<arch>/`. A
-/// staging or CI invocation may supply `LINKBOY_HELPER_DIR`; ambient `PATH` is
-/// deliberately unavailable unless a developer explicitly sets
-/// `LINKBOY_ALLOW_PATH_HELPERS=1`. The system runner retains the resulting path
-/// for every later helper command in the same install.
 pub fn resolve_program(program: &str) -> Result<PathBuf, ProcessFailure> {
     let direct = Path::new(program);
     if direct.is_file() {
@@ -88,7 +75,6 @@ pub fn resolve_program(program: &str) -> Result<PathBuf, ProcessFailure> {
     })
 }
 
-/// The helper directory in an installed Linkboy or Signalman application.
 pub fn installed_helper_directory() -> Option<PathBuf> {
     env::current_exe()
         .ok()?

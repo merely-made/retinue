@@ -1,14 +1,3 @@
-//! Retinue's side of `oracle/interop_rnode_tcp.py`: an RNode reached over TCP.
-//!
-//! ```text
-//! rnode_tcp_peer PORT [--tcp-port N] [--sf N] [--bw HZ]
-//! ```
-//!
-//! `PORT` is an RNS port value (`tcp://127.0.0.1`); `--tcp-port` replaces RNS's 7633 so
-//! gates can run in parallel. Runs the shared serve script, printing each pump status and
-//! each telemetry change as `TELEMETRY {json}` under `get_interface_stats()`'s key names.
-//! When stdin closes it shuts down.
-
 #[allow(dead_code, reason = "the burst mode belongs to serial_peer")]
 #[path = "serial_peer/script.rs"]
 mod script;
@@ -86,8 +75,6 @@ async fn main() -> Result<(), String> {
     Ok(())
 }
 
-/// The telemetry as RNS's `get_interface_stats()` names it (`Reticulum.py` 1538-1567), with
-/// PHYPRM and CSMA under the interface's own `r_*` names.
 fn stats(t: &Telemetry) -> Value {
     let mut out = json!({ "bitrate": t.bitrate, "cpu_temp": t.temperature_c });
     if let Some(c) = t.channel {

@@ -1,5 +1,3 @@
-//! The adaptive window, the watchdog and request batching, on a virtual clock.
-
 use alloc::vec::Vec;
 
 use super::pipe::{Pipe, pair, run};
@@ -9,8 +7,6 @@ use crate::link::{CTX_RESOURCE, CTX_RESOURCE_ICL, CTX_RESOURCE_RCL, CTX_RESOURCE
 use crate::resource::{HASHMAP_MAX_PARTS, WINDOW_MAX, parse_request};
 use crate::resource_transfer::window::{WINDOW_INITIAL, WINDOW_MAX_SLOW, WINDOW_MAX_VERY_SLOW};
 
-/// On a fast link the window opens a part per round to RNS's fast ceiling of 75, and a
-/// request that reaches the end of the known hashmap asks for the next with its parts.
 #[test]
 fn a_fast_link_opens_the_window_to_the_fast_ceiling() {
     let data = sha256_counter_payload(2_000 * 464 - 100);
@@ -30,8 +26,6 @@ fn a_fast_link_opens_the_window_to_the_fast_ceiling() {
     assert_eq!(stats.parts_heard, 2_000, "no part is sent twice");
 }
 
-/// About 2,000 parts at a carried full window: one request per 74-part hashmap segment,
-/// where a separate hashmap solicitation per segment took two.
 #[test]
 fn two_thousand_parts_take_one_round_per_hashmap_segment() {
     let data = sha256_counter_payload(2_000 * 464 - 100);
@@ -58,7 +52,6 @@ fn two_thousand_parts_take_one_round_per_hashmap_segment() {
     );
 }
 
-/// A link between 2 and 50 kbit/s keeps RNS's slow ceiling of 10.
 #[test]
 fn a_slow_link_keeps_the_slow_ceiling() {
     let data = sha256_counter_payload(60 * 464);
@@ -76,7 +69,6 @@ fn a_slow_link_keeps_the_slow_ceiling() {
     assert_eq!(stats.parts_heard, sender.out.total_parts());
 }
 
-/// Two rounds under 2 kbit/s cap the ceiling at 4; the window stops growing there.
 #[test]
 fn a_very_slow_link_caps_the_ceiling() {
     let data = sha256_counter_payload(24 * 464);
@@ -90,12 +82,9 @@ fn a_very_slow_link_caps_the_ceiling() {
     );
     assert!(sender.is_done(), "{stats:?}");
     assert_eq!(receiver.window_max(), WINDOW_MAX_VERY_SLOW);
-    // RNS caps the ceiling after the round that grew the window, which then stays put.
     assert_eq!(stats.max_window, WINDOW_INITIAL + 2);
 }
 
-/// Over a lossy link the transfer completes, the window narrows on timeouts, and parts
-/// sent twice stay few.
 #[test]
 fn a_lossy_link_completes_with_few_duplicate_parts() {
     let data = sha256_counter_payload(400 * 464);
@@ -113,7 +102,6 @@ fn a_lossy_link_completes_with_few_duplicate_parts() {
     assert!(duplicates <= 8, "{stats:?}");
 }
 
-/// The window and expected rate carry to the next transfer on the link.
 #[test]
 fn the_window_carries_to_the_next_transfer() {
     let data = sha256_counter_payload(200 * 464);
@@ -132,7 +120,6 @@ fn the_window_carries_to_the_next_transfer() {
     assert_eq!(ResourceReceiver::new(recv_link).window(), carry.window);
 }
 
-/// A configured window is a ceiling the adaptive one never passes.
 #[test]
 fn a_configured_window_is_a_ceiling() {
     let data = sha256_counter_payload(100 * 464);
@@ -150,8 +137,6 @@ fn a_configured_window_is_a_ceiling() {
     assert_eq!(stats.max_window, 3);
 }
 
-/// More parts than one advertisement names: the request that reaches the end of the
-/// known hashes asks for those parts and the next hashmap together.
 #[test]
 fn the_exhausted_request_carries_the_known_parts() {
     let data = sha256_counter_payload(100 * 464);
@@ -167,13 +152,10 @@ fn the_exhausted_request_carries_the_known_parts() {
     let request = parse_request(&sender.link.decrypt(&request[0]).unwrap()).unwrap();
     assert!(request.exhausted);
     assert_eq!(request.wanted.len(), HASHMAP_MAX_PARTS);
-    // A re-sent advertisement of the transfer under way is ignored (`Resource.py` 224-240).
     let again = sender.advertisement(&ivg());
     assert!(receiver.on_packet(&again, 1, &mut ivg).is_empty());
 }
 
-/// The receiver re-requests on each overdue part timeout, backing off and narrowing the
-/// window, and after `MAX_RETRIES` of them gives up with a cancel.
 #[test]
 fn a_silent_sender_times_the_receiver_out() {
     let data = payload(20 * 464);
@@ -202,8 +184,6 @@ fn a_silent_sender_times_the_receiver_out() {
     assert_eq!(receiver.deadline(), None);
 }
 
-/// An unanswered advertisement is re-sent `MAX_ADV_RETRIES` times, then the sender
-/// cancels; a sender whose receiver goes quiet mid-transfer cancels too.
 #[test]
 fn a_silent_receiver_times_the_sender_out() {
     let data = sha256_counter_payload(20 * 464);

@@ -1,9 +1,3 @@
-//! Black-box capture: stock LXMF sends one opportunistic message to Retinue.
-//!
-//! The plaintext surfaced here is observed before Outrider has an opportunistic delivery
-//! implementation. Existing codec code only checks whether the captured object is the same
-//! signed LXMF grammar already proven for direct delivery.
-
 #[path = "support/stamp_policy.rs"]
 mod stamp_policy;
 
@@ -33,7 +27,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app_data = announce.encode()?;
     let name = delivery_name();
     let destination = name.destination_hash(endpoint.identity());
-    // The endpoint mints the first epoch at registration and rotates it at announce.
     let ratchets = RatchetStore::new(RatchetPolicy::default())?;
     endpoint.register_resource_with_ratchets(name.clone(), &app_data, ratchets)?;
 

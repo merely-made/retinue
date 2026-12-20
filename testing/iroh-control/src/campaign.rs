@@ -1,7 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-//! A parent controller and fresh server processes, with assertions against actual journal bytes.
-
 use std::{
     fs,
     path::Path,
@@ -106,8 +102,6 @@ pub async fn run() -> Result<Value> {
         destination: server.address.clone(),
     };
     rejected(&mut alternate, &server, &foreign, "outer: UnknownKey", 1).await?;
-    // An authenticated transport peer is not a grant. Conversely an authorized
-    // signed command may be carried by a different authenticated transport peer.
     alternate.exchange(&signed(&status_request, 2)).await?;
     ensure!(
         counter(directory)? == 2,
@@ -383,7 +377,7 @@ pub async fn run() -> Result<Value> {
         .connect(server.address.clone(), ALPN)
         .await?;
     let (mut partial, _unread) = stalled.open_bi().await?;
-    partial.write_all(&[0]).await?; // No FIN: network read stays incomplete for three seconds.
+    partial.write_all(&[0]).await?;
     let expiry_started = Instant::now();
     while read_state(directory)?.provisional().is_some() {
         ensure!(

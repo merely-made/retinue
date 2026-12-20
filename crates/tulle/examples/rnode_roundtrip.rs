@@ -1,10 +1,3 @@
-//! Two-board acceptance for Tulle's async serial pump.
-//!
-//! Both RNodes use the same RF parameters. The harness sends a unique raw frame in each
-//! direction and requires byte-exact reception before succeeding.
-//!
-//! Usage: `cargo run --features serial-async --example rnode_roundtrip -- COM5 COM6`
-
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tulle::airtime::AirtimeBudget;

@@ -1,5 +1,3 @@
-//! The Radio section: availability captures and the observation collector.
-
 use cambium::{button, el, text};
 use signalman::observation::{Activity, Edge};
 

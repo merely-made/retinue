@@ -1,5 +1,3 @@
-//! The screens outside the page cycle: boot, menu, verify, fault and display off.
-
 use core::fmt::Write as _;
 
 use embedded_graphics::{prelude::*, primitives::Rectangle};

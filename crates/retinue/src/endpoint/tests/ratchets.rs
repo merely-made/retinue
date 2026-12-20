@@ -1,5 +1,3 @@
-//! Ratchet rotation, persistence, and retained epochs.
-
 use super::*;
 
 fn advertised_ratchet_id(packet: &Packet) -> NameHash {
@@ -10,7 +8,6 @@ fn advertised_ratchet_id(packet: &Packet) -> NameHash {
     NameHash::of(&ratchet)
 }
 
-/// Register a ratcheted destination whose current epoch was minted at `created_at`.
 fn register_ratcheted_at(ep: &Endpoint, name: &DestinationName, created_at: u64) -> AddressHash {
     let dest = name.destination_hash(ep.identity());
     let mut store = crate::ratchet::RatchetStore::new(Default::default()).unwrap();
@@ -39,17 +36,14 @@ async fn announces_and_path_responses_rotate_a_due_ratchet() {
     let dest = register_ratcheted_at(&ep, &name, 10_000);
     let first = ep.current_ratchet_id(&name).unwrap();
 
-    // Until the interval has passed, every announce carries the same epoch.
     let held = ep.build_announce_at(&name, b"ratchet", 10_000 + RATCHET_INTERVAL);
     assert_eq!(advertised_ratchet_id(&held), first);
 
-    // Past it, the announce rotates before it is built.
     let rotated = ep.build_announce_at(&name, b"ratchet", 10_001 + RATCHET_INTERVAL);
     let second = advertised_ratchet_id(&rotated);
     assert_ne!(second, first);
     assert_eq!(ep.current_ratchet_id(&name), Some(second));
 
-    // A path response is an announce, so it rotates too.
     let response = ep
         .shared
         .path_response_at(dest, 10_002 + 2 * RATCHET_INTERVAL)
@@ -77,7 +71,6 @@ async fn a_rotated_ratchet_is_persisted_before_it_is_advertised() {
         let refuse = Arc::clone(&refuse);
         move |persisted_dest, snapshot| {
             assert_eq!(persisted_dest, dest);
-            // What the endpoint would advertise while the host is still persisting.
             let installed = shared
                 .upgrade()
                 .and_then(|shared| shared.registered_ratchets(persisted_dest))
@@ -94,7 +87,6 @@ async fn a_rotated_ratchet_is_persisted_before_it_is_advertised() {
         }
     });
 
-    // A snapshot the host could not persist is never advertised.
     let later = 10_001 + RATCHET_INTERVAL;
     let refused = ep.build_announce_at(&name, b"ratchet", later);
     assert_eq!(advertised_ratchet_id(&refused), first);

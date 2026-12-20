@@ -1,18 +1,3 @@
-"""KISS gate: stock RNS KISSInterface and Retinue's KISS TNC carrier on ptys.
-
-`host`: stock KISSInterface and Retinue's KISS carrier joined by a null-modem bridge. Each
-ignores the other's parameter and READY frames, so traffic flows end to end. Judged on
-stock's state: has_path, an ACTIVE link, a request answered, a Resource COMPLETE.
-
-`tnc`: each side talks to its own fake TNC, which answers every DATA frame with READY
-after 300 ms. With the same configuration (flow control on, `id_interval = 5`,
-`id_callsign = N0CALL`) Retinue's startup bytes must equal stock's, Retinue must never
-have two DATA frames unacknowledged, and exactly one ID frame, equal to stock's, must
-follow the first traffic by the interval and not repeat on an idle line.
-
-    .venv/bin/python -u interop_kiss_tnc.py
-"""
-
 from __future__ import annotations
 
 import subprocess
@@ -69,14 +54,13 @@ def tnc() -> dict[str, bool]:
     time.sleep(3)
     RNS.Destination(RNS.Identity(), RNS.Destination.IN, RNS.Destination.SINGLE,
                     "retinue", "kiss-tnc").announce()
-    # Long enough for each side's first beacon and, on an idle line, a second one.
     time.sleep(3 * ID_INTERVAL + 2)
     retinue.close()
 
     stock_raw, stock_events = stock_tnc.snapshot()
     retinue_raw, retinue_events = retinue_tnc.snapshot()
     results = {}
-    startup = 20  # TXDELAY, TXTAIL, P, SLOTTIME, READY: five 4-byte frames.
+    startup = 20
     results["startup bytes equal stock's"] = (
         len(stock_raw) >= startup and retinue_raw[:startup] == stock_raw[:startup])
     print(f"  startup: stock {stock_raw[:startup].hex()} retinue {retinue_raw[:startup].hex()}")

@@ -1,5 +1,3 @@
-//! Secret-free transaction receipts.
-
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -47,8 +45,6 @@ pub struct FlashReceipt {
     pub publisher_signature: Option<PublisherSignature>,
     pub board: BoardFamily,
     pub board_revision: String,
-    /// The explicit owner evidence for a carrier revision. Old receipts predate this field and
-    /// therefore retain the historical carrier-marking default when they are read.
     #[serde(default = "default_board_selection_evidence")]
     pub board_selection_evidence: String,
     pub route: FlashRoute,
@@ -147,8 +143,6 @@ pub enum ReceiptError {
     Deserialize(serde_json::Error),
 }
 
-/// The receipt intentionally copies only public observation facts. In particular, it does not
-/// copy the running status reply, identity line, keys, message content, or package payload.
 pub fn observation_has_no_secret_fields(observation: &DeviceObservation) -> bool {
     let _ = observation;
     true

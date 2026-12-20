@@ -1,5 +1,3 @@
-//! Durable state encoding over the existing CRC-checked A/B records.
-
 use heapless::Vec;
 
 use crate::store;
@@ -9,7 +7,6 @@ use super::super::super::{
 };
 use super::*;
 
-/// Decodes one durable state body. `store` validates the surrounding CRC first.
 pub fn decode_durable(bytes: &[u8]) -> Result<DurableState, DurableError> {
     let mut reader = Reader::new(bytes);
     if reader.array::<4>()? != MAGIC {
@@ -54,7 +51,6 @@ pub fn decode_durable(bytes: &[u8]) -> Result<DurableState, DurableError> {
     Ok(state)
 }
 
-/// Encodes one durable state body without allocating.
 pub fn encode_durable(state: &DurableState, out: &mut [u8]) -> Result<usize, DurableError> {
     let mut writer = Writer::new(out);
     writer.bytes(&MAGIC)?;
@@ -83,8 +79,6 @@ pub fn encode_durable(state: &DurableState, out: &mut [u8]) -> Result<usize, Dur
     Ok(writer.finish())
 }
 
-/// Reads two existing A/B pages. A valid outer record containing a malformed
-/// state is corrupt, rather than an excuse to fall back through a newer write.
 pub fn load(a: &[u8], b: &[u8]) -> Result<DurableState, DurableLoadError> {
     let selection = store::select(a, b);
     if let Some((_, record)) = selection.active {
@@ -98,8 +92,6 @@ pub fn load(a: &[u8], b: &[u8]) -> Result<DurableState, DurableLoadError> {
     }
 }
 
-/// Prepares the next CRC-protected A/B record. The caller erases and programs
-/// the returned target slot, then performs board-specific readback verification.
 pub fn next_record(
     a: &[u8],
     b: &[u8],

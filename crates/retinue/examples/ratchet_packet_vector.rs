@@ -1,5 +1,3 @@
-//! Emit a deterministic Retinue-built ratchet packet for the stock RNS oracle.
-
 use retinue::destination::DestinationName;
 use retinue::identity::{KEY_LEN, PrivateIdentity};
 use retinue::packet::{DestinationType, HeaderType, Packet, PacketType, Propagation};

@@ -1,5 +1,3 @@
-"""Capture a pinned stock lxmd propagation-node announce through Retinue."""
-
 from __future__ import annotations
 
 import atexit

@@ -1,15 +1,3 @@
-//! The direct-PHY command loop, once, for every board.
-//!
-//! Both firmware images carried this identically apart from the transport underneath it and
-//! the face above it. The transport is now [`HostLink`]; the radio and the face are now the
-//! [`Executive`], which is also what keeps this from reaching the chip directly.
-//!
-//! What stays in a firmware binary: the executor, the select between host and radio, the
-//! text probes (`status`, `sync`, `ui`, `bootloader`), and anything chip-specific. Chip
-//! diagnostics are the clearest case — `sx126x_diagnostics` lives on the SX126x kind rather
-//! than on `LoRa`, so a TX timeout is *reported* here and *acted on* by the board that knows
-//! which chip it has.
-
 use lora_phy::DelayNs;
 use lora_phy::mod_traits::RadioKind;
 use radio_face::{LedSignal, RxSummary, TxResult, WireError};
@@ -24,12 +12,10 @@ use crate::executive::{ChipDiagnostics, Executive};
 use crate::link::{Flow, HostLink};
 use crate::service;
 
-/// What the caller must do after a batch of host bytes.
 pub struct Outcome {
     pub flow: Flow,
 }
 
-/// Frame a received packet as an `EVENT_RX` and hand it to the host.
 pub async fn on_radio_frame<L, RK, DLY>(
     link: &mut L,
     exec: &mut Executive<'_, RK, DLY>,
@@ -67,10 +53,6 @@ where
     flow
 }
 
-/// Push host bytes through the command parser, acting on each complete command.
-///
-/// The caller owns the parser and its buffer across calls, because a command may span any
-/// number of reads.
 pub async fn on_host_bytes<L, RK, DLY, D>(
     link: &mut L,
     exec: &mut Executive<'_, RK, DLY>,
@@ -137,8 +119,6 @@ where
                 kind: CommandKind::Configure,
                 ..
             } => unreachable!("configure commands have a fixed length"),
-            // This volatile board-owner operation is intentionally handled only by the V4
-            // scheduler. Other direct-PHY owners must not mistake it for a profile change.
             CommandEvent::Complete {
                 kind: CommandKind::Excursion,
                 ..
@@ -172,10 +152,6 @@ where
                 let frame_len = (len - 3) as u16;
                 let result = exec.transmit(&command[3..len]).await;
 
-                // A timed-out transmit leaves the radio in an unknown state, so the chip's
-                // registers go out FIRST: the host attaches the most recent diagnostic to a
-                // failed transmit, and one arriving after the reply would be lost from the
-                // failure it explains.
                 if result == TX_TIMEOUT {
                     let status = exec.status_mut();
                     status.radio = radio_face::RadioState::Fault;
@@ -217,7 +193,6 @@ where
     outcome
 }
 
-/// Decode a host snapshot and hand it to the face, returning its result code.
 fn accept_snapshot<RK: RadioKind, DLY: DelayNs>(body: &[u8], exec: &Executive<'_, RK, DLY>) -> u8 {
     let mut bytes = [0_u8; MAX_UI_SNAPSHOT_LEN];
     match decode_ui_snapshot_command(body, &mut bytes) {

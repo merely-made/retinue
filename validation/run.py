@@ -1,14 +1,4 @@
 #!/usr/bin/env python3
-# Design derived from Prns, github.com/KenAKAFrosty/Prns, Copyright (c) 2026 The Prns
-# Authors, MIT OR Apache-2.0 (MIT elected). The discipline is theirs; no Prns text is
-# copied here. See THIRD_PARTY_NOTICES.md and
-# design_docs/2026-08-10_prns_donor_ledger.md.
-"""Derived validation inventory and exact-commit evidence records.
-
-The registry is intentionally small and stdlib-only.  It indexes validation
-surfaces that already own their assertions; it is not a parallel test runner.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -26,6 +16,12 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable
+
+CLI_DESCRIPTION = """Derived validation inventory and exact-commit evidence records.
+
+The registry is intentionally small and stdlib-only.  It indexes validation
+surfaces that already own their assertions; it is not a parallel test runner.
+"""
 
 
 FORMAT = "retinue.validation.result.v1"
@@ -50,7 +46,7 @@ RESULT_KEYS = {
 
 
 class ValidationError(RuntimeError):
-    """A malformed registry or insufficient evidence record."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -104,9 +100,6 @@ def command(root: Path, args: list[str], *, check: bool = True) -> str:
 
 
 def repo_files(root: Path) -> list[str]:
-    # Include unignored additions while developing the registry.  Exact-SHA
-    # evidence still refuses a dirty worktree, but the structural check should
-    # be able to catch a newly created oracle before it is staged.
     output = command(root, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"])
     return sorted(path for path in output.split("\0") if path)
 
@@ -214,7 +207,6 @@ def load_manifest(path: Path) -> Manifest:
 
 
 def matches(path: str, pattern: str) -> bool:
-    """Match POSIX repository paths without platform-specific glob behaviour."""
     return fnmatch.fnmatchcase(path, pattern) or PurePosixPath(path).match(pattern)
 
 
@@ -310,7 +302,6 @@ def write_json(path: Path, value: dict[str, Any]) -> None:
 
 
 def evidence_output(root: Path, output: Path) -> Path:
-    """Resolve a record path without allowing the recorder to dirty its source."""
     resolved = output.resolve() if output.is_absolute() else (root / output).resolve()
     try:
         relative = resolved.relative_to(root)
@@ -508,7 +499,7 @@ def self_test() -> None:
 
 
 def parser() -> argparse.ArgumentParser:
-    result = argparse.ArgumentParser(description=__doc__)
+    result = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     commands = result.add_subparsers(dest="action", required=True)
     commands.add_parser("verify", help="check the derived validation inventory")
     record = commands.add_parser("record", help="run one suite and create an exact-SHA result record")

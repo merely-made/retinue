@@ -1,5 +1,3 @@
-//! Relayed announces as both transport drivers handle them.
-
 use super::*;
 
 #[tokio::test(start_paused = true)]
@@ -14,7 +12,6 @@ async fn interface_removal_purges_return_paths_and_pending_relays() {
     for packet in [&lost, &kept] {
         ep.shared.learn_path(packet.destination, b.id(), 0, None);
     }
-    // The pending relay was heard on a, but its destination is still reachable on b.
     ep.shared.schedule_rebroadcast(a.id(), lost.clone(), 0);
     ep.shared.schedule_rebroadcast(b.id(), kept.clone(), 0);
     assert!(
@@ -110,7 +107,6 @@ async fn a_repeated_announce_over_the_hop_ceiling_is_remembered_before_it_is_cou
     announce.hops = MAX_HOPS - 1;
     route(&ep.shared, a.id(), announce.clone());
     assert_eq!(ep.routing_counters().hop_limit_dropped, 1);
-    // Without a live route the copy is a first sighting and reaches the relay gate again.
     ep.shared.forget_path(decoded.destination);
     route(&ep.shared, a.id(), announce);
     assert!(ep.route_to(decoded.destination).is_some(), "learned again");
@@ -141,6 +137,5 @@ async fn a_relay_leaves_on_every_permitted_interface_the_arrival_one_included() 
         assert_eq!(out.destination, decoded.destination);
     }
     assert!(c.outbound.queues.pop().is_none(), "not the access point");
-    // The desktop counts a transmission once (inventory row j, D23).
     assert_eq!(ep.routing_counters().forwarded_announces, 1);
 }

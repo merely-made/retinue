@@ -1,9 +1,5 @@
-//! Single packets, receipts, the packet filter, the inbound lanes and interface counters.
-
 use super::*;
 
-/// The outbound receipt table is bounded: past `SINGLE_RECEIPTS` the oldest receipt is
-/// culled and says so (RNS `Transport.py` 744-749).
 #[tokio::test]
 async fn the_oldest_receipt_is_culled_at_capacity() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0xB3; 64]));
@@ -22,8 +18,6 @@ async fn the_oldest_receipt_is_culled_at_capacity() {
     assert_eq!(oldest.delivery().await, SingleDelivery::Culled);
 }
 
-/// A packet addressed through another transport is filtered before local dispatch, even a
-/// link request naming one of our own destinations.
 #[tokio::test]
 async fn a_type_two_packet_for_another_transport_is_not_dispatched() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x65; 64]));
@@ -58,8 +52,6 @@ async fn a_type_two_packet_for_another_transport_is_not_dispatched() {
     );
 }
 
-/// A single packet heard twice, directly and from a relay, is delivered once; a transit
-/// packet heard twice is carried once.
 #[tokio::test]
 async fn repeated_single_and_transit_packets_are_filtered() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x67; 64]));
@@ -104,9 +96,6 @@ async fn repeated_single_and_transit_packets_are_filtered() {
     );
 }
 
-/// A link's packets count only on the link's own interface (`Link.py` 938-941,
-/// `Transport.py` 2573-2574). The copy refused elsewhere is not remembered as seen, so the
-/// same packet arriving on the right interface is still delivered (`Transport.py` 2585-2593).
 #[tokio::test]
 async fn link_data_counts_only_on_the_links_interface() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x67; 64]));
@@ -143,8 +132,6 @@ async fn link_data_counts_only_on_the_links_interface() {
     assert_eq!(&got, b"bound");
 }
 
-/// An endpoint with a resource session, the far end's link, and two IDENTIFYs from that
-/// end, already routed.
 fn identify_fixture(
     direction: LinkDirection,
 ) -> (
@@ -187,8 +174,6 @@ fn identify_fixture(
     (ep, iface, client, session)
 }
 
-/// A resource session keeps the first identity its peer proves; a later IDENTIFY does not
-/// replace it (`Link.py` 973-990), whether a request or a payload follows.
 #[tokio::test]
 async fn a_later_identify_does_not_replace_the_first() {
     let first = *PrivateIdentity::from_secret_bytes(&[0x6E; 64]).public();
@@ -205,7 +190,6 @@ async fn a_later_identify_does_not_replace_the_first() {
         .unwrap();
     assert_eq!(received.peer, Some(first));
 
-    // Only a responder takes an IDENTIFY (`Link.py` 973).
     for (direction, peer) in [
         (LinkDirection::Inbound, Some(first)),
         (LinkDirection::Outbound, None),
@@ -232,8 +216,6 @@ fn data_packet(seq: u8) -> Packet {
     single_packet(AddressHash::from_bytes([0x44; 16]), vec![seq])
 }
 
-/// The router drains data, then announces, then path requests, then burst-limited path
-/// requests, and only the last are marked ingress-limited (`Transport.py` 70-80).
 #[tokio::test]
 async fn inbound_lanes_drain_in_priority_order() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x50; 64]));
@@ -273,8 +255,6 @@ async fn inbound_lanes_drain_in_priority_order() {
     );
 }
 
-/// A full lane drops its own class only, counted per lane, and a path request from an
-/// interface in a path-request burst takes the ingress-limited lane.
 #[tokio::test]
 async fn a_full_lane_drops_only_its_own_class() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x52; 64]));
@@ -304,7 +284,6 @@ async fn a_full_lane_drops_only_its_own_class() {
     assert_eq!(stats.path_requests_rx, 10);
 }
 
-/// A stream reader waits for room in the data lane, but never in another.
 #[tokio::test]
 async fn only_the_data_lane_backpressures_a_sender() {
     let (tx, mut rx) = super::super::inbound_queue::channel();
@@ -334,7 +313,6 @@ async fn only_the_data_lane_backpressures_a_sender() {
     );
 }
 
-/// The interface counters see frames both ways, classified, with the carrier's state.
 #[tokio::test]
 async fn interface_counters_classify_traffic() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x55; 64]));
@@ -367,9 +345,6 @@ async fn interface_counters_classify_traffic() {
     assert!(alloc::format!("{c}").contains("\"ifac_violations\":1,"));
 }
 
-/// Frame failures are classified as stock does (`Transport.py` 1764-1794): an unflagged or
-/// wrongly keyed frame is an IFAC violation; a headerless one, or one past the MTU under the
-/// right key, is a protocol one.
 #[tokio::test]
 async fn frame_failures_are_classified_as_stock_does() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x55; 64]));
@@ -381,8 +356,6 @@ async fn frame_failures_are_classified_as_stock_does() {
     for frame in [plain.clone(), other.seal(&plain).unwrap()] {
         assert!(sink.deliver_frame(&frame).is_err());
     }
-    // Past the interface's MTU but under the right key: IFAC passes, then decoding fails.
-    // A wrongly keyed oversized frame is an IFAC violation, as stock checks IFAC first.
     let keyed = crate::ifac::Ifac::for_stream(Some("stats"), None).unwrap();
     let oversized = keyed.seal(&[0x00; crate::packet::MTU + 64]).unwrap();
     for frame in [vec![0x80, 0], oversized] {

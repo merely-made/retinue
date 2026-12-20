@@ -1,22 +1,3 @@
-"""Resource reject and cancel gate: each side stops promptly when the other refuses.
-
-RNS ends a transfer it will not finish with a sealed cancel naming the resource: RCL from
-the receiver (`Resource.reject`, `Resource.cancel`), ICL from the initiator. Four
-phases, each on its own link:
-
-  1. Retinue's accept hook refuses an RNS offer. RNS's Resource must conclude REJECTED
-     promptly, not time out.
-  2. RNS cancels its own transfer to Retinue part-way. Retinue's receive must end with
-     ConnectionAborted promptly, not at its 60 s timeout.
-  3. An RNS destination whose ACCEPT_APP callback refuses every Resource rejects a Retinue
-     publish. Retinue's publish must end with ConnectionAborted promptly.
-  4. A Retinue publish to that destination, now accepting, times out mid-transfer (RNS
-     holds its first part request back past the timeout). Retinue's cancel must end RNS's
-     receiving Resource as FAILED promptly, not after RNS's own retries run out.
-
-Build: cargo build -p retinue --examples --all-features --locked
-Run:   python -u interop_resource_cancel.py   (CARGO_TARGET_DIR as for the build)
-"""
 from __future__ import annotations
 
 import sys
@@ -28,10 +9,10 @@ from library_gate import RESOURCE_STATUS, Retinue, payload, start_rns, supervise
 TITLE = "RESOURCE REJECT AND CANCEL INTEROP"
 LENGTH = 600_000
 SEED = 0xCA2CE1
-SINK_SEED = bytes([0x5A] * 64)  # RNS_SINK_SEED in examples/library_oracle/main.rs
+SINK_SEED = bytes([0x5A] * 64)
 PAYLOAD = payload(LENGTH, SEED)
-PROMPT = 5.0  # seconds; every timeout in play is 60 s
-STALL = 1.5  # seconds RNS holds its first part request in phase 4; Retinue gives up at 0.4
+PROMPT = 5.0
+STALL = 1.5
 
 
 def main() -> int:
@@ -70,7 +51,6 @@ def main() -> int:
                 raise RuntimeError("no link to Retinue")
             return state["link"]
 
-        # Phase 1: Retinue rejects RNS's offer.
         print("phase 1: RNS offers, Retinue's accept hook refuses", flush=True)
         link = open_link()
         rejected = threading.Event()
@@ -88,7 +68,6 @@ def main() -> int:
         link.teardown()
         retinue.wait_for(r"PEER_CLOSED|HOLD_END .*", 10)
 
-        # Phase 2: RNS cancels part-way.
         print("phase 2: RNS sends, then cancels part-way", flush=True)
         link = open_link()
         canceled_at: dict[str, float] = {}
@@ -107,7 +86,6 @@ def main() -> int:
         link.teardown()
         retinue.wait_for(r"PEER_CLOSED|HOLD_END .*", 10)
 
-        # Phase 3: RNS rejects Retinue's publish.
         print("phase 3: Retinue publishes, RNS's accept callback refuses", flush=True)
         identity = RNS.Identity.from_bytes(SINK_SEED)
         sink = RNS.Destination(identity, RNS.Destination.IN, RNS.Destination.SINGLE,
@@ -133,8 +111,6 @@ def main() -> int:
             else:
                 incoming.set_resource_strategy(RNS.Link.ACCEPT_ALL)
                 incoming.set_resource_concluded_callback(receiver_concluded)
-                # Hold the first part request back past Retinue's publish timeout, so it
-                # gives up with the transfer accepted and nothing yet moved.
                 incoming.set_resource_started_callback(lambda _: time.sleep(STALL))
 
         sink.set_link_established_callback(sink_link)
@@ -147,7 +123,6 @@ def main() -> int:
         threading.Thread(target=announce_until_linked, daemon=True).start()
         publish = retinue.wait_for(r"PUBLISH_REJECTED (\w+) (\d+)|PUBLISH_UNEXPECTED_OK|MODE_ERR .*", 90)
 
-        # Phase 4: Retinue's publish times out part-way.
         print("phase 4: Retinue publishes and gives up part-way", flush=True)
         gave_up = retinue.wait_for(r"PUBLISH_GAVE_UP (\w+)|PUBLISH_UNEXPECTED_OK|MODE_ERR .*", 60)
         gave_up_at = time.monotonic()

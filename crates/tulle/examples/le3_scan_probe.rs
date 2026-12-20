@@ -1,8 +1,3 @@
-//! LE3 scan-physics receipt with one T114 listener and two V4 transmitters.
-//!
-//! Usage:
-//! `cargo run -p tulle --features serial-async --example le3_scan_probe -- COM10 COM6 COM7`
-
 use std::io;
 use std::time::Duration;
 
@@ -23,11 +18,7 @@ struct ProbePort {
 
 impl Drop for ProbePort {
     fn drop(&mut self) {
-        // Leave the firmware's outer session loop an explicit detach edge even
-        // when a receipt assertion returns early.
         let _ = self.port.set_dtr(false);
-        // The firmware samples DTR every 50 ms. Keep the handle and low edge
-        // alive across several samples before Windows closes the port.
         std::thread::sleep(Duration::from_millis(250));
     }
 }
@@ -48,17 +39,11 @@ impl ProbePort {
             }
             pending.extend_from_slice(&buffer[..read]);
         }
-        // Opening the CDC port can reset the board and emit its application
-        // banner. It proves identity to the operator, but it is not the answer
-        // to the first probe command.
         pending.clear();
         Ok(Self { port, pending })
     }
 
     async fn command(&mut self, command: &str) -> io::Result<()> {
-        // The firmware deliberately treats one USB packet as one probe. Keep
-        // the command and newline in the same host write so the CDC driver
-        // cannot expose a partial command at the channel boundary.
         let mut line = command.as_bytes().to_vec();
         line.push(b'\n');
         self.port.write_all(&line).await?;
@@ -122,8 +107,6 @@ async fn sender(
         profile,
         AirtimeBudget::new(60_000, 60_000),
         DirectPhySerialConfig {
-            // ESP32-S3 native USB does not gate on DTR. Leave it low so an
-            // aborted receipt cannot strand a board on a control-line edge.
             dtr: false,
             online_timeout: Duration::from_secs(12),
             transmit_timeout: Duration::from_secs(12),

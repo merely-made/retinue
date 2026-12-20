@@ -1,5 +1,3 @@
-//! Record encoding and decoding: framing, per-kind payloads, and the CRC-32 trailer.
-
 use super::*;
 
 impl ObservationRecord {

@@ -1,15 +1,3 @@
-//! Bounded, metadata-only radio observations.
-//!
-//! The wire format is deliberately independent of the recorder and carriers.  An
-//! event has a per-boot sequence; a gap is a separate record class and therefore
-//! never consumes an event sequence number.
-//!
-//! Every record is `magic:u8, version:u8, class:u8, length:u16` in big-endian,
-//! followed by the class body and a big-endian CRC-32/IEEE over the header and
-//! body. `length` is the complete record length, so trailing bytes are rejected.
-//! The checksum detects corruption; it does not authenticate a board or carrier.
-//! Unknown event kinds use all remaining body bytes as opaque payload.
-
 pub mod collection;
 pub mod owner;
 pub mod recorder;
@@ -90,8 +78,6 @@ pub enum ObservationKind {
     SleepStopped {
         cause: WakeCause,
     },
-    /// The owner can no longer certify the previous radio state. This is not
-    /// a hardware stop timestamp; causes are owner-defined and preserved raw.
     ContinuityLost {
         cause: u8,
     },

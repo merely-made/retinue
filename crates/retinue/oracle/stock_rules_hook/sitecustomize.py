@@ -1,13 +1,3 @@
-"""Set stock RNS's stamp switches to a named release's defaults, in every Python process.
-
-The live gate runners put this directory on PYTHONPATH with RETINUE_STOCK_RULES set, so a
-gate and any lxmd it starts load stock with those switches before reading their config.
-Stock's config can only switch stamping on, so this is the one way to turn it off.
-RETINUE_STOCK_COST, a number, sets every network stamp cost and value (destination, path
-request, link request) to it, so stock mines cheap stamps while still stamping and
-enforcing everything. Without RETINUE_STOCK_RULES this file does nothing.
-"""
-
 import os
 
 _RULES = {

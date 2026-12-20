@@ -1,100 +1,39 @@
-//! Voice clips as LXMF message fields.
-//!
-//! A recorded voice message is a [Pipit](https://crates.io/crates/pipit)
-//! clip: a self-describing block of encoded speech that names its own codec,
-//! sample rate and duration. This module carries one in an LXMF message and
-//! takes it back out again, checking at the boundary that what arrived is
-//! actually a clip and is intact.
-//!
-//! The split is deliberate. The clip is Pipit's, so a host with no radio
-//! stack can decode a voice message; the envelope is Outrider's, and no
-//! sender, recipient, timestamp or signature ever enters a clip.
-//!
-//! # Which field, and why the mode matters
-//!
-//! LXMF carries its fields in a MessagePack map keyed by number. Those
-//! numbers are not in any public prose, so they were taken the way
-//! outrider's v1 scope requires, from a capture: see
-//! `oracle/capture_fields.py`, which reads the stock client's public
-//! constants at runtime and then confirms the number on the wire by packing
-//! a real message. Audio is field 7, and its value is a two-element list of
-//! an audio mode and the encoded bytes.
-//!
-//! The mode is the part that decides whether riding that field is honest.
-//! The stock list is Codec2 and Opus, and Pipit is neither, so claiming one
-//! of those would hand a decoder something it would render as noise. But the
-//! same capture found **`AM_CUSTOM`**, a mode that means exactly "audio in a
-//! codec outside this list". That is what a Pipit clip is, so [`attach`](crate::voice::attach)
-//! writes it: the message reads as voice to any client, no client is invited
-//! to misdecode it, and the clip's own header says which codec it actually
-//! is.
-//!
-//! [`find_clip`](crate::voice::find_clip) still locates a clip by its own header rather than by field
-//! number, so two Retinue peers interoperate even if they never agree on a
-//! field at all.
-
 use pipit::{ClipHeader, Codec};
 use rmpv::Value;
 
 use crate::codec::LxmfPayload;
 
-/// Refuse a clip larger than this unless the caller says otherwise. Ten
-/// seconds of vocoded speech is about 3 KB, so this is generous for a voice
-/// message while still bounding what a stranger can make us hold.
 pub const DEFAULT_MAX_CLIP_BYTES: usize = 256 * 1024;
 
-/// The MessagePack field number a clip travels under.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FieldKey(pub u64);
 
 impl FieldKey {
-    /// The field stock LXMF carries audio in, observed as 7 by
-    /// `oracle/capture_fields.py` against LXMF 0.9.6 and re-confirmed against 1.1.1,
-    /// which added five fields (48, 49, 64, 65, 66) without moving any existing one.
     pub const AUDIO: Self = Self(crate::fields::AUDIO as u64);
 }
 
-/// The audio mode meaning "a codec outside the standard list", observed as
-/// 255 in the same capture.
-///
-/// Pipit clips are sent under this rather than under a Codec2 or Opus mode,
-/// because they are not those and a client should not try to decode them as
-/// though they were.
 pub const AM_CUSTOM: u8 = crate::fields::audio::CUSTOM;
 
-/// What a clip says about itself, read from its header without decoding any
-/// audio.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClipInfo {
     pub codec: Codec,
     pub sample_rate: u32,
     pub duration_ms: u32,
-    /// Length of the clip on the wire, header included.
     pub bytes: usize,
 }
 
-/// Why a clip could not be carried or recovered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum VoiceError {
-    /// The bytes are not a Pipit clip at all.
     #[error("not a pipit clip")]
     NotAClip,
-    /// A clip header that does not describe the bytes that followed it.
     #[error("clip header declares {declared} bytes but {actual} are present")]
     Truncated { declared: usize, actual: usize },
-    /// Larger than the caller allowed.
     #[error("clip is {bytes} bytes, over the {limit} byte limit")]
     TooLarge { bytes: usize, limit: usize },
-    /// The payload's fields are not a MessagePack map, so nothing can be
-    /// attached to them.
     #[error("message fields are not a map")]
     FieldsNotAMap,
 }
 
-/// Read a clip's header without decoding it.
-///
-/// This is the boundary check: it proves the bytes are a clip, that the
-/// header is one this build understands, and that the clip is not truncated.
 pub fn describe(clip: &[u8]) -> Result<ClipInfo, VoiceError> {
     let header = ClipHeader::parse(clip).map_err(|_| VoiceError::NotAClip)?;
     let declared = header.encoded_len();
@@ -112,10 +51,6 @@ pub fn describe(clip: &[u8]) -> Result<ClipInfo, VoiceError> {
     })
 }
 
-/// Attach a clip to a message under `key`, replacing anything already there.
-///
-/// The clip is checked before it is attached, so a malformed one never
-/// reaches the wire.
 pub fn attach(
     payload: &mut LxmfPayload,
     key: FieldKey,
@@ -124,7 +59,6 @@ pub fn attach(
     attach_bounded(payload, key, clip, DEFAULT_MAX_CLIP_BYTES)
 }
 
-/// [`attach`] with an explicit size ceiling.
 pub fn attach_bounded(
     payload: &mut LxmfPayload,
     key: FieldKey,
@@ -141,9 +75,6 @@ pub fn attach_bounded(
     let Value::Map(entries) = &mut payload.fields else {
         return Err(VoiceError::FieldsNotAMap);
     };
-    // Carry exactly the bytes the header accounts for: trailing slack is not
-    // part of the clip and has no business travelling. The two-element
-    // [mode, bytes] shape is what stock LXMF puts in an audio field.
     let carried = Value::Array(vec![
         Value::from(AM_CUSTOM),
         Value::Binary(clip[..info.bytes].to_vec()),
@@ -155,13 +86,6 @@ pub fn attach_bounded(
     Ok(info)
 }
 
-/// The audio at `key`, whatever codec it is in.
-///
-/// Returns the declared mode and the raw bytes, so a caller can tell a
-/// Codec2 message it cannot decode from one of ours rather than showing
-/// nothing at all. Accepts the stock two-element shape and a bare binary
-/// alike; the latter is not what this module writes, but a reader has no
-/// reason to be strict about it.
 pub fn audio_at(payload: &LxmfPayload, key: FieldKey) -> Option<(u8, &[u8])> {
     let Value::Map(entries) = &payload.fields else {
         return None;
@@ -170,7 +94,6 @@ pub fn audio_at(payload: &LxmfPayload, key: FieldKey) -> Option<(u8, &[u8])> {
     audio_value(value)
 }
 
-/// The stock `[mode, bytes]` pair, or a bare binary with no mode declared.
 fn audio_value(value: &Value) -> Option<(u8, &[u8])> {
     match value {
         Value::Array(items) if items.len() == 2 => {
@@ -181,20 +104,12 @@ fn audio_value(value: &Value) -> Option<(u8, &[u8])> {
     }
 }
 
-/// The clip at `key`, if there is a well-formed one there.
 pub fn clip_at(payload: &LxmfPayload, key: FieldKey) -> Option<(&[u8], ClipInfo)> {
     let (_, bytes) = audio_at(payload, key)?;
     let info = describe(bytes).ok()?;
     Some((&bytes[..info.bytes], info))
 }
 
-/// The first well-formed clip in the message, whatever number it arrived
-/// under.
-///
-/// A clip identifies itself, so this works without the two sides having
-/// agreed a field number. Fields that are not clips are passed over rather
-/// than refused: an LXMF message may legitimately carry telemetry, an image,
-/// or anything else beside the voice.
 pub fn find_clip(payload: &LxmfPayload) -> Option<(FieldKey, &[u8], ClipInfo)> {
     let Value::Map(entries) = &payload.fields else {
         return None;
@@ -207,7 +122,6 @@ pub fn find_clip(payload: &LxmfPayload) -> Option<(FieldKey, &[u8], ClipInfo)> {
     })
 }
 
-/// Remove the clip at `key`, returning whether one was there.
 pub fn detach(payload: &mut LxmfPayload, key: FieldKey) -> bool {
     let Value::Map(entries) = &mut payload.fields else {
         return false;
@@ -217,7 +131,6 @@ pub fn detach(payload: &mut LxmfPayload, key: FieldKey) -> bool {
     entries.len() != before
 }
 
-/// LXMF field keys are numbers; anything else is not one of ours.
 fn key_of(value: &Value) -> Option<FieldKey> {
     value.as_u64().map(FieldKey)
 }
@@ -227,8 +140,6 @@ mod tests {
     use super::*;
     use crate::codec::{decode, prepare};
 
-    /// A short spoken-sounding clip through the vocoder, which is the shape a
-    /// LoRa voice drop actually takes.
     fn clip() -> Vec<u8> {
         let pcm: Vec<i16> = (0..8_000)
             .map(|i| {
@@ -268,7 +179,6 @@ mod tests {
 
     #[test]
     fn a_clip_is_found_without_agreeing_a_field_number() {
-        // The receiving side never learns which number the sender chose.
         let clip = clip();
         let mut payload = payload();
         attach(&mut payload, FieldKey(1234), &clip).unwrap();
@@ -295,8 +205,6 @@ mod tests {
 
     #[test]
     fn a_clip_survives_the_message_codec() {
-        // The carriage claim end to end: attach, sign, encode, decode, and
-        // the clip comes back byte for byte.
         let clip = clip();
         let mut payload = payload();
         attach(&mut payload, FieldKey(7), &clip).unwrap();
@@ -311,7 +219,6 @@ mod tests {
 
     #[test]
     fn a_decoded_clip_still_renders_speech() {
-        // Proves the bytes that crossed the wire are audio, not just equal.
         let clip = clip();
         let mut payload = payload();
         attach(&mut payload, FieldKey(7), &clip).unwrap();
@@ -331,8 +238,6 @@ mod tests {
 
     #[test]
     fn a_half_rate_clip_carries_and_identifies_itself() {
-        // Codec ids travel in the clip header, so a new codec needs nothing
-        // from this module. Proving that rather than assuming it.
         let pcm: Vec<i16> = (0..8_000)
             .map(|i| {
                 let t = i as f32 / 8000.0;
@@ -355,7 +260,6 @@ mod tests {
         let (_, out) = pipit::decode_clip(bytes).unwrap();
         assert_eq!(out.len(), pcm.len());
 
-        // A third of the airtime of the full-rate vocoder, over the air.
         let full = pipit::encode_clip(&pcm, pipit::ClipParams::lpc10()).unwrap();
         assert!(
             clip.len() < full.len() * 7 / 10,
@@ -367,8 +271,6 @@ mod tests {
 
     #[test]
     fn a_clip_travels_in_the_stock_audio_shape() {
-        // Field 7 with a two-element [mode, bytes] value, which is what the
-        // capture observed stock LXMF writing.
         let clip = clip();
         let mut payload = payload();
         attach(&mut payload, FieldKey::AUDIO, &clip).unwrap();
@@ -391,12 +293,8 @@ mod tests {
 
     #[test]
     fn a_stock_codec2_message_is_seen_but_not_claimed() {
-        // The case that decides whether riding field 7 is honest. A stock
-        // audio message must be recognisable as audio, so a client can say
-        // what it is, while never being mistaken for a clip we can decode.
         let mut payload = payload();
         if let Value::Map(entries) = &mut payload.fields {
-            // AM_CODEC2_2400 is mode 8 per the capture.
             entries.push((
                 Value::from(7u64),
                 Value::Array(vec![Value::from(8u8), Value::Binary(vec![0xAB; 64])]),
@@ -416,7 +314,6 @@ mod tests {
 
     #[test]
     fn a_bare_binary_is_still_readable() {
-        // Written by nothing here, but a reader has no reason to refuse it.
         let clip = clip();
         let mut payload = payload();
         if let Value::Map(entries) = &mut payload.fields {
@@ -469,7 +366,6 @@ mod tests {
             })
         ));
 
-        // Nothing partial was left behind by any of the refusals.
         assert!(find_clip(&payload).is_none());
     }
 
@@ -489,9 +385,7 @@ mod tests {
     fn a_hostile_field_is_not_mistaken_for_a_clip() {
         let mut payload = payload();
         if let Value::Map(entries) = &mut payload.fields {
-            // Right magic, nothing behind it.
             entries.push((Value::from(5u64), Value::Binary(b"PIPIT".to_vec())));
-            // Right magic and a header promising far more than it carries.
             let mut lying = b"PIPIT\x01\x02\x00".to_vec();
             lying.extend_from_slice(&8000u32.to_le_bytes());
             lying.extend_from_slice(&180u16.to_le_bytes());

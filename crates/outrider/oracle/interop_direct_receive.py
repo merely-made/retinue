@@ -1,9 +1,3 @@
-"""Outrider sends one direct message to pinned stock LXMF.
-
-The stock side is used strictly as a public-API oracle. Receipt through its
-delivery callback is the acceptance result.
-"""
-
 from __future__ import annotations
 
 import atexit
@@ -112,7 +106,7 @@ def main() -> int:
         router.register_delivery_callback(on_delivery)
         destination.announce()
 
-        complete.wait(timeout=300)  # after stock's stamped announce
+        complete.wait(timeout=300)
         try:
             process.wait(timeout=10)
         except subprocess.TimeoutExpired:

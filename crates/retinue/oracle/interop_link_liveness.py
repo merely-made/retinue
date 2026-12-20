@@ -1,25 +1,3 @@
-"""Link liveness gate: idle links both ways survive, then carry a 431-byte request.
-
-Retinue (`library_oracle liveness`) opens a resource link to a stock RNS destination, and
-RNS opens one to Retinue's. Both links are then left idle for HOLD seconds. RNS keeps a
-link only while it hears from the peer: as initiator it expects answers to its keepalives,
-as responder it expects the initiator's keepalives, both at intervals derived from the RTT
-the initiator reports. After the hold, each side sends a request that packs to exactly
-431 bytes, RNS's link MDU at MTU 500, and each answers by echoing the data.
-
-Must hold: neither link closes during the hold (RNS's closed callbacks stay silent and both
-links are ACTIVE when the requests go out); keepalives crossed the wire in both directions;
-Retinue's 431-byte request is answered with its echo; RNS's 431-byte request reaches
-Retinue as one packet and its echo comes back as one packet (`IN_RESPOND Data`); the
-Retinue process exits zero.
-
-Before link liveness, Retinue sent no keepalives, answered none and reported a fixed 0.05 s
-RTT: RNS tore both links down within about half a minute. Before the 431-byte MDU, Retinue
-refused its own request and answered RNS's with a Resource.
-
-Build: cargo build -p retinue --examples --all-features --locked
-Run:   python -u interop_link_liveness.py   (CARGO_TARGET_DIR as for the build)
-"""
 from __future__ import annotations
 
 import sys
@@ -31,10 +9,9 @@ from library_gate import Retinue, payload, start_rns, supervise, verdict
 TITLE = "LINK LIVENESS INTEROP"
 HOLD = 90
 SEED = 0x7C4
-LIVENESS_SEED = bytes([0x5C] * 64)  # RNS_LIVENESS_SEED in examples/library_oracle/main.rs
-RETINUE_SEED = bytes([0x47] * 64)  # IDENTITY_SEED in examples/library_oracle/main.rs
+LIVENESS_SEED = bytes([0x5C] * 64)
+RETINUE_SEED = bytes([0x47] * 64)
 LINK_MDU = 431
-# fixarray(3) + float64 time (9) + bin8 path hash (18) + bin16 header (3) = 31 bytes.
 RNS_DATA = payload(LINK_MDU - 31, SEED ^ 0x55)
 
 
@@ -106,7 +83,7 @@ def main() -> int:
         if inbound is None:
             print("Retinue's link never reached RNS", flush=True)
             return 1
-        time.sleep(1)  # the initiator's RTT packet activates the inbound link
+        time.sleep(1)
         print(f"  RNS: inbound link RTT {inbound.rtt}, keepalive {inbound.keepalive:.1f} s; "
               f"outbound keepalive {outbound.keepalive:.1f} s", flush=True)
 

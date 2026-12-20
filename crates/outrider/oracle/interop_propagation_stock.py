@@ -1,9 +1,3 @@
-"""Drive pinned stock LXMF through a stock propagation node over Retinue.
-
-This establishes the public-API workflow before Outrider captures and
-implements either side of the propagation session.
-"""
-
 from __future__ import annotations
 
 import atexit
@@ -178,7 +172,7 @@ def main() -> int:
     threading.Thread(target=pump_daemon, daemon=True).start()
     exit_code = 1
     try:
-        if not node_seen.wait(timeout=240):  # lxmd mines a 1.6.2 destination stamp first
+        if not node_seen.wait(timeout=240):
             print("stock learned propagation node: FAIL")
             return 1
         node_hash = state["node"]

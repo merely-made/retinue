@@ -1,5 +1,3 @@
-//! Answering and budgeting path requests.
-
 use super::*;
 use crate::endpoint::paths::{PATH_REQUEST_GATE, PATH_TABLE_CAPACITY};
 use crate::endpoint::{
@@ -7,8 +5,6 @@ use crate::endpoint::{
 };
 use crate::packet::HeaderType;
 
-/// A path request for one of our destinations is answered once per tag, on the interface
-/// it came in on only. Tagless requests and requests relayed past one hop are ignored.
 #[tokio::test]
 async fn a_path_request_is_answered_once_on_its_own_interface() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x64; 64]));
@@ -42,7 +38,6 @@ async fn a_path_request_is_answered_once_on_its_own_interface() {
     assert!(take(&a).is_none() && take(&b).is_none());
     assert_eq!(ep.routing_counters().filtered_packets, 3);
 
-    // The three-field form a transport-enabled RNS sends still names its tag.
     let mut from_transport = request(4);
     from_transport.payload.splice(16..16, [0xEE; 16]);
     route(&ep.shared, b.id(), from_transport);
@@ -58,7 +53,6 @@ async fn answers_a_path_request_for_an_owned_destination() {
     let dest = name.destination_hash(ep.identity());
     ep.register(name, b"hello");
 
-    // Registration broadcasts a spontaneous announce (context 0); drain it.
     let first = tokio::time::timeout(Duration::from_secs(1), iface.next_outbound())
         .await
         .expect("registration announce")
@@ -66,14 +60,12 @@ async fn answers_a_path_request_for_an_owned_destination() {
     assert_eq!(first.packet_type, PacketType::Announce);
     assert_eq!(first.context, 0, "a spontaneous announce has context 0");
 
-    // A peer requests a path to our destination.
     let sink = iface.sink();
     assert!(sink.deliver(crate::path::path_request(
         dest,
         &[0x77; crate::path::TAG_LEN]
     )));
 
-    // We answer with a path response: an announce for that destination, context 0x0b.
     let resp = tokio::time::timeout(Duration::from_secs(1), iface.next_outbound())
         .await
         .expect("path response emitted")
@@ -81,7 +73,6 @@ async fn answers_a_path_request_for_an_owned_destination() {
     assert_eq!(resp.packet_type, PacketType::Announce);
     assert_eq!(resp.context, crate::path::CTX_PATH_RESPONSE);
     assert_eq!(resp.destination, dest);
-    // It is a valid announce that reconstructs to our destination and app data.
     let decoded = Announce::decode(&resp).expect("valid announce");
     assert_eq!(decoded.destination, dest);
     assert_eq!(decoded.app_data, b"hello");
@@ -99,13 +90,10 @@ async fn ignores_a_path_request_for_an_unknown_destination() {
         &[0; crate::path::TAG_LEN]
     )));
 
-    // We own nothing, hold no cache, so we stay silent.
     let got = tokio::time::timeout(Duration::from_millis(200), iface.next_outbound()).await;
     assert!(got.is_err(), "no response for an unknown destination");
 }
 
-/// Repeated asking for the same destination broadcasts once, and a different destination
-/// is unaffected.
 #[tokio::test]
 async fn a_path_request_is_rate_limited_per_destination() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[11u8; 64]));
@@ -139,14 +127,10 @@ async fn a_path_request_is_rate_limited_per_destination() {
         "the suppressed repeat put nothing on the air"
     );
 
-    // Past the floor, asking again is allowed: a destination that never answered must be
-    // askable later, or one lost response becomes permanent.
     tokio::time::sleep(PATH_REQUEST_MIN_INTERVAL + Duration::from_millis(20)).await;
     assert!(ep.request_path(wanted), "the floor expires");
 }
 
-/// A flood of unique destinations, which the per-destination floor never sees repeat, is
-/// held to the global cap, and refused requests do not grow the budget table.
 #[tokio::test]
 async fn fabricated_unique_destinations_hit_the_global_path_request_cap() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[12u8; 64]));
@@ -169,7 +153,6 @@ async fn fabricated_unique_destinations_hit_the_global_path_request_cap() {
         "refused requests must not grow the budget table",
     );
 
-    // The cap is a window, not a lifetime total: once it slides, asking resumes.
     tokio::time::sleep(PATH_REQUEST_MIN_INTERVAL + Duration::from_millis(20)).await;
     assert!(
         ep.request_path(AddressHash::from_bytes([0xEE; 16])),
@@ -177,8 +160,6 @@ async fn fabricated_unique_destinations_hit_the_global_path_request_cap() {
     );
 }
 
-/// An announce for a destination whose path we asked for in the last 45 s is not held
-/// behind an ingress burst (`Transport.py` 1815-1821).
 #[tokio::test]
 async fn a_requested_destination_is_not_held_behind_a_burst() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x66; 64]));
@@ -216,7 +197,6 @@ async fn next(iface: &mut Interface, within: Duration) -> Option<Packet> {
         .flatten()
 }
 
-/// A transport that learns from `source` but relays nothing, so only answers leave.
 fn quiet_transport(seed: u8, requesters: Vec<InterfaceId>) -> Endpoint {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[seed; 64]));
     ep.set_routing_policy(RoutingPolicy {
@@ -238,8 +218,6 @@ fn request(target: AddressHash, tag: u8) -> Packet {
     crate::path::path_request(target, &[tag; crate::path::TAG_LEN])
 }
 
-/// A transport answers from the announce behind a live route, after the grace, on the
-/// requesting interface only, as a path response through itself (`Transport.py` 3486-3519).
 #[tokio::test(start_paused = true)]
 async fn a_transport_answers_from_its_announce_cache() {
     let ep = quiet_transport(0x70, vec![]);
@@ -262,14 +240,11 @@ async fn a_transport_answers_from_its_announce_cache() {
     assert!(next(&mut source, Duration::from_secs(5)).await.is_none());
     assert_eq!(ep.routing_counters().path_requests_answered, 1);
 
-    // An ordinary node keeps quiet.
     ep.set_routing_policy(RoutingPolicy::none());
     route(&ep.shared, asker.id(), request(announce.destination, 2));
     assert!(next(&mut asker, Duration::from_secs(5)).await.is_none());
 }
 
-/// Requesters on two interfaces inside one grace are both answered: the later answer holds
-/// the earlier one back rather than replacing it (`Transport.py` 811-819, 3511-3516).
 #[tokio::test(start_paused = true)]
 async fn concurrent_requesters_are_each_answered() {
     let ep = quiet_transport(0x7E, vec![]);
@@ -287,7 +262,6 @@ async fn concurrent_requesters_are_each_answered() {
     assert_eq!(ep.routing_counters().path_requests_answered, 2);
 }
 
-/// A route with no cached announce still counts as known: no search goes out (3462-3466).
 #[tokio::test(start_paused = true)]
 async fn a_known_route_is_never_searched_for() {
     let ep = quiet_transport(0x6E, vec![]);
@@ -301,9 +275,6 @@ async fn a_known_route_is_never_searched_for() {
     assert_eq!(ep.routing_counters().path_requests_searched, 0);
 }
 
-/// No answer leads back where the request came from: a route learned on the same roaming
-/// interface, or one through the requesting transport (`Transport.py` 3468-3484). A roaming
-/// requester otherwise waits 1.5 s more.
 #[tokio::test(start_paused = true)]
 async fn answers_never_point_back_at_the_requester() {
     let ep = quiet_transport(0x72, vec![]);
@@ -328,9 +299,6 @@ async fn answers_never_point_back_at_the_requester() {
     assert!(tokio::time::Instant::now() - asked >= Duration::from_millis(1_900));
 }
 
-/// A request for an unknown destination heard on a gateway interface is searched for on the
-/// others, with its tag and our transport id; a second requester joins the first, and the
-/// announce goes back to both at once (`Transport.py` 1862-1884, 2430-2455, 3528-3583).
 #[tokio::test(start_paused = true)]
 async fn a_gateway_request_is_searched_and_answered_on_arrival() {
     let ep = quiet_transport(0x75, vec![]);
@@ -369,8 +337,6 @@ async fn a_gateway_request_is_searched_and_answered_on_arrival() {
     assert_eq!(ep.routing_counters().path_requests_searched, 1);
 }
 
-/// FULL interfaces do not search unless `recursive` is set; BOUNDARY searches BOUNDARY and
-/// GATEWAY only (`Transport.py` 3420-3436).
 #[tokio::test(start_paused = true)]
 async fn the_requesting_mode_decides_the_search() {
     let ep = quiet_transport(0x77, vec![]);
@@ -408,8 +374,6 @@ async fn the_requesting_mode_decides_the_search() {
     assert_eq!(ep.routing_counters().path_requests_searched, 2);
 }
 
-/// Egress control withholds recursive requests past its rate, and a burst of requests on an
-/// interface flags it and stops it starting searches (`Interface.py` 213-250).
 #[tokio::test]
 async fn path_request_rates_limit_both_ways() {
     let ep = quiet_transport(0x7A, vec![]);
@@ -457,8 +421,6 @@ async fn path_request_rates_limit_both_ways() {
     );
 }
 
-/// Spawned TCP interfaces carry the listener's path-request policy (RNS copies the rates and
-/// `recursive_prs`, `TCPInterface.py` 587-650; its `IN` flag is never read in 1.5.7).
 #[tokio::test]
 async fn spawned_interfaces_inherit_the_path_request_policy() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x7B; 64]));
@@ -491,7 +453,6 @@ async fn spawned_interfaces_inherit_the_path_request_policy() {
     assert_eq!(ep.shared.iface_policy(id).path_requests, path_requests);
 }
 
-/// A forgotten route takes its cached announce with it.
 #[tokio::test]
 async fn the_announce_cache_follows_the_route() {
     let ep = quiet_transport(0x7C, vec![]);
@@ -509,7 +470,6 @@ async fn the_announce_cache_follows_the_route() {
     ep.shared.forget_path(announce.destination);
     assert!(ep.shared.discovery.announces.lock().unwrap().is_empty());
 
-    // Evicted from a full table, a route drops its announce at once.
     for seed in 0x60..0x60 + PATH_TABLE_CAPACITY as u8 + 1 {
         route(&ep.shared, iface.id(), peer_announce(seed, "filler").0);
     }

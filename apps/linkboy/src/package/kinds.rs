@@ -1,10 +1,7 @@
-//! Board, processor, route, and part vocabulary plus flash ranges.
-
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-/// A carrier-board family, not a processor family.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum BoardFamily {
@@ -35,7 +32,6 @@ impl fmt::Display for BoardFamily {
     }
 }
 
-/// Processor identities that a loader can prove for the first two routes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ProcessorKind {
@@ -52,7 +48,6 @@ impl fmt::Display for ProcessorKind {
     }
 }
 
-/// The concrete transport route an executor will use.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum FlashRoute {
@@ -70,7 +65,6 @@ impl FlashRoute {
         }
     }
 
-    /// UF2 is a file-copy protocol implemented here, not an unpinned shell helper.
     pub fn uses_builtin_writer(&self) -> bool {
         matches!(self, Self::Uf2MassStorage)
     }
@@ -99,18 +93,13 @@ pub enum PayloadFormat {
     RawBinary,
 }
 
-/// The job a part performs in a sparse image. The manifest order is also the write order.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum FirmwarePartKind {
     Bootloader,
     PartitionTable,
     Application,
-    /// A vendor's merged ESP32-S3 image (bootloader, partition table and application in one
-    /// file), written at flash offset 0.
     MergedImage,
-    /// A further vendor image written after a merged image at an offset the manifest states,
-    /// such as Meshtastic's OTA and filesystem images.
     AdditionalImage,
 }
 
@@ -144,7 +133,6 @@ impl fmt::Display for StateImpact {
     }
 }
 
-/// A half-open byte range in target flash.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FlashRange {

@@ -1,15 +1,3 @@
-"""IFAC full-size frame gate: stock RNS TCPServerInterface with IFAC <-> Retinue Endpoint.
-
-A 431-byte link packet is 499 bytes logical, so 515 on the wire at ifac_size 128 and 563
-at 512; a Resource part (450 logical, Resource.py 344) is 514 at 512. Both are past the
-bare 500-byte MTU, so a deframer capped there drops them.
-Run once per size; each run must hold on stock's own state:
-  * the RNS sender's 64 KiB Resource reaches COMPLETE (Retinue proved every part);
-  * RNS's 431-byte link packet receipt reaches DELIVERED (Retinue proved it);
-  * RNS's resource-concluded callback gets Retinue's 64 KiB Resource intact.
-
-Run: python -u interop_ifac_resource.py   (CARGO_TARGET_DIR as for the build)
-"""
 from __future__ import annotations
 
 import os
@@ -31,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 EXAMPLE = "ifac_resource"
 CONFIG_ENV = "RETINUE_IFAC_GATE_CONFIG_DIR"
-NETWORK_NAME = "retinue-ifac-carrier"  # examples/ifac_resource.rs
+NETWORK_NAME = "retinue-ifac-carrier"
 PASSPHRASE = "full-size-frames"
 RESOURCE_LEN = 64 * 1024
 LINK_MDU = 431
@@ -52,7 +40,6 @@ def free_port() -> int:
 
 
 class Example:
-    """The running Retinue example and its captured output."""
 
     def __init__(self, args: list[str]) -> None:
         print(f"Retinue: {EXAMPLE} {' '.join(args)}", flush=True)
@@ -91,7 +78,6 @@ class Example:
 
 
 def start_stock_server(port: int, ifac_bits: int | None):
-    """A fresh stock RNS whose only interface is an IFAC TCPServerInterface on `port`."""
     import RNS
 
     require_rns(RNS.__version__)
@@ -132,7 +118,6 @@ def peer(bits: int) -> int:
             back_done.set()
 
         def established(link):
-            # The gate sends one Resource, even if stock reports link establishment twice.
             with send_lock:
                 if state.get("resource") is not None:
                     print(f"  RNS: additional link-established notification {link.link_id.hex()}",
@@ -202,8 +187,6 @@ def peer(bits: int) -> int:
 
 
 def supervise(script: str, title: str, runs: list[list[str]], timeout: float) -> int:
-    """Run `script --peer ARGS` once per entry, each with a private RNS config directory."""
-    # Build before any network timeout starts.
     subprocess.run(["cargo", "build", "--quiet", "-p", "retinue", "--example", EXAMPLE],
                    cwd=REPO, check=True)
     failed = []

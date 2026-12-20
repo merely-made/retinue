@@ -1,11 +1,8 @@
-//! Public, board-local labels. Independent of radio addresses and host identities.
-
 use super::Settings;
 use radio_face::Text;
 
 pub const MAX_NAME_LEN: usize = 16;
 
-/// A displayable name with no control bytes or silent truncation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DeviceName(Text<MAX_NAME_LEN>);
 
@@ -34,7 +31,6 @@ pub enum NameCommand {
 }
 
 impl NameCommand {
-    /// Recognize invalid name commands too, so they never become radio data.
     pub fn parse(packet: &[u8]) -> Option<Self> {
         let line = packet
             .strip_suffix(b"\r\n")

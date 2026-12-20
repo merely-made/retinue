@@ -1,5 +1,3 @@
-//! Persist a public device label through the existing verified settings journal.
-
 use radio_hand::{
     link::HostLink,
     settings::{

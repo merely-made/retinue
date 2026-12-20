@@ -1,8 +1,3 @@
-//! UI-neutral owner flow for a future graphical face.
-//!
-//! The flow owns page transitions and the approved plan. A renderer can observe the state and
-//! feed executor events back here without reconstructing flashing policy or mutating the plan.
-
 use crate::device::DeviceObservation;
 use crate::executor::{FlashEvent, RecoveryFacts};
 use crate::package::FlashPackage;
@@ -59,8 +54,6 @@ impl OwnerFlow {
         self.package.as_ref()
     }
 
-    /// The approved plan is immutable through this flow. A renderer receives a shared view and
-    /// can only advance it through the explicit review and event methods below.
     pub fn approved_plan(&self) -> Option<&FlashPlan> {
         self.plan.as_ref()
     }
@@ -122,7 +115,6 @@ impl OwnerFlow {
         Ok(())
     }
 
-    /// Move to installation and return the exact approved inputs for `execute_plan`.
     pub fn begin_install(&mut self) -> Result<(&FlashPlan, &FlashPackage), FlowError> {
         if self.stage != OwnerStage::PrepareDevice {
             return Err(FlowError::WrongStage {
@@ -137,8 +129,6 @@ impl OwnerFlow {
         Ok((plan, package))
     }
 
-    /// Feed one executor event into the owner flow. Terminal events create the only state from
-    /// which a UI may present completion or recovery actions.
     pub fn apply_event(&mut self, event: &FlashEvent) {
         match event {
             FlashEvent::Complete { receipt } => {

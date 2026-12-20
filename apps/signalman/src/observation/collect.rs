@@ -1,7 +1,3 @@
-//! A finite, read-only collection pass over an exclusively held diagnostic link.
-//! The caller chooses admission and page budgets and supplies host receipt time.
-//! The initial newest sequence is the target; a later overwrite may return a
-//! larger loss range. Raw gap records are retained unchanged, never clipped.
 use super::{Admission, BUNDLE_VERSION, CarrierKind, ObservationBundle, ProfileEntry};
 use radio_hand::observation::ObservationRecord;
 use std::io;
@@ -15,8 +11,6 @@ pub struct Capture {
     pub bundle: ObservationBundle,
     pub initial: CursorReply,
     pub last: CursorReply,
-    /// Reached the initial sequence ceiling, possibly through a later explicit
-    /// overwrite gap. This does not certify complete radio coverage.
     pub reached_target: bool,
 }
 
@@ -65,9 +59,6 @@ pub async fn capture<T: AsyncRead + AsyncWrite + Unpin>(
     .await
 }
 
-/// The cancellable form used by an interactive owner. Cancellation is checked
-/// between bounded request/reply exchanges; dropping the caller then retires
-/// the exclusive serial session.
 pub async fn capture_while<T: AsyncRead + AsyncWrite + Unpin>(
     client: &mut ObservationClient<T>,
     device: &[u8],

@@ -1,12 +1,3 @@
-"""Endpoint stream gate: retinue's Endpoint exposes a link as an AsyncRead/AsyncWrite
-stream, and RNS exchanges raw link data over it.
-
-This is the shape mere's Transport trait needs. RNS links to retinue's announced /stream
-destination, sends raw link packets, and reads retinue's echo. This qualifies the
-best-effort bilateral stream, not the reliable Channel/Buffer path.
-
-Run from the oracle/ directory:  ./.venv/Scripts/python.exe -u interop_endpoint_stream.py
-"""
 from __future__ import annotations
 import atexit, re, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
@@ -59,7 +50,6 @@ def main() -> int:
                         print(f"  RNS: received {bytes(message)!r}")
                         done.set()
                     lk.set_packet_callback(on_packet)
-                    # Raw bilateral link data, the lane mere uses (not RNS Channel/Buffer).
                     RNS.Packet(lk, MESSAGE).send()
                     print(f"  RNS: sent {MESSAGE!r}")
                 link.set_link_established_callback(est)

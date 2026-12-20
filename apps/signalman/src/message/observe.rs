@@ -1,5 +1,3 @@
-//! Station events and send results reduced to message events.
-
 use outrider::LxmfPayload;
 use postilion::{Event, Sent};
 use retinue::endpoint::PayloadMode;
@@ -8,12 +6,6 @@ use super::{
     Message, MessageError, MessageEvent, MessageId, MessagePeer, MessageStatus, QueuedReason,
 };
 
-/// A station event reduced to Signalman's correspondence vocabulary.
-///
-/// Peer discovery remains a radio fact rather than a message, and a refused
-/// frame remains visible without manufacturing a conversation record.
-// Incoming carries the full message event inline: observations are handed straight to the
-// store and the face, and a per-message Box buys nothing at this rate.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug)]
 pub enum MessageObservation {
@@ -42,10 +34,6 @@ pub fn observe_station_event(
     }
 }
 
-/// Convert an authenticated Postilion receive event into a replay event.
-///
-/// Postilion has already checked the LXMF signature against the sender's
-/// announced identity, so any stock message is accepted as it stands.
 pub fn incoming_event(
     event: &Event,
     local: MessagePeer,
@@ -72,8 +60,6 @@ pub fn incoming_event(
     ))
 }
 
-/// A direct receive fact for a payload whose sender and message hash the
-/// caller's transport proved.
 pub fn incoming_payload_event(
     payload: &LxmfPayload,
     authenticated_sender: MessagePeer,
@@ -90,8 +76,6 @@ pub fn incoming_payload_event(
     }
 }
 
-/// The same authenticated payload after a propagation fetch. This keeps the
-/// visible receipt distinct from direct delivery.
 pub fn fetched_payload_event(
     payload: &LxmfPayload,
     authenticated_sender: MessagePeer,

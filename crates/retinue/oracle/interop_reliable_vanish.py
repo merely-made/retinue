@@ -1,18 +1,3 @@
-"""Vanished-peer gate (review #15): Retinue closes a reliable link whose RNS peer dies.
-
-Stock RNS links to Retinue's reliable destination, identifies, and reads a long stream
-that Retinue writes through its reliable Endpoint stream, using only public RNS APIs
-(`RNS.Link`, `Link.get_channel`, `RNS.Buffer.create_reader`). Once RNS has read part of
-the stream, this driver kills the RNS process outright, so it sends no link close and
-proves nothing more.
-
-Must hold: RNS read stream bytes before the kill; Retinue's reader then fails with
-`TimedOut` (its channel gave each packet RNS's five tries and closed the link) rather
-than waiting forever; the link is gone from Retinue's facts; Retinue exits zero.
-
-Build: cargo build -p retinue --examples --all-features --locked
-Run:   python -u interop_reliable_vanish.py   (CARGO_TARGET_DIR as for the build)
-"""
 from __future__ import annotations
 
 import os
@@ -33,7 +18,6 @@ MIDSTREAM = 8 * 1024
 
 
 def peer() -> int:
-    """The stock RNS side: link in, read Retinue's stream until killed."""
     import RNS
 
     require_rns(RNS.__version__)
@@ -91,7 +75,7 @@ def peer() -> int:
 
     RNS.Transport.register_announce_handler(Linker())
     print("RNS_WAITING", flush=True)
-    time.sleep(120)  # The driver kills this process long before.
+    time.sleep(120)
     return 1
 
 
@@ -158,7 +142,7 @@ def main() -> int:
         if midstream is None:
             print("RELIABLE VANISH INTEROP: FAIL")
             return 1
-        rns.kill()  # No link close, no more proofs: the peer is simply gone.
+        rns.kill()
         rns.wait(timeout=10)
         killed_at = time.monotonic()
 

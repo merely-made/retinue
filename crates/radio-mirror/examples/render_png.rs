@@ -1,8 +1,3 @@
-//! Renders one screen to a PNG from JSON status documents.
-//!
-//! cargo run -p radio-mirror --features png --example render_png -- \
-//!     <surface> <screen> <local.json> <host.json|-> <out.png> [mono|receipt]
-
 use std::{error::Error, fs, path::PathBuf};
 
 use radio_mirror::{input, mono_theme, names, receipt_theme, render_png};

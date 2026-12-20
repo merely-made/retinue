@@ -35,16 +35,12 @@ path = "src/bin/signalman-control-configure.rs"
 
 [features]
 portable-scenes = ["dep:sceno", "dep:sceno-backdrops"]
-# Comms presentation and queue adapter over the application's message journal,
-# carried by a stock companion radio that holds the keys. The companion frame types
-# live in src/radio_comms/companion (formerly the sennet and tucket crates).
 comms = ["dep:comms", "dep:async-trait", "dep:tempfile", "dep:getrandom", "dep:serial2-tokio"]
 
 [dependencies]
 tempfile = { version = "3", optional = true }
 async-trait = { version = "0.1", optional = true }
 serial2-tokio = { version = "0.1.24", optional = true }
-# The shared presentation vocabulary lives in Murm, the peer repository.
 comms = { package = "mere-comms", version = ">=0.0.1", git = "https://github.com/merely-made/murm.git", branch = "main", optional = true }
 hex = "0.4"
 getrandom = { version = "0.4", optional = true }

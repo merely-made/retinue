@@ -1,6 +1,3 @@
-//! Versioned store snapshots. Version 2 keeps each entry's stamp and stamp value and the
-//! processed transient ids; version 1 (messages only) still restores.
-
 use rmpv::Value;
 
 use super::msgpack::{decode_one, encode_value};
@@ -22,10 +19,6 @@ struct RestoredEntry {
 }
 
 impl PropagationStore {
-    /// Restore a complete versioned snapshot under the supplied current limits.
-    ///
-    /// The operation is atomic from the caller's perspective: malformed input
-    /// returns an error without exposing a partially restored store.
     pub fn restore(
         limits: PropagationStoreLimits,
         snapshot: &[u8],
@@ -39,8 +32,6 @@ impl PropagationStore {
         )
     }
 
-    /// Restore with a host-selected maximum snapshot size. Entries past the current
-    /// limits are expired or evicted as live ones would be.
     pub fn restore_bounded(
         limits: PropagationStoreLimits,
         snapshot: &[u8],
@@ -109,10 +100,6 @@ impl PropagationStore {
         Ok((store, receipt))
     }
 
-    /// Encode the complete logical store as a versioned MessagePack snapshot.
-    ///
-    /// The snapshot omits derived transient ids and byte counts. Hosts should
-    /// durably replace their previous record only after this method succeeds.
     pub fn encode_snapshot(&self) -> Result<Vec<u8>, PropagationError> {
         let mut stored: Vec<&StoredPropagation> = self.entries.values().collect();
         stored.sort_unstable_by_key(|entry| entry.seq);

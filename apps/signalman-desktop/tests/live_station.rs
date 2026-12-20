@@ -1,15 +1,3 @@
-//! S2's live bench leg, through the shipped live path.
-//!
-//! This test is inert unless `SIGNALMAN_STATION_PORT` and
-//! `SIGNALMAN_PEER_PORT` both name attached boards running Retinue. It drives
-//! the exact production route — `StationWorker` opens the lease-gated
-//! `SitedStation`, polls the management snapshot getter, and the drained
-//! events enter `DesktopState` through `apply_station_event` — while a second
-//! real board announces over the air as an ordinary Postilion station. The
-//! assertion is S2's own boundary: at least one real announce and one route
-//! become visible in the one shared projection, with no multi-hop or delivery
-//! claim.
-
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -43,8 +31,6 @@ fn live_station_shows_a_real_announce_and_route() {
         Arc::new(|| {}),
     );
 
-    // The announcing peer is a plain Postilion station with a short-lived
-    // random identity: real radio, real announce, no wallet claim.
     let peer = std::thread::spawn(move || {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -58,7 +44,6 @@ fn live_station_shows_a_real_announce_and_route() {
             config.announce_interval = Duration::from_secs(5);
             let station = postilion::Station::open(config).await.expect("peer opens");
             station.announce();
-            // Hold the radio open long enough for several announces to land.
             tokio::time::sleep(Duration::from_secs(60)).await;
             drop(station);
         });
@@ -90,7 +75,6 @@ fn live_station_shows_a_real_announce_and_route() {
                 StationEvent::Message { event, .. } => println!("message: {event:?}"),
                 StationEvent::Peer { destination } => println!("peer: {destination:?}"),
                 StationEvent::Notice { message } => println!("station notice: {message}"),
-                // The bench station offers no route.
                 StationEvent::Route(_) => {}
             }
             state.apply_station_event(event);

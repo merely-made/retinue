@@ -1,19 +1,3 @@
-//! The Retinue half of the announce-ingress live gates: `oracle/interop_held_path_response.py`,
-//! `interop_ingress_burst.py`, `interop_announce_rate.py` and `interop_gravity.py`.
-//!
-//! Environment:
-//! - `RETINUE_CONNECT`: comma-separated `host:port` TCP clients, interfaces 0, 1, ...
-//! - `RETINUE_GRAVITY`: comma-separated gravities for those interfaces.
-//! - `RETINUE_LISTEN`: a port on 127.0.0.1 to listen on (0 picks one).
-//! - `RETINUE_ROUTING=1`: run as a transport.
-//! - `RETINUE_INGRESS=hold_ms,penalty_ms,release_ms`: shorter burst timings, as the stock
-//!   side's `ic_burst_hold`, `ic_burst_penalty` and `ic_held_release_interval`.
-//!
-//! Prints `UP <identity>`, `IFACE <index> <id>` and `LISTENING <port>`, then
-//! `ANNOUNCE <dest> <iface> <hops> <released>` for each published announce, `released` being
-//! the ingress interface's release count when it was published. Commands on stdin, one per
-//! line: `request <dest>`, `route <dest>`, `counters`.
-
 #[path = "support/stock.rs"]
 mod stock;
 

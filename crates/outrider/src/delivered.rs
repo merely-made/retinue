@@ -1,31 +1,16 @@
-//! Memory of what was already delivered here, so a sender's retry is not a second message.
-//!
-//! Stock keeps one table, `locally_delivered_transient_ids`, of message ids and propagation
-//! transient ids with the time each was delivered, and forgets an entry after six message
-//! lifetimes (`LXMRouter.py` 1013-1033, 1975-1980, 2565-2577). This is that table, bounded,
-//! with the host owning durability as for [`PropagationStore`](crate::PropagationStore).
-
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::sync::Mutex;
 
 use rmpv::Value;
 
-/// How long a delivered id is remembered: six 30-day message lifetimes, as stock.
 pub const DELIVERED_EXPIRY_SECONDS: f64 = 6.0 * 30.0 * 24.0 * 60.0 * 60.0;
-/// Ids remembered before the oldest is forgotten early. Stock has no bound.
 pub const DEFAULT_MAX_DELIVERED_IDS: usize = 65_536;
 
 const SNAPSHOT_MAGIC: &[u8] = b"outrider-delivered";
 const SNAPSHOT_VERSION: u64 = 1;
-/// An entry's encoded size: fixarray, bin8 header, the id, and an f64.
 const SNAPSHOT_ENTRY_BYTES: usize = 1 + 2 + 32 + 9;
 
-/// Ids of messages, or propagation transients, delivered here, with when.
-///
-/// Shared between lanes by reference: the same message can arrive opportunistically, then
-/// directly, then from a propagation node. Persist with [`encode_snapshot`](Self::encode_snapshot)
-/// and [`restore`](Self::restore).
 #[derive(Debug)]
 pub struct DeliveredCache {
     max_ids: usize,
@@ -46,7 +31,6 @@ impl DeliveredCache {
         }
     }
 
-    /// Record `id` as delivered at `now`. False when it already was, within the expiry.
     pub fn admit(&self, id: [u8; 32], now: f64) -> bool {
         let mut ids = self.ids.lock().unwrap();
         if ids.get(&id).is_some_and(|&at| live(at, now)) {
@@ -64,7 +48,6 @@ impl DeliveredCache {
         true
     }
 
-    /// Whether `id` was delivered here within the expiry (stock `has_message`).
     pub fn contains(&self, id: &[u8; 32], now: f64) -> bool {
         self.ids
             .lock()
@@ -73,7 +56,6 @@ impl DeliveredCache {
             .is_some_and(|&at| live(at, now))
     }
 
-    /// Forget expired ids, returning how many.
     pub fn prune(&self, now: f64) -> usize {
         let mut ids = self.ids.lock().unwrap();
         let before = ids.len();
@@ -89,7 +71,6 @@ impl DeliveredCache {
         self.len() == 0
     }
 
-    /// The whole cache as a versioned MessagePack snapshot.
     pub fn encode_snapshot(&self) -> Vec<u8> {
         let entries = self
             .ids
@@ -111,15 +92,12 @@ impl DeliveredCache {
         encoded
     }
 
-    /// Restore a snapshot under `max_ids`, dropping what expired by `now` and, past the
-    /// bound, the oldest. Atomic: an invalid snapshot restores nothing.
     pub fn restore(
         snapshot: &[u8],
         max_ids: usize,
         now: f64,
     ) -> Result<Self, DeliveredSnapshotError> {
         let cache = Self::new(max_ids);
-        // Room for twice the larger bound, so a host that lowers it can still restore.
         let ids = cache
             .max_ids
             .max(DEFAULT_MAX_DELIVERED_IDS)

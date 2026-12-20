@@ -9,7 +9,6 @@ use heapless::Vec;
 
 #[allow(unsafe_code)]
 fn runtime() -> ControlRuntime {
-    // SAFETY: each helper call represents a fresh simulated board boot.
     unsafe { ControlRuntime::new_after_hardware_reset(NodeId([0x10; 16]), key(), recovery_facts()) }
 }
 
@@ -79,7 +78,6 @@ fn incompatible_board_facts_poison_boot_before_apply() {
         .unwrap(),
     )
     .unwrap();
-    // SAFETY: this test begins a fresh simulated board boot with incompatible board facts.
     let mut r =
         unsafe { ControlRuntime::new_after_hardware_reset(NodeId([0x10; 16]), key(), facts) };
     let mut a = FakeApplier::new(&t);

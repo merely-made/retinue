@@ -50,7 +50,6 @@ impl ControlRuntime {
         .await
     }
 
-    /// [`Self::observe_status`] for a verified inbound control request.
     pub async fn observe_status_inbound<Q>(
         &mut self,
         q: &mut Q,
@@ -73,15 +72,6 @@ impl ControlRuntime {
         .await
     }
 
-    /// Serves one verified inbound request through the lifecycle this slice supports.
-    ///
-    /// `Status` is observed. `ProvisionalApply` stages the carried public configuration
-    /// with empty sealed credentials as the candidate, applies it, and answers with the
-    /// board-minted `commit_token`; the caller supplies that token from true entropy.
-    /// `Commit` and `Revert` name the armed candidate by the controller's change id. Every
-    /// other operation, and every malformed argument body, is refused after the outer
-    /// counter is journaled. `now_ms` is board time; the candidate's deadline is
-    /// `now_ms + lifetime_ms`, with the lifetime bounded by the runtime's constants.
     #[allow(clippy::too_many_arguments)]
     pub async fn serve_inbound<Q>(
         &mut self,
@@ -158,7 +148,6 @@ impl ControlRuntime {
                 )
                 .await
             }
-            // `observe_status` answers Status and refuses everything else as unsupported.
             _ => self
                 .observe_status_inbound(q, x, inbound, first_write)
                 .await
@@ -197,9 +186,6 @@ impl ControlRuntime {
     where
         Q: QuietWindow,
     {
-        // Call this after an already-verified envelope is refused by WN0 decoding (wrong
-        // opcode, non-node target, or malformed payload), so the outer counter is durable
-        // before the caller rebuilds or reuses its Retinue verifier.
         self.record_verified_outer(
             q,
             x,

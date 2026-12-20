@@ -1,11 +1,3 @@
-//! Probe the request/response wire format over a link.
-//!
-//! retinue is the responder. It announces, accepts an inbound link, then dumps the
-//! DECRYPTED plaintext of any request (context 0x09) or response (0x0a) it sees, as hex, so
-//! we can read RNS's msgpack packing off the wire rather than guessing it.
-//!
-//! Driven by `oracle/capture_reqresp.py`, which links to retinue and sends a request.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -99,10 +91,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Some(l) => match l.receive(&packet) {
                 Some(Inbound::Request(data)) => {
                     println!("REQUEST_PLAINTEXT {}", hex::encode(&data));
-                    // Echo a response back so we can observe RNS accept it (and the driver
-                    // learns the packet flows). We do not yet know the exact response
-                    // packing, so reply with the raw request bytes; the driver reports
-                    // whether RNS's response_callback fires.
                     send(&mut iface, &l.response_packet(&data, &iv(1))).await;
                     println!("SENT_RESPONSE_ECHO");
                 }

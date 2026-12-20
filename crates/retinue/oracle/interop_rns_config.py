@@ -1,16 +1,3 @@
-"""RNS config mapping gate: one [[section]] text configures stock RNS 1.5.7 and retinue.
-
-Two sections share their IFAC and mode keys: networkname, passphrase, ifac_size = 64 (bits,
-so an 8-byte code where the TCP default is 16) and mode = gateway (Reticulum.py 843-1160).
-  * server: retinue (examples/rns_config_peer.rs) runs the TCPServerInterface section and
-    stock the TCPClientInterface one;
-  * client: the same two texts with the roles swapped.
-Each case passes on stock's own state: stock's interface holds an 8-byte IFAC and gateway
-mode, stock has_path to retinue's announced destination, and stock's link to it goes ACTIVE.
-Wrong IFAC size or credentials on either side drop every frame, so neither can happen.
-
-Run: python -u interop_rns_config.py   (CARGO_TARGET_DIR as for the build)
-"""
 from __future__ import annotations
 
 import os
@@ -63,7 +50,7 @@ def case(name: str) -> int:
         f"[interfaces]\n{stock_text}", encoding="utf-8")
 
     retinue = None
-    if name == "server":  # listen before stock dials
+    if name == "server":
         retinue = Child([str(binary()), str(work / "retinue.conf")], "retinue")
         if retinue.wait_for(r"ATTACHED config-server", 30) is None:
             raise RuntimeError("retinue did not attach its server")
@@ -88,7 +75,6 @@ def case(name: str) -> int:
         while link.status != RNS.Link.ACTIVE and time.monotonic() < deadline:
             time.sleep(0.1)
     active = link is not None and link.status == RNS.Link.ACTIVE
-    # On the server side stock's traffic rides the spawned interface, which inherits these.
     carriers = [iface, *(getattr(iface, "spawned_interfaces", None) or [])]
     ifac_ok = all(i.ifac_size == 8 and i.ifac_identity is not None for i in carriers)
     mode_ok = all(i.mode == RNS.Interfaces.Interface.Interface.MODE_GATEWAY for i in carriers)

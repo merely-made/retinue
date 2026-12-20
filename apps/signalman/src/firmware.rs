@@ -1,10 +1,3 @@
-//! Signalman's projection of Linkboy's owner installer.
-//!
-//! Semantic rather than terminal-shaped: a window renders the view with its own controls while
-//! Linkboy remains the only owner of package policy, plans, and execution events.
-
-// Firmware errors inherit Linkboy's deliberately large recovery payloads; flashing is a
-// cold path where truncated evidence costs more than a wide Err.
 #![allow(clippy::result_large_err)]
 
 mod catalog;

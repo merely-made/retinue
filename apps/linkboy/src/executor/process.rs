@@ -1,5 +1,3 @@
-//! External helper processes and their failures.
-
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -28,8 +26,6 @@ pub trait ProcessRunner {
         progress: &mut dyn FnMut(ProcessProgress),
     ) -> Result<ProcessOutput, ProcessFailure>;
 
-    /// Validate a package-pinned helper before any destructive route stage. Test runners may
-    /// leave the default in place because helper availability is injected separately there.
     fn verify_helper(&mut self, _requirement: &HelperRequirement) -> Result<(), ProcessFailure> {
         Ok(())
     }
@@ -51,8 +47,6 @@ impl ProcessRunner for SystemProcessRunner {
             .verified_helpers
             .get(program)
             .cloned()
-            // A loader probe runs before planning, so it has no manifest requirement yet. It
-            // still uses the installed helper location of the later write, never PATH.
             .unwrap_or(crate::helper::resolve_program(program)?);
         let output = Command::new(executable)
             .args(args)

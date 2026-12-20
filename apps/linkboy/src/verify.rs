@@ -1,5 +1,3 @@
-//! Pure post-flash application verification.
-
 use thiserror::Error;
 
 use crate::package::{BoardFamily, ExpectedApplication};
@@ -20,11 +18,6 @@ pub enum VerificationFailure {
     Channel { channel: String },
 }
 
-/// Check only facts that the package can state and the application can report.
-///
-/// A missing region or channel remains visible in the receipt and is not silently turned into
-/// a successful claim. A reported region and channel are checked against the package's declared
-/// capabilities; the receipt still records only the selected runtime values.
 pub fn verify_application(
     expected: &ExpectedApplication,
     observed: &ApplicationVerification,

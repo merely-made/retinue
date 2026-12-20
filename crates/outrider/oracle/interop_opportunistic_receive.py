@@ -1,5 +1,3 @@
-"""Outrider sends one opportunistic message to pinned stock LXMF."""
-
 from __future__ import annotations
 
 import atexit
@@ -115,12 +113,11 @@ def main() -> int:
             if complete.wait(timeout=2):
                 break
 
-        complete.wait(timeout=300)  # after stock's stamped announce
+        complete.wait(timeout=300)
         try:
             process.wait(timeout=10)
         except subprocess.TimeoutExpired:
             process.kill()
-        # The verdict reads the sender's last lines, so wait for the reader to drain them.
         reader.join(timeout=5)
 
         sent_id = next(

@@ -1,11 +1,3 @@
-//! A PipeInterface peer for `oracle/interop_pipe.py`.
-//!
-//! With no arguments it serves an endpoint over its own stdin and stdout, so it can be a stock
-//! PipeInterface's `command`. With `spawn PROGRAM [ARGS...]` it attaches a pipe to that child
-//! instead. Either way it announces `retinue.pipe-peer` every 3 s, proves every link packet,
-//! and reports on stderr, since stdout may be the pipe: `DEST <hash>`, `LINK <id>`,
-//! `DATA <len>`, and in spawn mode `IFACE <id>` and `ONLINE <id> <bool>` on each change.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -49,8 +41,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Carry an interface over this process's stdio with HDLC, as a stock pipe's child does.
-/// Exits when stdin closes.
 fn serve_stdio(ep: &Endpoint) -> std::io::Result<()> {
     let iface = ep.attach_interface_with_frame_limit(PIPE_HW_MTU)?;
     let (mut out, sink) = iface.split();
@@ -80,7 +70,6 @@ fn serve_stdio(ep: &Endpoint) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Announce, report what is heard, and prove every packet on every link.
 async fn serve(ep: Arc<Endpoint>) {
     let name = DestinationName::new("retinue", ["pipe-peer"]);
     ep.register_resource(name.clone(), b"pipe-peer");

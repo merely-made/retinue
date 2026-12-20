@@ -1,5 +1,3 @@
-//! Multi-segment resources through `SegmentedSender` and `SegmentedReceiver`.
-
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -10,7 +8,6 @@ use crate::resource::{
     Advertisement, FLAG_REQUEST, FLAG_RESPONSE, FLAG_SPLIT, MAX_SEGMENT_SIZE, Outgoing, content,
 };
 
-/// msgpack `{"n": 7}`.
 const METADATA: &[u8] = b"\x81\xa1n\x07";
 
 fn receiver_for(link: &Link) -> SegmentedReceiver {
@@ -22,7 +19,6 @@ fn advertised(link: &Link, packet: &Packet) -> Advertisement {
     Advertisement::parse(&link.decrypt(packet).unwrap()).unwrap()
 }
 
-/// Exchange packets until `stop` holds, returning every advertisement the sender sent.
 fn exchange<D: AsRef<[u8]>>(
     sender: &mut SegmentedSender<D>,
     receiver: &mut SegmentedReceiver,
@@ -57,8 +53,6 @@ fn segment_count_follows_rns() {
     assert_eq!(segment_count(5 * 1024 * 1024 / 2), 3);
 }
 
-/// Three segments with metadata: each advertised only after the previous is proved, all
-/// naming the first segment's hash, and the receiver completing only at the last.
 #[test]
 fn a_split_resource_with_metadata_arrives_whole() {
     let (send_link, recv_link) = link_pair();
@@ -122,8 +116,6 @@ fn a_split_resource_with_metadata_arrives_whole() {
     );
 }
 
-/// Between segments: a lost proof is answered when the proved segment is offered again,
-/// and another resource's offer is refused without disturbing this one.
 #[test]
 fn between_segments_a_reoffer_gets_its_proof_and_a_stranger_is_refused() {
     let (send_link, recv_link) = link_pair();
@@ -183,7 +175,6 @@ fn between_segments_a_reoffer_gets_its_proof_and_a_stranger_is_refused() {
     assert_eq!(receiver.data(), Some(data.as_slice()));
 }
 
-/// A segment out of sequence fails the whole resource with a refusal.
 #[test]
 fn a_segment_out_of_sequence_fails_the_resource() {
     let (send_link, recv_link) = link_pair();
@@ -208,7 +199,6 @@ fn a_segment_out_of_sequence_fails_the_resource() {
         |s, _| s.segment().0 == 2,
     );
 
-    // Segment 3 offered where segment 2 is due.
     let tail = &data[2 * MAX_SEGMENT_SIZE..];
     let random_hash = [8; 4];
     let token = send_link.seal(&content(tail, &random_hash), &ivg());
@@ -226,7 +216,6 @@ fn a_segment_out_of_sequence_fails_the_resource() {
     assert_eq!(receiver.data(), None);
 }
 
-/// First offers that cannot begin a resource, or exceed the size cap, are refused.
 #[test]
 fn bad_first_offers_are_refused() {
     let (send_link, recv_link) = link_pair();
@@ -251,15 +240,12 @@ fn bad_first_offers_are_refused() {
         assert_eq!(replies[0].context, CTX_RESOURCE_RCL);
         assert_eq!(receiver.failure(), Some(error));
     }
-    // A well-formed first segment is taken.
     let mut receiver = receiver_for(&recv_link);
     let replies = receiver.on_packet(&offer(1, 3, big), 0, &mut ivg);
     assert!(replies.iter().all(|p| p.context != CTX_RESOURCE_RCL));
     assert_eq!(receiver.segment(), Some((1, 3)));
 }
 
-/// Request and response Resources carry their id in `q` with the `u` or `p` flag, and a
-/// filter ignores the offers it refuses without a word.
 #[test]
 fn request_resources_are_flagged_and_filterable() {
     let (send_link, recv_link) = link_pair();
@@ -319,7 +305,6 @@ fn request_resources_are_flagged_and_filterable() {
     assert_eq!(receiver.data(), Some(payload(3000).as_slice()));
 }
 
-/// Drive a whole-resource `sender` into `receiver` until neither has more to say.
 fn drive_whole(
     sender: &mut ResourceSender,
     receiver: &mut SegmentedReceiver,
@@ -334,9 +319,6 @@ fn drive_whole(
     }
 }
 
-/// A whole resource whose `d` understates its body is held to `d`: an uncompressed body
-/// fails on arrival, and a compressed one stops inflating there, under a session cap far
-/// below the default decompression bound.
 #[test]
 fn a_whole_resource_larger_than_advertised_fails() {
     let (send_link, recv_link) = link_pair();
@@ -367,8 +349,6 @@ fn a_whole_resource_larger_than_advertised_fails() {
     }
 }
 
-/// Each segment's request window starts where the previous segment's ended, as RNS carries
-/// the window from one resource to the next through the link.
 #[test]
 fn the_request_window_carries_from_segment_to_segment() {
     let (send_link, recv_link) = link_pair();

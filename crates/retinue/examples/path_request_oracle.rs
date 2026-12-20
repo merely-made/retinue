@@ -1,18 +1,3 @@
-//! The Retinue half of the path-request live gate (`oracle/interop_path_request.py`).
-//!
-//! Stock RNS connects twice, as interfaces `A` and `B`, and calls `Transport.request_path`
-//! for a destination Retinue owns but has not announced to it. Retinue must answer each
-//! request once, on the interface the request came in on, so RNS learns the path from the
-//! response alone.
-//!
-//! - `endpoint SECONDS`: an [`Endpoint`] owns the destination. Each RNS connection reaches
-//!   it through a byte-for-byte relay that reports the path responses it carries.
-//! - `node SECONDS`: a [`Node`] owns the destination, behind a minimal TCP shell that feeds
-//!   it packets and carries out its sends. Its boot announce goes out on an interface RNS is
-//!   not on, so it holds a blob to answer with while RNS has heard nothing.
-//!
-//! Each path response is printed as `PATH_RESPONSE A` or `PATH_RESPONSE B` as it leaves.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -41,7 +26,6 @@ fn is_path_response(raw: &[u8]) -> bool {
     })
 }
 
-/// Copy one direction verbatim, reporting each path response it carries toward RNS.
 async fn relay(mut from: OwnedReadHalf, mut to: OwnedWriteHalf, to_rns: Option<&'static str>) {
     let mut deframer = Deframer::new();
     let mut buf = vec![0_u8; 8192];
@@ -69,7 +53,6 @@ async fn run_endpoint(listeners: Vec<TcpListener>) -> Result<(), Box<dyn std::er
         PrivateIdentity::from_secret_bytes(&IDENTITY_SEED),
         stock::stock_policy(),
     );
-    // Registered with no interface attached, so its announce reaches nobody.
     endpoint.register(DestinationName::new("retinue", ["pathgate"]), b"endpoint");
     let inner: SocketAddr = endpoint.listen_tcp("127.0.0.1:0".parse()?).await?;
     for (listener, label) in listeners.into_iter().zip(LABELS) {
@@ -92,7 +75,6 @@ async fn run_node(listeners: Vec<TcpListener>) -> Result<(), Box<dyn std::error:
     .with_app_data(b"node");
     stock::provision_node(&mut node);
     const NOWHERE: u32 = 99;
-    // Five nonce bytes, then the emission time in seconds, as RNS mints them.
     let seconds = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)?
         .as_secs();

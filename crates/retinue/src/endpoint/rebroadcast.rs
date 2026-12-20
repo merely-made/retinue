@@ -1,6 +1,3 @@
-//! Relayed announces: the shared rebroadcast table, the interface-mode rules and per-interface
-//! announce caps, driven by one task on the endpoint's announce clock.
-
 use alloc::vec::Vec;
 
 use std::collections::HashMap;
@@ -20,13 +17,10 @@ use super::queue::TrafficClass;
 use super::runtime::track;
 use super::shared::Shared;
 
-/// Relayed announces awaiting transmission or retry. At capacity one already sent makes room.
 const REBROADCAST_CAPACITY: usize = 4_096;
 
-/// Announces one capped interface queues: RNS's `MAX_QUEUED_ANNOUNCES` (`Reticulum.py` 111).
 const QUEUED_ANNOUNCES: usize = 4_096;
 
-/// The rebroadcast table and the caps of the interfaces whose airtime is known.
 pub(super) struct Rebroadcasting {
     table: Rebroadcasts,
     caps: HashMap<InterfaceId, AnnounceCap>,
@@ -47,8 +41,6 @@ impl Rebroadcasting {
 }
 
 impl Shared {
-    /// Hold a relayed announce for a first transmission after a random delay of up to
-    /// [`Endpoint::set_relay_jitter`](super::Endpoint::set_relay_jitter) (`Transport.py` 2338).
     pub(super) fn schedule_rebroadcast(&self, iface: InterfaceId, packet: Packet, emitted: u64) {
         let max = self.relay_jitter_ms.load(Ordering::Relaxed);
         let delay = if max == 0 {
@@ -81,9 +73,6 @@ impl Shared {
         }
     }
 
-    /// Queue a path response for transmission on `iface` alone after `delay`, through the
-    /// announce table as RNS does, so a neighbour's answer heard first ends it
-    /// (`Transport.py` 3486-3519).
     pub(super) fn schedule_path_response(
         &self,
         iface: InterfaceId,
@@ -111,7 +100,6 @@ impl Shared {
         queued
     }
 
-    /// Drop pending relays heard on `iface` and answers bound for it, with its cap queue.
     pub(super) fn forget_rebroadcasts_on(&self, iface: InterfaceId) {
         let mut state = self.rebroadcasts.lock().unwrap();
         state.table.forget_interface(iface);
@@ -121,8 +109,6 @@ impl Shared {
         }
     }
 
-    /// Whether a recursive path request of `len` bytes may go out on `iface` now, charging its
-    /// announce budget (`Transport.py` 3301-3318). An interface of unknown airtime is uncapped.
     pub(super) fn admit_recursive_path_request(&self, iface: InterfaceId, len: usize) -> bool {
         let Some(rate) = self.cap_rate(iface) else {
             return true;
@@ -137,8 +123,6 @@ impl Shared {
             .admit_path_request(len, now, rate)
     }
 
-    /// `iface`'s announce budget: its share of the configured bitrate, or of the carrier's MTU
-    /// airtime; `None` when neither is known.
     fn cap_rate(&self, iface: InterfaceId) -> Option<CapRate> {
         let policy = self.iface_policy(iface);
         let percent = u64::from(policy.cap_percent);
@@ -152,8 +136,6 @@ impl Shared {
         }
     }
 
-    /// A relayed copy of an announce we are rebroadcasting was heard (`Transport.py`
-    /// 2180-2203).
     pub(super) fn hear_rebroadcast(&self, destination: AddressHash, hops: u8) {
         let now = self.announce_admission_now_ms();
         if self
@@ -169,8 +151,6 @@ impl Shared {
         }
     }
 
-    /// [`Self::hear_rebroadcast`] for an announce freshness turned away before verifying it:
-    /// heard only as a copy of the announce we verified and hold.
     pub(super) fn hear_rebroadcast_copy(&self, packet: &Packet) {
         let now = self.announce_admission_now_ms();
         if self
@@ -186,13 +166,6 @@ impl Shared {
         }
     }
 
-    /// Send everything due at `now` on every interface that egress policy, `outgoing` and the
-    /// mode rules permit, the ingress one included, through the caps of interfaces with a
-    /// known airtime. A path response goes to its requester's interface alone, uncapped. The next hop is the destination's live path interface at release, so an
-    /// announce whose path has lapsed is not relayed (`Transport.py` 1461-1469). RNS caps only
-    /// the modes its rule chain leaves to its last branch (1518-1585), so relays to roaming,
-    /// boundary and internal interfaces go uncapped there; every mode is capped here. Returns
-    /// when to come back.
     pub(super) fn release_rebroadcasts(&self, now: u64) -> Option<u64> {
         let egress = self.routing.lock().unwrap().allowed_egress.clone();
         let policies = self.iface_policies.lock().unwrap().clone();
@@ -308,8 +281,6 @@ impl Shared {
     }
 }
 
-/// Run the rebroadcast table: sleep until the next due transmission, or until a new
-/// announce is scheduled.
 pub(super) fn start_rebroadcast_driver(shared: &Arc<Shared>) {
     let owner = Arc::clone(shared);
     track(shared, async move {

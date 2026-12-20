@@ -1,5 +1,3 @@
-//! Packages whose part bytes have been read and checked against the manifest.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -12,7 +10,6 @@ use super::{
     PartSource,
 };
 
-/// A manifest whose payload has been read and verified.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FlashPackage {
     manifest: FlashPackageManifest,
@@ -20,7 +17,6 @@ pub struct FlashPackage {
     parts: Vec<VerifiedPackagePart>,
 }
 
-/// A package part whose exact bytes have been checked against the manifest before planning.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VerifiedPackagePart {
     declaration: PackagePart,
@@ -43,8 +39,6 @@ impl VerifiedPackagePart {
 }
 
 impl FlashPackage {
-    /// Load a package whose parts all sit beside its manifest. A downloaded part is refused
-    /// here; `crate::download::load_package` reads it from the firmware cache instead.
     pub fn load(path: impl AsRef<Path>) -> Result<Self, PackageError> {
         let manifest_path = path.as_ref().to_path_buf();
         let text = fs::read_to_string(&manifest_path)?;
@@ -69,8 +63,6 @@ impl FlashPackage {
         Self::from_verified_parts(manifest, manifest_path, parts)
     }
 
-    /// Test and embedding seam for callers that already have the manifest and bytes. It never
-    /// opens a serial port or consults the operating system beyond the supplied values.
     pub fn from_parts(
         manifest: FlashPackageManifest,
         manifest_path: impl Into<PathBuf>,
@@ -90,8 +82,6 @@ impl FlashPackage {
         )
     }
 
-    /// Test and embedding seam for multi-part packages. Input order is the manifest order and
-    /// every part is verified before this returns an object that planning or execution can use.
     pub fn from_verified_parts(
         manifest: FlashPackageManifest,
         manifest_path: impl Into<PathBuf>,

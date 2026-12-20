@@ -1,10 +1,3 @@
-// Copyright 2026 Mark AB (markik)
-// SPDX-License-Identifier: MIT OR Apache-2.0
-
-//! Half-rate superframe mode. Shares the parent module's signal
-//! generators and spectral-distortion measure, so the two rates are
-//! judged by exactly the same instrument.
-
 use super::*;
 use crate::lpc10::half::{self, SUPERFRAME_BYTES, SUPERFRAME_SAMPLES};
 
@@ -35,7 +28,6 @@ fn a_superframe_is_nine_bytes_at_sixteen_hundred_bits_per_second() {
         "declared bitrate: {bits_per_second}"
     );
 
-    // The whole point: a third less airtime than full rate.
     let full = FRAME_BYTES as f32 * 8.0 * 8000.0 / FRAME_SAMPLES as f32;
     let saving = 1.0 - bits_per_second / full;
     assert!(saving > 0.35, "expected a third off, got {saving}");
@@ -43,8 +35,6 @@ fn a_superframe_is_nine_bytes_at_sixteen_hundred_bits_per_second() {
 
 #[test]
 fn pitch_and_voicing_are_untouched_by_halving_the_rate() {
-    // Both are still sent per frame, so they should be as good as full
-    // rate. Only the spectrum was thinned.
     for period in [64usize, 50, 100] {
         let pcm = voiced(period, SUPERFRAME_SAMPLES * 4, 6000.0);
         let mut encoder = half::Encoder::new();
@@ -67,9 +57,6 @@ fn pitch_and_voicing_are_untouched_by_halving_the_rate() {
 
 #[test]
 fn the_interpolated_spectrum_is_always_stable() {
-    // The first frame's filter is never transmitted, so its stability
-    // rests on interpolation staying inside (-1, 1). Hostile input is
-    // the case that matters.
     let mut state = 0x51ed_c0deu32;
     let mut decoder = half::Decoder::new();
     let mut pcm = [0i16; SUPERFRAME_SAMPLES];
@@ -84,7 +71,6 @@ fn the_interpolated_spectrum_is_always_stable() {
         decoder.decode_superframe(&frame, &mut pcm).unwrap();
     }
 
-    // And it still renders speech afterwards.
     let speech = voiced(64, SUPERFRAME_SAMPLES * 4, 6000.0);
     let mut encoder = half::Encoder::new();
     let mut frame = [0u8; SUPERFRAME_BYTES];
@@ -99,9 +85,6 @@ fn the_interpolated_spectrum_is_always_stable() {
 
 #[test]
 fn steady_speech_costs_little_spectral_accuracy() {
-    // On sustained sound the untransmitted spectrum is nearly the same as
-    // its neighbours, so interpolation should cost very little. This is
-    // the case half rate is designed for.
     let pcm = voiced(64, SUPERFRAME_SAMPLES * 6, 6000.0);
     let full = round_trip(&pcm);
     let half = round_trip_half(&pcm);
@@ -130,9 +113,6 @@ fn steady_speech_costs_little_spectral_accuracy() {
 }
 
 
-/// A tract that sweeps hard on a five-frame cycle: fast enough that
-/// interpolation has real work to do, and on an odd period so it cannot
-/// sit in lockstep with the two-frame superframe.
 fn sweeping_vowel(frames: usize, level: f32) -> Vec<i16> {
     let mut out = Vec::new();
     let mut phase = 0usize;
@@ -144,7 +124,6 @@ fn sweeping_vowel(frames: usize, level: f32) -> Vec<i16> {
             }
         }
         phase += FRAME_SAMPLES;
-        // Triangle sweep, period five frames.
         let cycle = (frame % 5) as f32 / 5.0;
         let t = if cycle < 0.5 { cycle * 2.0 } else { 2.0 - cycle * 2.0 };
         resonate(&mut buf, 700.0 + t * (350.0 - 700.0), 90.0);
@@ -157,17 +136,6 @@ fn sweeping_vowel(frames: usize, level: f32) -> Vec<i16> {
 
 #[test]
 fn a_fast_moving_tract_stays_in_range_of_full_rate() {
-    // The counterweight to the steady-speech test, comparing full and
-    // half on *the same signal*. Comparing across different signals
-    // would conflate how hard a spectrum is to quantize with what
-    // interpolation costs, which is a mistake this test used to make.
-    //
-    // The direction is not asserted either: half rate samples the
-    // spectrum on even frames only, so articulation that moves in step
-    // with the superframe can be flattered by that sampling. An earlier
-    // version alternated vowels every frame and had half rate "winning"
-    // purely from the lock. What is asserted is that half rate stays in
-    // the same range as full rate when the tract is genuinely moving.
     let pcm = sweeping_vowel(40, 6000.0);
     let usable = pcm.len() / SUPERFRAME_SAMPLES * SUPERFRAME_SAMPLES;
     let full = round_trip(&pcm[..usable]);

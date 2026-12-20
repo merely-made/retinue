@@ -1,15 +1,6 @@
-//! The node loop's host link: every write is bounded, and a stalled host is skipped.
-//!
-//! The node runs with nothing on USB, and this board's USB Serial/JTAG cannot tell that a host
-//! has left: a write to a port nobody drains waits for a drain that never comes. So each write
-//! gets [`HOST_WRITE_BOUND`]; one that runs out closes the [`WriteGate`] until the host next
-//! sends bytes. Reads are never bounded: the loop races them, so they hold nothing.
-
 use embassy_time::{Duration, with_timeout};
 use radio_hand::link::{HostLink, LinkFault, WriteGate};
 
-/// Longest a single host write may hold the node loop. Under the airtime of the shortest
-/// LongFast frame, so a stalled write cannot cost a frame already in the radio.
 pub const HOST_WRITE_BOUND: Duration = Duration::from_millis(100);
 
 pub struct BoundedHost<L> {

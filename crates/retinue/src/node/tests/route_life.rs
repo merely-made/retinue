@@ -1,5 +1,3 @@
-//! Route life as stock RNS 1.6.0: what marks a route used, and what moves its expiry.
-
 use super::routes::used;
 use super::*;
 
@@ -11,7 +9,6 @@ fn relay() -> Node<32, 8, 4, 4> {
     .with_transport_config(TransportConfig::transit())
 }
 
-/// A link packet for the carried link `link_id`.
 fn link_packet(link_id: AddressHash) -> Packet {
     Packet {
         header_type: HeaderType::Type1,
@@ -25,8 +22,6 @@ fn link_packet(link_id: AddressHash) -> Packet {
     }
 }
 
-/// An accepted announce writes a new route, keeping the used mark of the one it replaces
-/// (RNS `Transport.py` 2510, 2726). A new destination starts never used.
 #[test]
 fn an_announce_that_replaces_a_route_keeps_its_used_mark() {
     let (mut node, peer) = pair();
@@ -51,8 +46,6 @@ fn an_announce_that_replaces_a_route_keeps_its_used_mark() {
     assert_eq!((route.learned, route.used), (10, Some(5)));
 }
 
-/// Carrying a packet across a bridge marks the route of the bridge's destination used once
-/// the send is accepted (RNS `Transport.py` 2440), and moves nothing else.
 #[test]
 fn carrying_across_a_bridge_marks_the_destination_route_used() {
     for accepted in [false, true] {
@@ -80,8 +73,6 @@ fn carrying_across_a_bridge_marks_the_destination_route_used() {
     }
 }
 
-/// The relay's route to a destination whose link it carried, once the destination's signed
-/// proof has come back and its send was `accepted` or refused.
 fn route_after_a_carried_proof(accepted: bool) -> crate::transport::RouteEntry<u64> {
     let mut relay = relay();
     let (mut source, mut destination) = pair();
@@ -114,10 +105,6 @@ fn route_after_a_carried_proof(accepted: bool) -> crate::transport::RouteEntry<u
         .entry
 }
 
-/// Carrying a link proof whose signature this node verified proves the destination alive
-/// once the proof is sent (RNS `Transport.py` 2928-2938): the route's life starts over in its
-/// interface's current mode. A proof passed on the side check alone, the destination's
-/// identity unknown, marks the route used and moves nothing else.
 #[test]
 fn a_verified_carried_link_proof_proves_its_destination_alive() {
     let route = route_after_a_carried_proof(true);
@@ -150,9 +137,6 @@ fn a_verified_carried_link_proof_proves_its_destination_alive() {
     );
 }
 
-/// Establishing a link as its initiator proves the destination alive (RNS `Link.py` 513,
-/// `Transport.py` 3632-3641): the route's life starts over in its interface's current mode,
-/// and it is marked used.
 #[test]
 fn an_own_link_proves_its_destination_alive() {
     let (mut source, mut destination) = pair();
@@ -177,8 +161,6 @@ fn an_own_link_proves_its_destination_alive() {
     assert!(source.next_hop(peer, 200 + ROAMING_ROUTE_TTL).is_none());
 }
 
-/// A full table drops, after the routes past their lifetime, the never-used routes, the one
-/// that would expire soonest first, and then the route used longest ago (D30).
 #[test]
 fn a_full_table_drops_never_used_then_least_recently_used() {
     let mut node = Node::<16, 8, 4, 3>::new(
@@ -227,7 +209,6 @@ fn a_full_table_drops_never_used_then_least_recently_used() {
     assert_eq!(node.transport_counters().evicted_routes, 3);
 }
 
-/// The board keeps a never-used route until it expires: it takes no linger (D29).
 #[test]
 fn a_never_used_route_lives_to_its_expiry() {
     let (mut node, peer) = pair();

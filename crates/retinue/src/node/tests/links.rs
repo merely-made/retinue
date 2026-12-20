@@ -1,14 +1,9 @@
-//! Link establishment, data, own-echo and duplicate filtering, and closing.
-
 use super::*;
 
-/// Two nodes establish a link in the shape a radio carries it: announce, learn, open,
-/// accept, prove.
 #[test]
 fn two_nodes_establish_a_link() {
     let (mut a, mut b) = pair();
 
-    // Discovery first: a must have heard b announce before it can address b.
     a.ingest(IFACE, &b.announce(&blob([2; RAND_HASH_LEN]), None), 0);
 
     let opened = a
@@ -56,11 +51,6 @@ fn exact_idle_expiry_reclaims_a_real_link_and_its_resource_sender() {
     assert_eq!(a.expired_links(), 1);
 }
 
-/// A retransmitted link request is answered with the SAME proof, not a second link.
-///
-/// A lossy medium creates this constantly: the initiator does not hear the proof and
-/// asks again. Accepting twice would leave the two sides holding different keys for
-/// what the initiator believes is one link, which fails later and confusingly.
 #[test]
 fn a_retransmitted_request_is_answered_with_the_same_proof() {
     let (mut a, mut b) = pair();
@@ -74,7 +64,6 @@ fn a_retransmitted_request_is_answered_with_the_same_proof() {
     assert_eq!(b.link_count(), 1, "and still exactly one link");
 }
 
-/// Data crosses an established link and arrives decrypted.
 #[test]
 fn data_crosses_an_established_link() {
     let (mut a, mut b, id) = linked();
@@ -98,10 +87,6 @@ fn data_crosses_an_established_link() {
     }
 }
 
-/// On a shared medium the first relay's retransmission of our own link data reaches us
-/// too. It decrypts under the shared link key, but it is our own payload and not data
-/// from the far end, and hearing it is not evidence that the peer is alive. Genuine data
-/// from the far end, relayed the same way, is still delivered.
 #[test]
 fn a_senders_own_data_overheard_from_a_relay_is_not_received() {
     let (mut source, mut destination) = pair();
@@ -134,7 +119,6 @@ fn a_senders_own_data_overheard_from_a_relay_is_not_received() {
         })
     };
 
-    // The source sends. The relay retransmits, and the source hears the relay.
     let own = sent(
         &source
             .send(id, IFACE, b"from the source", &[0x51; 16])
@@ -154,13 +138,11 @@ fn a_senders_own_data_overheard_from_a_relay_is_not_received() {
         "our own echo is not the far end being heard from"
     );
 
-    // The same retransmission, as the far end hears it, is genuine delivery.
     assert_eq!(
         data_from(&destination.ingest(IFACE, &retransmitted, 7)),
         Some((id, b"from the source".to_vec()))
     );
 
-    // And data the far end sends, relayed back, still reaches the source.
     let reply = sent(
         &destination
             .send(id, IFACE, b"from the far end", &[0x52; 16])
@@ -180,8 +162,6 @@ fn a_senders_own_data_overheard_from_a_relay_is_not_received() {
         "the responder does not surface its own relayed reply either"
     );
 
-    // The filter matches packets, not payloads: the far end sending the very bytes we
-    // sent, under its own IV, is a different packet and is delivered.
     let same_bytes = sent(
         &destination
             .send(id, IFACE, b"from the source", &[0x53; 16])
@@ -195,8 +175,6 @@ fn a_senders_own_data_overheard_from_a_relay_is_not_received() {
         "equal plaintext from the far end is not mistaken for our own"
     );
 
-    // The one collision is the far end reusing our IV for our plaintext, which yields our
-    // packet byte for byte. That breaks the shared key's IV rule, and is refused as ours.
     let iv_reuse = sent(
         &destination
             .send(id, IFACE, b"from the source", &[0x51; 16])
@@ -207,9 +185,6 @@ fn a_senders_own_data_overheard_from_a_relay_is_not_received() {
     assert_eq!(data_from(&source.ingest(IFACE, &iv_reuse, 12)), None);
 }
 
-/// A shared medium hands us the far end's packet more than once: directly, and again
-/// from a relay with hops+1 and the same hash. The application sees it once, and the
-/// far end's next packet still arrives.
 #[test]
 fn a_far_end_packet_heard_twice_is_received_once() {
     let (mut a, mut b, id) = linked();
@@ -252,9 +227,6 @@ fn a_far_end_packet_heard_twice_is_received_once() {
     );
 }
 
-/// The own-echo and duplicate windows hold their own bounds, not the route table's: a
-/// node with four routes still knows its sixteenth-latest packet, and forgets the oldest
-/// only past the small profile's constant.
 #[test]
 fn link_packet_windows_follow_their_own_constants_not_routes() {
     use crate::capacity::small::{DUPLICATE_HASHES, OWN_ECHO_HASHES};
@@ -308,8 +280,6 @@ fn link_packet_windows_follow_their_own_constants_not_routes() {
     );
 }
 
-/// Each dropped own echo and each dropped copy counts once, in its own counter, and a
-/// delivered packet counts in neither.
 #[test]
 fn own_echo_and_duplicate_drops_are_counted_separately() {
     let (mut a, mut b, id) = linked();
@@ -351,8 +321,6 @@ fn own_echo_and_duplicate_drops_are_counted_separately() {
     assert_eq!(counts(&b), (0, 0));
 }
 
-/// A link request for another destination is ignored by a non-transport node and must
-/// never be answered as if its destination were local.
 #[test]
 fn a_link_request_for_another_destination_is_ignored() {
     let (mut a, b) = pair();
@@ -367,7 +335,6 @@ fn a_link_request_for_another_destination_is_ignored() {
     assert_eq!(c.link_count(), 0);
 }
 
-/// A peer closing the link drops it and reports it.
 #[test]
 fn a_peer_closing_the_link_drops_it() {
     let (mut a, b, id) = linked();
@@ -384,7 +351,6 @@ fn a_peer_closing_the_link_drops_it() {
     assert!(!a.has_link(id));
 }
 
-/// A full link table refuses new peers and keeps the ones it has.
 #[test]
 fn a_full_link_table_refuses_and_counts() {
     let mut server = Node::<32, 8, 1>::new(
@@ -429,7 +395,6 @@ fn a_full_link_table_refuses_and_counts() {
     assert_eq!(server.refused_links(), 1, "and the refusal is counted");
 }
 
-/// Link traffic this gate does not handle is dropped rather than mishandled.
 #[test]
 fn unhandled_link_traffic_is_dropped() {
     let (mut a, b, id) = linked();
@@ -443,8 +408,6 @@ fn unhandled_link_traffic_is_dropped() {
     assert!(a.has_link(id), "and the link survives being spoken to");
 }
 
-/// A link's packets count only on the interface it came up on (`Link.py` 938-941), and a
-/// copy refused elsewhere does not shadow the genuine one in the duplicate memory.
 #[test]
 fn link_data_counts_only_on_the_links_interface() {
     let (mut a, mut b, id) = linked();
@@ -464,7 +427,6 @@ fn link_data_counts_only_on_the_links_interface() {
         Some(b"from b".to_vec())
     );
 
-    // The responder holds its side to the interface the request came in on.
     let ours = sent(&a.send(id, IFACE, b"from a", &[0x72; 16]).unwrap()).unwrap();
     assert_eq!(data_from(&b.ingest(IFACE + 1, &ours, 3)), None);
     assert_eq!(

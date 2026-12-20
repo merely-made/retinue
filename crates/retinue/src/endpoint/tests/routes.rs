@@ -1,5 +1,3 @@
-//! The path table: expiry, capacity, transports, refresh, and diagnostics.
-
 use super::*;
 
 #[tokio::test]
@@ -125,14 +123,12 @@ async fn diagnostic_capture_waits_for_an_inflight_writer() {
     assert_eq!(generation, ep.diagnostic_generation());
 }
 
-/// The path table is capped, and forgets the never-used route soonest to expire.
 #[tokio::test]
 async fn a_full_path_table_forgets_the_never_used_route_soonest_to_expire() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x34; 64]));
     let iface = InterfaceId::from(1_u32);
     let quiet = AddressHash::from_bytes([0x01; 16]);
 
-    // The quiet one is learned first, so its `learned` is oldest.
     ep.shared.learn_path(quiet, iface, 1, None);
     for n in 2..=PATH_TABLE_CAPACITY as u8 {
         ep.shared
@@ -143,7 +139,6 @@ async fn a_full_path_table_forgets_the_never_used_route_soonest_to_expire() {
         PATH_TABLE_CAPACITY
     );
 
-    // One more destination than the table holds.
     let newcomer = AddressHash::from_bytes([0xFE; 16]);
     ep.shared.learn_path(newcomer, iface, 1, None);
 
@@ -162,7 +157,6 @@ async fn a_full_path_table_forgets_the_never_used_route_soonest_to_expire() {
     );
 }
 
-/// A peer that keeps announcing keeps its route: re-announcing refreshes `learned`.
 #[tokio::test]
 async fn a_peer_that_keeps_announcing_keeps_its_route() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x35; 64]));
@@ -174,7 +168,6 @@ async fn a_peer_that_keeps_announcing_keeps_its_route() {
         ep.shared
             .learn_path(AddressHash::from_bytes([n; 16]), iface, 1, None);
     }
-    // It re-announces, which moves it off oldest.
     ep.shared.learn_path(talkative, iface, 1, None);
 
     ep.shared
@@ -186,9 +179,6 @@ async fn a_peer_that_keeps_announcing_keeps_its_route() {
         "a peer still announcing must not be the one forgotten",
     );
 }
-
-/// One radio reaches different destinations through different transport nodes: A via X
-/// and B via Y on one interface must each keep their own.
 
 #[tokio::test]
 async fn two_destinations_on_one_interface_keep_their_own_transports() {
@@ -211,8 +201,6 @@ async fn two_destinations_on_one_interface_keep_their_own_transports() {
     assert_eq!(addressed(b), Some(via_y), "B routes through Y");
 }
 
-/// Once freshness admits an announce, it is the current route even when the predecessor
-/// had fewer hops: freshness owns ordering.
 #[tokio::test]
 async fn a_newer_worse_route_replaces_the_incumbent() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x32; 64]));
@@ -240,8 +228,6 @@ async fn a_newer_worse_route_replaces_the_incumbent() {
     );
 }
 
-/// Routes default to RNS's one-week lifetime, and an access-point or roaming interface
-/// bounds the routes learned on it to a day or six hours.
 #[tokio::test]
 async fn routes_live_a_week_unless_their_interface_mode_shortens_them() {
     assert_eq!(
@@ -263,7 +249,6 @@ async fn routes_live_a_week_unless_their_interface_mode_shortens_them() {
     ep.shared.learn_path_at(b, roaming.id(), 1, None, learned);
     ep.shared
         .learn_path_at(c, access_point.id(), 1, None, learned);
-    // Used, so the never-used linger does not cut them short.
     for entry in ep.shared.path_table.lock().unwrap().values_mut() {
         entry.used = Some(learned);
     }
@@ -277,9 +262,6 @@ async fn routes_live_a_week_unless_their_interface_mode_shortens_them() {
     assert!(ep.route_to_at(a, learned + hours(7 * 24)).is_none());
 }
 
-/// Sending or carrying by a route marks it used and moves nothing else (RNS `Transport.py`
-/// 1618, 2387): a send through a relay, a direct send and carried transit each leave the
-/// route to expire when it was due.
 #[tokio::test]
 async fn a_route_in_use_is_marked_not_extended() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x62; 64]));
@@ -332,8 +314,6 @@ async fn a_route_in_use_is_marked_not_extended() {
     }
 }
 
-/// Detaching an interface culls the routes learned on it and the bridges that cross it, so
-/// a send to that destination falls back to broadcast on what is left.
 #[tokio::test]
 async fn forgetting_an_interface_culls_its_routes_and_bridges() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x63; 64]));

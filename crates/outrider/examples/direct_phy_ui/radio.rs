@@ -1,5 +1,3 @@
-//! The two direct-PHY radios, each driving its own Retinue endpoint.
-
 #[path = "../support/stamp_policy.rs"]
 mod stamp_policy;
 

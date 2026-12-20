@@ -1,5 +1,3 @@
-//! Node tests by topic; shared fixtures and helpers live here.
-
 use alloc::vec;
 
 use super::tables::derived_iv;
@@ -38,7 +36,6 @@ fn fixture(name: &str) -> Packet {
     Packet::decode(&raw).unwrap()
 }
 
-/// The first packet a set of actions wants sent.
 fn sent<const N: usize>(actions: &Actions<N>) -> Option<Packet> {
     actions.iter().find_map(|a| match a {
         Action::Send { packet, .. } => Some(packet.clone()),
@@ -46,7 +43,6 @@ fn sent<const N: usize>(actions: &Actions<N>) -> Option<Packet> {
     })
 }
 
-/// Ingest an announce at a transport node and take the rebroadcast its next due poll sends.
 fn relayed<const P: usize, const A: usize, const L: usize, const R: usize>(
     relay: &mut Node<P, A, L, R>,
     interface: InterfaceId,
@@ -66,7 +62,6 @@ fn blob(bytes: [u8; RAND_HASH_LEN]) -> AnnounceBlob {
     AnnounceBlob::from_wire(bytes)
 }
 
-/// The link id a set of actions reports coming up.
 fn link_up<const N: usize>(actions: &Actions<N>) -> Option<AddressHash> {
     actions.iter().find_map(|a| match a {
         Action::LinkUp { link_id } => Some(*link_id),
@@ -74,7 +69,6 @@ fn link_up<const N: usize>(actions: &Actions<N>) -> Option<AddressHash> {
     })
 }
 
-/// Two nodes that have not met.
 fn pair() -> (Node<32, 8, 4>, Node<32, 8, 4>) {
     (
         Node::new(
@@ -88,7 +82,6 @@ fn pair() -> (Node<32, 8, 4>, Node<32, 8, 4>) {
     )
 }
 
-/// Two nodes with a link already established between them.
 fn linked() -> (Node<32, 8, 4>, Node<32, 8, 4>, AddressHash) {
     let (mut a, mut b) = pair();
     a.ingest(IFACE, &b.announce(&blob([2; RAND_HASH_LEN]), None), 0);

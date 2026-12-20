@@ -1,5 +1,3 @@
-//! MessagePack, only as much as the LXMF payload shape needs.
-
 use alloc::vec::Vec;
 
 use super::CodecError;
@@ -54,8 +52,6 @@ pub(super) fn read_f64(bytes: &[u8], at: &mut usize) -> Result<f64, CodecError> 
             let raw: [u8; 8] = take(bytes, at, 8)?.try_into().unwrap();
             Ok(f64::from_be_bytes(raw))
         }
-        // Stock LXMF writes a double, and accepting a float32 here would let a re-encode
-        // widen it and change every hash downstream. Refused rather than promoted.
         _ => Err(CodecError::InvalidTimestamp),
     }
 }
@@ -72,7 +68,6 @@ pub(super) fn read_bin<'a>(bytes: &'a [u8], at: &mut usize) -> Result<&'a [u8], 
     take(bytes, at, len)
 }
 
-/// A title or content part: binary, or a UTF-8 string (`true` in the second place).
 pub(super) fn read_text<'a>(
     bytes: &'a [u8],
     at: &mut usize,
@@ -95,18 +90,10 @@ pub(super) fn read_text<'a>(
     Ok((text, true))
 }
 
-/// Advance past one complete MessagePack value, whatever it is.
-///
-/// A full skipper rather than a map-only one: a map's values may be anything, and a skipper
-/// that missed a shape would silently mis-slice the rest of the payload.
 pub(crate) fn skip(bytes: &[u8], at: &mut usize) -> Result<(), CodecError> {
     skip_nested(bytes, at, 0)
 }
 
-/// How deep a field map may nest before this refuses to follow it.
-///
-/// Each level costs a stack frame, and a run of `0x91` buys one level per byte of untrusted
-/// input: a reset on a board, an abort on a host. LXMF field maps are one level deep.
 pub(super) const MAX_NESTING: u32 = 16;
 
 fn skip_nested(bytes: &[u8], at: &mut usize, depth: u32) -> Result<(), CodecError> {
@@ -116,13 +103,11 @@ fn skip_nested(bytes: &[u8], at: &mut usize, depth: u32) -> Result<(), CodecErro
     let marker = byte(bytes, *at)?;
     *at += 1;
     match marker {
-        // Fixed-width scalars, positive and negative fixint, nil, and booleans.
         0x00..=0x7f | 0xe0..=0xff | 0xc0 | 0xc2 | 0xc3 => Ok(()),
         0xcc | 0xd0 => take(bytes, at, 1).map(|_| ()),
         0xcd | 0xd1 => take(bytes, at, 2).map(|_| ()),
         0xce | 0xd2 | 0xca => take(bytes, at, 4).map(|_| ()),
         0xcf | 0xd3 | 0xcb => take(bytes, at, 8).map(|_| ()),
-        // Strings, binaries and extensions: a length, then that many bytes.
         0xa0..=0xbf => take(bytes, at, (marker & 0x1f) as usize).map(|_| ()),
         0xd9 | 0xc4 => {
             let len = be(take(bytes, at, 1)?);
@@ -152,7 +137,6 @@ fn skip_nested(bytes: &[u8], at: &mut usize, depth: u32) -> Result<(), CodecErro
             let len = be(take(bytes, at, 4)?);
             take(bytes, at, len + 1).map(|_| ())
         }
-        // Containers: skip each element in turn. Maps hold two values per entry.
         0x90..=0x9f => skip_many(bytes, at, (marker & 0x0f) as usize, depth),
         0xdc => {
             let len = be(take(bytes, at, 2)?);
@@ -181,7 +165,6 @@ fn skip_nested(bytes: &[u8], at: &mut usize, depth: u32) -> Result<(), CodecErro
                 depth,
             )
         }
-        // 0xc1 is never a valid MessagePack value.
         0xc1 => Err(CodecError::MalformedMessagePack),
     }
 }
@@ -198,8 +181,6 @@ pub(crate) fn write_f64(out: &mut Vec<u8>, value: f64) {
     out.extend_from_slice(&value.to_be_bytes());
 }
 
-/// Write a binary in the shortest encoding that holds it, which is what stock MessagePack
-/// writers do and therefore what byte-exactness requires.
 pub(crate) fn write_bin(out: &mut Vec<u8>, bytes: &[u8]) {
     let len = bytes.len();
     if len <= u8::MAX as usize {
@@ -215,7 +196,6 @@ pub(crate) fn write_bin(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend_from_slice(bytes);
 }
 
-/// Write a title or content part as binary, or as a str when `as_str`, which must be UTF-8.
 pub(crate) fn write_text(out: &mut Vec<u8>, bytes: &[u8], as_str: bool) -> Result<(), CodecError> {
     if !as_str {
         write_bin(out, bytes);

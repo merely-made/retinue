@@ -12,18 +12,11 @@ description = "Persona-backed custody adapter for Djinn-managed Retinue stations
 [dependencies]
 dramatis.workspace = true
 blake3.workspace = true
-# The custody client: Signalman asks djinn for a station's keys, its grant
-# and its revocation, and opens no wallet (dramatis repo plan, D5, D17). The
-# first-party door's application side, without the Graphshell port (stack
-# lift plan, L1).
 ostiary = { workspace = true, features = ["native"] }
 castellan-client = { workspace = true, features = ["client"] }
 personae.workspace = true
-# The check conclusions and faults, named directly (insigne proofs plan, B).
 insigne = { workspace = true, features = ["verify"] }
 p2panda-core = { package = "p2mere-core", version = ">=0.13.0" }
-# Radio dependencies are in this repository; Signalman shares these exact
-# path identities with the adapter.
 outrider.workspace = true
 postilion.workspace = true
 radio-hand.workspace = true
@@ -37,17 +30,14 @@ zeroize = "1"
 
 [dev-dependencies]
 tempfile = "3"
-# The lifecycle tests run the real control runtime and carrier as an in-process board.
 radio-hand = { workspace = true, features = ["control-retinue"] }
 heapless = "0.9"
 selvage.workspace = true
-# A station route signed by the readings key (station route plan, SR2).
 station-route = { path = "../station-route" }
 
 [lints]
 workspace = true
 
-# Private native adapter; kept outside the default radio workspace.
 [workspace]
 resolver = "2"
 

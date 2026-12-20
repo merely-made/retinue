@@ -1,10 +1,7 @@
-//! Failures reported by the personality serial runtime.
-
 use crate::direct_phy_serial::ReconfigureError;
 use crate::personality::ControllerError;
 use crate::serial::TransmitError;
 
-/// Construction, hardware, or deadline failures in [`PersonalitySerialRuntime`](super::PersonalitySerialRuntime).
 #[derive(Debug)]
 pub enum PersonalitySerialError {
     Controller(ControllerError),

@@ -1,9 +1,3 @@
-//! Black-box paper-message oracle: `lxm://` URIs between Outrider and stock LXMF.
-//!
-//! `stock_paper encode <recipient public key hex>` writes a paper message to the recipient.
-//! `stock_paper decode <uri> <sender public key hex>` reads one addressed to this identity.
-//! Driven by `oracle/interop_paper.py`, which judges stock's side.
-
 #[path = "support/stamp_policy.rs"]
 mod stamp_policy;
 
@@ -37,7 +31,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let (mut ephemeral, mut iv) = ([0; 32], [0; 16]);
             getrandom::fill(&mut ephemeral).map_err(|error| error.to_string())?;
             getrandom::fill(&mut iv).map_err(|error| error.to_string())?;
-            // Stock's recipient never announces, so it is known by its key alone.
             let recipient = identity(recipient)?;
             let to_key = |plaintext: &[u8]| {
                 Ok((
@@ -51,7 +44,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("URI {}", paper.message.to_uri()?);
         }
         ["decode", uri, sender] => {
-            // Opened as a fetched message is, through the registered delivery destination.
             let endpoint =
                 Endpoint::with_network_stamp_policy(me.clone(), stamp_policy::stock_policy());
             outrider::register_delivery(&endpoint, &DeliveryAnnounce::named(b"Outrider Paper"))?;

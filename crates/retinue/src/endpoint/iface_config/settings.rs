@@ -1,5 +1,3 @@
-//! The carrier-independent `[[interface]]` keys (`Reticulum.py` 843-1060).
-
 use core::time::Duration;
 
 use crate::announce_admission::AnnounceIngressPolicy;
@@ -11,42 +9,23 @@ use super::super::interface::InterfaceId;
 use super::super::runtime::Endpoint;
 use super::{Keys, RnsConfigError};
 
-/// One interface's RNS settings, as `_synthesize_interface` reads them. A key RNS ignores
-/// when out of range (a bitrate below 5, an announce cap outside (0, 100], an
-/// `ifac_size` below 8 bits) is ignored here too; a configured 0 is honoured.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct InterfaceSettings {
-    /// `interface_mode`, else `mode`, with every alias.
     pub mode: InterfaceMode,
-    /// From `networkname`/`network_name`, `passphrase`/`pass_phrase` and `ifac_size` in
-    /// bits, with the carrier's default code size (`Reticulum.py` 884-902).
     pub ifac: Option<Ifac>,
-    /// `bitrate`, at least 5.
     pub bitrate: Option<u64>,
-    /// `announce_cap` in percent, rounded to a whole percent of at least 1.
     pub announce_cap: Option<u8>,
-    /// `outgoing`.
     pub outgoing: bool,
-    /// `ingress_control` and the `ic_*` keys over RNS's defaults; `None` when none is set.
     pub ingress: Option<AnnounceIngressPolicy>,
-    /// `announce_rate_target`, `_grace` and `_penalty`; grace and penalty default to 0
-    /// when only a target is set (`Reticulum.py` 935-946).
     pub announce_rate: Option<AnnounceRate>,
-    /// `gravity`.
     pub gravity: i16,
-    /// `recursive_prs`, `egress_control`, `ec_pr_freq`, `ic_pr_burst_freq` and
-    /// `ic_pr_burst_freq_new`.
     pub path_requests: PathRequestPolicy,
-    /// `announces_from_internal`.
     pub announces_from_internal: bool,
-    /// `announces_to_internal`.
     pub announces_to_internal: bool,
-    /// `bootstrap_only`. Parsed, not supported: retinue has no interface discovery.
     pub bootstrap_only: bool,
 }
 
-/// RNS's mode names (`Reticulum.py` 847-877).
 fn mode(value: &str) -> Option<InterfaceMode> {
     Some(match value.to_lowercase().as_str() {
         "full" => InterfaceMode::Full,
@@ -62,14 +41,12 @@ fn mode(value: &str) -> Option<InterfaceMode> {
 
 impl InterfaceSettings {
     pub(super) fn from_keys(keys: &Keys<'_>, ifac_default: usize) -> Result<Self, RnsConfigError> {
-        // `interface_mode` wins over `mode`, and its own value decides gateway and internal.
         let mode = keys
             .str("interface_mode")
             .or_else(|| keys.str("mode"))
             .and_then(mode)
             .unwrap_or_default();
 
-        // The later spelling wins only when it is set (`Reticulum.py` 888-902).
         let set = |key| keys.str(key).filter(|v| !v.is_empty() && *v != "None");
         let name = set("network_name").or_else(|| set("networkname"));
         let pass = set("pass_phrase").or_else(|| set("passphrase"));
@@ -122,7 +99,6 @@ impl InterfaceSettings {
         })
     }
 
-    /// The policy a listener's or Auto parent's spawned interfaces inherit.
     pub fn iface_policy(&self) -> IfacePolicy {
         let defaults = IfacePolicy::default();
         IfacePolicy {
@@ -139,7 +115,6 @@ impl InterfaceSettings {
     }
 }
 
-/// `ingress_control` and the `ic_*` overrides (`Reticulum.py` 904-927, 1066-1078).
 fn ingress(keys: &Keys<'_>) -> Result<Option<AnnounceIngressPolicy>, RnsConfigError> {
     let mut policy = AnnounceIngressPolicy::default();
     let mut set = false;
@@ -177,9 +152,6 @@ fn ingress(keys: &Keys<'_>) -> Result<Option<AnnounceIngressPolicy>, RnsConfigEr
 }
 
 impl Endpoint {
-    /// Apply an RNS section's settings to an attached interface through its public setters.
-    /// IFAC is the carrier's, set when it attaches. False if the interface is not attached
-    /// or a setter refused its value.
     pub fn apply_interface_settings(&self, id: InterfaceId, settings: &InterfaceSettings) -> bool {
         let applied = [
             self.set_interface_mode(id, settings.mode),

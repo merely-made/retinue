@@ -1,7 +1,3 @@
-//! Bench diagnostic: print every raw frame a direct-PHY modem hears at the T114 node
-//! channel's boot profile. No endpoint, no protocol — just the air, so a silent
-//! `node_link` run can be split into "nothing arrived" versus "arrived but not decoded".
-
 use std::time::Duration;
 
 use tulle::PhyProfile;
@@ -13,9 +9,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let port = args.next().unwrap_or_else(|| "COM6".into());
     let listen_secs: u64 = args.next().map(|v| v.parse()).transpose()?.unwrap_or(20);
-    // Optional overrides, so this doubles as the regulatory-floor bench tool: an
-    // out-of-region frequency must make the config fail, an over-cap power must clamp
-    // and still come online.
     let frequency_hz: u32 = args
         .next()
         .map(|v| v.parse())

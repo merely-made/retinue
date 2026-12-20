@@ -1,9 +1,3 @@
-//! The HTTPS client behind [`Fetch`]: ureq 3.5 on rustls with bundled webpki roots.
-//!
-//! The agent refuses plain http, on the first request and on every redirect hop, and follows
-//! at most five redirects (GitHub release downloads redirect once to their asset host). The
-//! body is read unbounded here; `fetch_capped` caps it at the pinned length and hashes it.
-
 use std::io;
 use std::time::Duration;
 
@@ -11,7 +5,6 @@ use ureq::ResponseExt as _;
 
 use super::{Fetch, FetchResponse};
 
-/// Redirects a release download may take before it is refused.
 pub const MAX_REDIRECTS: u32 = 5;
 
 pub struct HttpsFetcher {
@@ -87,7 +80,6 @@ mod tests {
 
     #[test]
     fn ureq_itself_refuses_http_when_asked_directly() {
-        // https_only is checked before any connection is opened.
         let error = HttpsFetcher::new()
             .agent()
             .get("http://127.0.0.1:9/never-contacted")

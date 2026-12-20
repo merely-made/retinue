@@ -1,13 +1,3 @@
-"""Capture the request/response wire format over a link from RNS 1.3.8.
-
-retinue (reqresp_probe) is the responder; RNS links to it and sends a request. retinue
-prints the DECRYPTED request plaintext, so we read RNS's msgpack packing off the wire.
-
-Same black-box discipline. Run from the oracle/ directory:
-
-    ./.venv/Scripts/python.exe -u capture_reqresp.py
-"""
-
 from __future__ import annotations
 
 import re
@@ -103,14 +93,12 @@ def main() -> int:
         response_seen.wait(timeout=25)
         time.sleep(1.0)
 
-        # Report what we learned.
         joined = "\n".join(lines)
         m = re.search(r"REQUEST_PLAINTEXT ([0-9a-f]+)", joined)
         print("\n" + "=" * 68)
         if m:
             raw = bytes.fromhex(m.group(1))
             print(f"REQUEST plaintext ({len(raw)} bytes): {raw.hex()}")
-            # Try to msgpack-decode it with RNS's own umsgpack, to name the structure.
             try:
                 from RNS.vendor import umsgpack
                 unpacked = umsgpack.unpackb(raw)

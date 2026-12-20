@@ -1,5 +1,3 @@
-//! Announce freshness, replay protection and the address-book bound.
-
 use super::*;
 
 #[test]
@@ -53,8 +51,6 @@ fn freshness_gates_effects_and_newer_route_replaces_regardless_of_hops() {
     assert_eq!(relay.transport_counters().replayed_announces, 1);
 }
 
-/// RNS culls a path row with its random blobs (`Transport.py` 957-978, 1086-1090), so the
-/// next announce is a first sighting whatever its emission time or hops.
 #[test]
 fn an_expired_route_admits_any_announce_as_a_first_sighting() {
     let mut relay = Node::<8, 8, 4, 4>::new(
@@ -100,8 +96,6 @@ fn an_expired_route_admits_any_announce_as_a_first_sighting() {
     assert_eq!(relay.transport_counters().stale_announces, 0);
 }
 
-/// A transport answering `request_path` from its cache sends the blob it already relayed
-/// (`Transport.py` 3459-3530). Once the route has gone, that same blob restores it.
 #[test]
 fn a_cached_path_response_restores_an_expired_route() {
     let mut n = Node::<8, 8, 4, 4>::new(
@@ -151,7 +145,6 @@ fn a_live_route_admits_only_a_later_emission() {
     };
     assert_eq!(n.ingest(IFACE, &at(1, 10, 4), 0).len(), 1);
     assert_eq!(n.ingest(IFACE, &at(2, 12, 4), 1).len(), 1);
-    // Between the accepted emissions, at better, equal, and worse hops: all stale.
     for hops in [1, 4, 9] {
         assert!(n.ingest(IFACE, &at(3, 11, hops), 2).is_empty());
     }
@@ -165,9 +158,6 @@ fn a_live_route_admits_only_a_later_emission() {
     assert_eq!(n.route_to(peer.destination(), 3), Some((IFACE + 1, 9)));
 }
 
-/// A book full of routed peers refuses the identity, but the announce is still a route
-/// and still relayed, as RNS relays from its path table rather than its known
-/// destinations. Because the route changed, the freshness candidate is committed.
 #[test]
 fn address_book_refusal_still_learns_the_path() {
     let mut n = Node::<1, 8, 4, 4>::new(
@@ -210,8 +200,6 @@ fn address_book_refusal_still_learns_the_path() {
     ));
 }
 
-/// A small book does not stop a node learning new destinations forever. Once the
-/// routes of the peers it holds expire, the least recently heard of them yields its slot.
 #[test]
 fn a_full_book_evicts_a_peer_whose_route_expired() {
     let mut n = Node::<2, 8, 4, 4>::new(
@@ -250,7 +238,6 @@ fn a_full_book_evicts_a_peer_whose_route_expired() {
         "both held peers still had live routes"
     );
 
-    // Past every route's TTL, nothing protects the held peers.
     let later = 20;
     let fourth = peers[3].destination();
     let actions = n.ingest(
@@ -269,7 +256,6 @@ fn a_full_book_evicts_a_peer_whose_route_expired() {
     assert_eq!(n.peers().len(), 2);
 }
 
-/// RNS learns from a path response but never rebroadcasts it: it answers one requester.
 #[test]
 fn a_path_response_is_learned_but_not_relayed() {
     let mut relay = Node::<8, 8, 4, 4>::new(
@@ -395,8 +381,6 @@ fn freshness_policy_is_bounded_and_reconfigures_without_resetting_history() {
     assert_eq!(n.freshness_policy().max_destinations, 1);
     assert_eq!(n.transport_counters().evicted_freshness_rows, 1);
     assert_eq!(n.transport_counters().evicted_freshness_blobs, 0);
-    // A route never outlives its freshness row, so A's evicted row took its route along
-    // and A's blob is a first sighting again. B's route and history survive.
     assert_eq!(n.route_to(a.destination(), 1), None);
     assert!(n.route_to(b.destination(), 1).is_some());
     assert!(
@@ -405,8 +389,6 @@ fn freshness_policy_is_bounded_and_reconfigures_without_resetting_history() {
     );
     assert_eq!(n.transport_counters().replayed_announces, 1);
 
-    // Readmitting A evicts B, row and route, under the one-row bound. Packet-loop dedup
-    // still suppresses the relay of a packet relayed a moment ago.
     assert!(
         n.ingest(IFACE, &a_announce, 2)
             .iter()
@@ -415,17 +397,12 @@ fn freshness_policy_is_bounded_and_reconfigures_without_resetting_history() {
     assert_eq!(n.transport_counters().evicted_freshness_rows, 2);
     assert_eq!(n.route_to(b.destination(), 2), None);
 
-    // The remaining destination's second accepted blob now exercises per-row history
-    // pressure independently of destination-row pressure.
     let mut a_again = a.announce(&blob([7; RAND_HASH_LEN]), None);
     a_again.hops = 1;
     n.ingest(IFACE, &a_again, 3);
     assert_eq!(n.transport_counters().evicted_freshness_blobs, 1);
 }
 
-/// A validly signed announce naming a known destination under a different key is
-/// rejected before it can touch freshness, a route or a relay (RNS `Identity.py`
-/// 569-577).
 #[test]
 fn an_announce_with_a_different_key_for_a_known_destination_is_rejected() {
     let (_, destination) = pair();
@@ -435,8 +412,6 @@ fn an_announce_with_a_different_key_for_a_known_destination_is_rejected() {
     )
     .with_transport_config(TransportConfig::transit());
     let packet = destination.announce(&blob([0x77; RAND_HASH_LEN]), None);
-    // Stand in for an earlier announce of the same destination hash under another key:
-    // a real one would need a hash collision.
     let mut known = Announce::decode(&packet).unwrap();
     known.identity = *PrivateIdentity::from_secret_bytes(&[0x45; 64]).public();
     assert_eq!(relay.book.ingest(&known), Ingested::Learned);

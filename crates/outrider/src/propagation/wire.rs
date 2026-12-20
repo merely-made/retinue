@@ -1,5 +1,3 @@
-//! Wire values: the node announce, stamped entries, messages, and submission batches.
-
 use crate::stamp::StampCost;
 use retinue::hash::full_hash;
 use retinue::identity::{Identity, PrivateIdentity};
@@ -20,8 +18,6 @@ use crate::stamp::{
     value_streamed_fractional,
 };
 
-/// A finite configured or announced propagation cost before threshold quantization.
-/// Stock subtracts raw flexibility before quantizing the resulting admission floor.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PropagationCost(f64);
 
@@ -57,30 +53,12 @@ pub struct PropagationCosts {
     pub peering: PropagationCost,
 }
 
-/// The application data announced by an LXMF propagation node (`LXMRouter.py` 332-346):
-/// `[legacy, timebase, active, transfer_limit, sync_limit, [costs...], metadata]`.
-///
-/// Decoding is as tolerant as stock's `pn_announce_data_is_valid` (`LXMF.py` 225-250): extra
-/// elements and extra costs are ignored, the legacy flag may be any type, and numbers may be
-/// anything `int()` takes, floats included (lxmd configures its limits as floats). A negative
-/// timebase reads as 0 and costs quantize on stock's 1/256 grid with its cap of 100. Unknown metadata keys remain opaque
-/// MessagePack.
-///
-/// LXMF 1.3.2 refuses an announce whose metadata lacks the implementation name or version
-/// keys, so [`encode`](Self::encode) adds Outrider's when the caller left them out.
-/// [`decode`](Self::decode) still reads an announce without them, as an LXMF 1.3.0 node
-/// sends; [`names_implementation`](Self::names_implementation) says whether stock 1.3.2
-/// would take it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PropagationAnnounce {
     pub legacy: bool,
-    /// The node's clock at announce. [`register_propagation`](super::register_propagation)
-    /// and [`announce_propagation`](super::announce_propagation) set it to now.
     pub unix_time: u64,
     pub active: bool,
-    /// Largest transfer the node accepts, in KB of 1000 bytes.
     pub transfer_limit_kb: f64,
-    /// Largest peer sync the node accepts, in KB of 1000 bytes.
     pub sync_limit_kb: f64,
     pub costs: PropagationCosts,
     pub metadata: Vec<(Value, Value)>,
@@ -141,7 +119,6 @@ impl PropagationAnnounce {
         let (Value::Array(costs), Value::Map(metadata)) = (costs, metadata) else {
             return Err(PropagationError::InvalidAnnounce);
         };
-        // Stock validates both legacy and fractional triplets before choosing the latter.
         let [legacy_p, legacy_f, legacy_peer, ..] = costs.as_slice() else {
             return Err(PropagationError::InvalidAnnounce);
         };
@@ -159,7 +136,6 @@ impl PropagationAnnounce {
         let [propagation, flexibility, peering, ..] = costs.as_slice() else {
             return Err(PropagationError::InvalidAnnounce);
         };
-        // Stock compares with `== True`, which a numeric 0 or 1 passes and text does not.
         let active = match active {
             Value::Boolean(active) => *active,
             Value::Integer(_) | Value::F32(_) | Value::F64(_) => match number(active)? {
@@ -171,7 +147,6 @@ impl PropagationAnnounce {
         };
         Ok(Self {
             legacy: matches!(legacy, Value::Boolean(true)),
-            // Saturating: a negative timebase reads as 0.
             unix_time: number(unix_time)? as u64,
             active,
             transfer_limit_kb: number(transfer)?,
@@ -185,18 +160,14 @@ impl PropagationAnnounce {
         })
     }
 
-    /// The transfer limit in bytes, rounded down, as stock compares it.
     pub fn transfer_limit_bytes(&self) -> u64 {
         (self.transfer_limit_kb * 1000.0) as u64
     }
 
-    /// The sync limit in bytes, rounded down.
     pub fn sync_limit_bytes(&self) -> u64 {
         (self.sync_limit_kb * 1000.0) as u64
     }
 
-    /// Whether the metadata carries both the implementation name and version keys, which
-    /// LXMF 1.3.2 requires (`pn_announce_data_is_valid`).
     pub fn names_implementation(&self) -> bool {
         has_metadata_key(&self.metadata, PROPAGATION_METADATA_IMPL_NAME)
             && has_metadata_key(&self.metadata, PROPAGATION_METADATA_VERSION)
@@ -211,13 +182,10 @@ impl PropagationAnnounce {
     }
 }
 
-/// Whether a metadata map holds `key`, as Python's `in` finds an integer key.
 fn has_metadata_key(metadata: &[(Value, Value)], key: u64) -> bool {
     metadata.iter().any(|(k, _)| k.as_u64() == Some(key))
 }
 
-/// A finite number as Python's `int()` takes it: an integer, float or bool, or text or
-/// bytes spelling a decimal integer.
 pub(super) fn number(value: &Value) -> Result<f64, PropagationError> {
     let text = |bytes: &[u8]| {
         let text = core::str::from_utf8(bytes).ok()?;
@@ -236,7 +204,6 @@ pub(super) fn number(value: &Value) -> Result<f64, PropagationError> {
     .ok_or(PropagationError::InvalidAnnounce)
 }
 
-/// A finite numeric cost on stock's quantized grid.
 fn cost(value: &Value) -> Result<PropagationCost, PropagationError> {
     let numeric = match value {
         Value::String(text) => text
@@ -251,7 +218,6 @@ fn cost(value: &Value) -> Result<PropagationCost, PropagationError> {
     PropagationCost::from_f64(numeric).ok_or(PropagationError::InvalidAnnounce)
 }
 
-/// An integer when the value is whole, so integral limits stay byte-identical to stock's.
 fn encode_number(value: f64) -> Result<Value, PropagationError> {
     if !value.is_finite() {
         return Err(PropagationError::InvalidAnnounce);
@@ -325,7 +291,6 @@ impl PropagationEntry {
             )
     }
 
-    /// Derive once for node admission and its legacy integer score metadata.
     pub(super) fn score_stamp_cost(&self, cost: StampCost) -> (u16, bool) {
         let material = self.transient_id();
         if let Some(value) = crate::stamp::bare_cost(&material, &self.stamp, cost) {
@@ -341,7 +306,6 @@ impl PropagationEntry {
         )
     }
 
-    /// Check the exact fractional threshold without rounding it down to a bit count.
     pub fn validate_stamp_cost(&self, cost: StampCost) -> bool {
         crate::stamp::bare_cost(&self.transient_id(), &self.stamp, cost).is_some()
             || valid_streamed_cost(
@@ -360,7 +324,6 @@ impl PropagationEntry {
         )
     }
 
-    /// Decrypt the complete signed LXMF object for its recipient.
     pub fn decrypt(
         &self,
         recipient: &PrivateIdentity,
@@ -385,16 +348,11 @@ impl PropagationEntry {
         Ok(message)
     }
 
-    /// The encrypted message stored and later served by a propagation node.
     pub fn message(&self) -> &PropagationMessage {
         &self.message
     }
 }
 
-/// Recipient destination plus identity-encrypted signed LXMF object.
-///
-/// Submission appends a propagation stamp to this value. Fetch responses
-/// return this value without that ingress stamp.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PropagationMessage {
     pub(super) destination: [u8; 16],
@@ -447,7 +405,6 @@ impl PropagationMessage {
         self.open(&remainder, max_message_bytes)
     }
 
-    /// Rebuild the signed LXMF object from this message's decrypted remainder.
     pub(super) fn open(
         &self,
         remainder: &[u8],
@@ -508,7 +465,6 @@ impl PropagationBatch {
         if parts.len() != 2 {
             return Err(PropagationError::InvalidBatch);
         }
-        // Stock's own type check here is always true (`LXMRouter.py` 2410); a number will do.
         let transfer_time = number(&parts[0]).map_err(|_| PropagationError::InvalidTransferTime)?;
         let Value::Array(entries) = &parts[1] else {
             return Err(PropagationError::InvalidBatch);

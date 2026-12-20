@@ -1,9 +1,6 @@
-//! Transmit and pump errors.
-
 use std::fmt;
 use std::io;
 
-/// A frame rejected after it reached the radio pump.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TransmitError {
     TooLong {
@@ -13,7 +10,6 @@ pub enum TransmitError {
     DutyCycleImpossible,
     AnnouncementDisabled,
     Transport(String),
-    /// The radio is down and a supervised link is reopening it; the frame was dropped.
     Offline,
     Stopped,
 }
@@ -41,7 +37,6 @@ impl fmt::Display for TransmitError {
 
 impl std::error::Error for TransmitError {}
 
-/// Error opening, awaiting, or shutting down a pump.
 #[derive(Debug)]
 pub enum PumpError {
     Io(io::Error),

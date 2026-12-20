@@ -1,6 +1,3 @@
-//! Attaching to a stock shared instance (rnsd) as a local client (`LocalInterface.py` 53-202;
-//! `Transport.py` 1405-1425, 1936-1939, 3690-3709).
-
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -25,48 +22,32 @@ use super::queue::{OutboundPackets, TrafficClass};
 use super::runtime::{Endpoint, endpoint_closed, track};
 use super::shared::Shared;
 
-/// RNS's default shared-instance TCP port (`Reticulum.py` 296-305).
 pub const SHARED_INSTANCE_PORT: u16 = 37428;
 
-/// Wait between reconnect attempts (`RECONNECT_WAIT`, `LocalInterface.py` 54).
 const RECONNECT_WAIT: Duration = Duration::from_secs(8);
 
-/// Wait after reconnecting before answering for our destinations (`LocalInterface.py`
-/// 178-181), so the restarted instance's other clients are back too.
 const REAPPEAR_WAIT: Duration = Duration::from_secs(10);
 
-/// A local interface's bitrate, which sets its hardware MTU (`LocalInterface.py` 62).
 const LOCAL_BITRATE: u64 = 1_000_000_000;
 
-/// Bound on one connect attempt to the instance.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// How to reach the shared instance.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SharedInstanceKind {
-    /// The abstract unix socket `\0rns/<name>` on Linux and Android, falling back to TCP, and
-    /// TCP elsewhere, as RNS chooses (`Reticulum.py` 350-362; `platformutils.py` 55-61).
     #[default]
     Auto,
-    /// TCP on 127.0.0.1 (`shared_instance_type = tcp`).
     Tcp,
-    /// The abstract unix socket only; unsupported off Linux and Android.
     Unix,
 }
 
-/// A shared instance to attach to: RNS's `instance_name`, `shared_instance_port` and
-/// `shared_instance_type`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SharedInstance {
-    /// Names the abstract socket `\0rns/<instance_name>`.
     pub instance_name: String,
-    /// TCP port on 127.0.0.1.
     pub port: u16,
     pub kind: SharedInstanceKind,
 }
 
 impl Default for SharedInstance {
-    /// RNS's defaults: instance `default`, port 37428, the platform's socket.
     fn default() -> Self {
         Self {
             instance_name: String::from("default"),
@@ -76,10 +57,8 @@ impl Default for SharedInstance {
     }
 }
 
-/// Shared-instance state: which interfaces lead to one.
 #[derive(Debug, Default)]
 pub(super) struct LocalState {
-    /// `ifaces.len()`, so ingress on an endpoint without one takes no lock.
     count: AtomicUsize,
     ifaces: RwLock<HashSet<InterfaceId>>,
 }
@@ -89,7 +68,6 @@ impl LocalState {
         self.count.load(Ordering::Acquire) > 0 && self.ifaces.read().unwrap().contains(&id)
     }
 
-    /// Whether any interface leads to a shared instance, so this endpoint is its client.
     pub(super) fn attached(&self) -> bool {
         self.count.load(Ordering::Acquire) > 0
     }
@@ -108,15 +86,6 @@ impl LocalState {
 }
 
 impl Shared {
-    /// Adjust a packet received on `iface` before routing: a shared instance's link counts no
-    /// hop (`Transport.py` 1936-1939). Retinue keeps wire hops, one fewer than RNS's, so a
-    /// destination one hop past the instance reads 0 here as it reads 1 in a stock client.
-    ///
-    /// An announce the instance re-emits at hops 0 is another of its local clients
-    /// (`Transport.py` 2398-2425). A stock client reaches that one with header type 1, which
-    /// the instance carries in (1428-1437, 2000-2001): the other client's transport id is
-    /// ephemeral, so it drops a header-type-2 packet naming the instance. Its route therefore
-    /// keeps no transport node; one past the instance keeps it, as in 1416-1425.
     pub(super) fn local_ingress(&self, iface: InterfaceId, mut pkt: Packet) -> Packet {
         if self.local.contains(iface) {
             if pkt.packet_type == PacketType::Announce && pkt.hops == 0 {
@@ -128,11 +97,6 @@ impl Shared {
         pkt
     }
 
-    /// The instance on `id` went away (`shared_connection_disappeared`, `Transport.py`
-    /// 3690-3703): tear down its links as lost and drop the paths, bridges, return paths,
-    /// pending relays, held announces and tunnels learned through it. Scoped to `id`, since
-    /// this endpoint may hold other carriers. Links still awaiting a proof record no
-    /// interface; they lapse at their setup deadline.
     fn shared_connection_lost(&self, id: InterfaceId) {
         let lost: Vec<_> = self.write_diagnostic(|| {
             let mut links = self.links.lock().unwrap();
@@ -169,9 +133,6 @@ impl Shared {
         self.drop_tunnels_on(id);
     }
 
-    /// The instance on `id` is back: answer for every registered destination there, as a
-    /// path response (`shared_connection_reappeared`, `Transport.py` 3705-3709). Every
-    /// registered destination is SINGLE.
     fn shared_connection_reappeared(&self, id: InterfaceId) {
         let online = self.with_iface(id, |i| i.online.load(Ordering::Acquire));
         if online != Some(true) {
@@ -192,14 +153,12 @@ impl Shared {
     }
 }
 
-/// A connection to the instance.
 enum LocalStream {
     Tcp(TcpStream),
     #[cfg(any(target_os = "linux", target_os = "android"))]
     Unix(tokio::net::UnixStream),
 }
 
-/// Connect once, by `instance.kind` (`LocalInterface.py` 133-151).
 async fn connect(instance: &SharedInstance) -> io::Result<LocalStream> {
     let attempt = async {
         #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -225,8 +184,6 @@ async fn connect(instance: &SharedInstance) -> io::Result<LocalStream> {
         .map_err(|_| io::Error::from(io::ErrorKind::TimedOut))?
 }
 
-/// Connect to the abstract socket `\0rns/<name>` (`LocalInterface.py` 68, 135-137). std's
-/// connect blocks while the listener's backlog is full, so it runs off the runtime.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 async fn connect_abstract(name: &str) -> io::Result<LocalStream> {
     #[cfg(target_os = "android")]
@@ -243,8 +200,6 @@ async fn connect_abstract(name: &str) -> io::Result<LocalStream> {
     tokio::net::UnixStream::from_std(stream).map(LocalStream::Unix)
 }
 
-/// Carry one connection: online while it lasts, then offline with the backlog discarded, as
-/// `carry_tcp` does.
 async fn carry(
     shared: &Shared,
     id: InterfaceId,
@@ -272,13 +227,6 @@ async fn carry(
 }
 
 impl Endpoint {
-    /// Attach to a shared instance as a local client, as a stock program does when rnsd is
-    /// running. The id is stable: on loss the interface goes offline, its links are torn
-    /// down and its routes dropped, and it redials every 8 s; 10 s after reconnecting it
-    /// answers for every registered destination (`LocalInterface.py` 54, 153-185).
-    ///
-    /// Fails if the first connect fails, or with [`io::ErrorKind::Unsupported`] for
-    /// [`SharedInstanceKind::Unix`] off Linux and Android.
     pub async fn attach_shared_instance(
         &self,
         instance: SharedInstance,
@@ -301,7 +249,6 @@ impl Endpoint {
         }
         let (id, online, mut outbound) = (attached.id, attached.online, attached.outbound);
         self.shared.local.insert(id);
-        // A local interface is never ingress-limited (`LocalInterface.py` 130).
         let exempt = AnnounceIngressPolicy {
             enabled: false,
             ..AnnounceIngressPolicy::default()
@@ -357,8 +304,6 @@ mod tests {
         pkt
     }
 
-    /// A client of a shared instance keeps never-used routes as a leaf does, 12 minutes, even
-    /// when it forwards (`Transport.py` 451-454).
     #[tokio::test]
     async fn a_shared_instance_client_lingers_as_a_leaf() {
         let ep = Endpoint::with_network_stamp_policy(
@@ -397,9 +342,6 @@ mod tests {
         assert_eq!(ingress(local, 0).hops, 0);
     }
 
-    /// Past the instance, a route keeps the instance as its transport node and leaves as
-    /// header type 2 (`Transport.py` 1416-1425); another local client of the instance is
-    /// reached with header type 1 (1428-1437).
     #[tokio::test]
     async fn routes_through_the_instance_are_addressed_as_a_stock_client_does() {
         let ep = Endpoint::with_network_stamp_policy(

@@ -1,5 +1,3 @@
-//! The Resource modes: receive, metadata, cancel, and send.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,11 +20,9 @@ pub(super) async fn resource_recv(
     Ok(())
 }
 
-/// The metadata Retinue attaches when it publishes: msgpack `{"name": "retinue.bin", "n": 7}`.
 const RETINUE_METADATA: &[u8] = b"\x82\xa4name\xabretinue.bin\xa1n\x07";
 
 pub(super) async fn resource_meta(endpoint: Arc<Endpoint>, data: Vec<u8>) -> Result<(), String> {
-    // RNS publishes to us with metadata.
     let mut session = accept_resource_link(&endpoint).await?;
     session.set_config(transfer_config(Duration::from_secs(60)));
     report_received(session.receive().await, &data);
@@ -37,7 +33,6 @@ pub(super) async fn resource_meta(endpoint: Arc<Endpoint>, data: Vec<u8>) -> Res
     hold_until_peer_closes(&mut session).await;
     drop(session);
 
-    // We publish to RNS with metadata.
     let name = DestinationName::new("retinue", ["library-sink"]);
     let (dest, identity) = resolve_rns(&endpoint, &name, &RNS_SINK_SEED)
         .await
@@ -59,9 +54,7 @@ pub(super) async fn resource_meta(endpoint: Arc<Endpoint>, data: Vec<u8>) -> Res
     Ok(())
 }
 
-/// Four refusals, each of which must end the other side's transfer promptly.
 pub(super) async fn resource_cancel(endpoint: Arc<Endpoint>, data: Vec<u8>) -> Result<(), String> {
-    // 1. Our accept hook rejects RNS's offer before any part moves.
     let mut session = accept_resource_link(&endpoint).await?;
     session.set_config(transfer_config(Duration::from_secs(60)));
     session.set_accept(|advertisement| {
@@ -78,7 +71,6 @@ pub(super) async fn resource_cancel(endpoint: Arc<Endpoint>, data: Vec<u8>) -> R
     hold_until_peer_closes(&mut session).await;
     drop(session);
 
-    // 2. RNS cancels its transfer part-way; our receive ends on its cancel.
     let mut session = accept_resource_link(&endpoint).await?;
     session.set_config(transfer_config(Duration::from_secs(60)));
     let started = tokio::time::Instant::now();
@@ -93,7 +85,6 @@ pub(super) async fn resource_cancel(endpoint: Arc<Endpoint>, data: Vec<u8>) -> R
     hold_until_peer_closes(&mut session).await;
     drop(session);
 
-    // 3. RNS rejects our publish; it ends on the rejection, long before its timeout.
     let name = DestinationName::new("retinue", ["library-sink"]);
     let (dest, identity) = resolve_rns(&endpoint, &name, &RNS_SINK_SEED)
         .await
@@ -119,7 +110,6 @@ pub(super) async fn resource_cancel(endpoint: Arc<Endpoint>, data: Vec<u8>) -> R
     tokio::time::sleep(Duration::from_millis(500)).await;
     drop(session);
 
-    // 4. Our publish times out part-way; RNS's receive ends on our cancel.
     let mut session = tokio::time::timeout(
         Duration::from_secs(20),
         endpoint.open_resource(dest, identity),
@@ -133,8 +123,6 @@ pub(super) async fn resource_cancel(endpoint: Arc<Endpoint>, data: Vec<u8>) -> R
         Ok(()) => println!("PUBLISH_UNEXPECTED_OK"),
         Err(e) => println!("PUBLISH_GAVE_UP {:?}", e.kind()),
     }
-    // Hold the link well past the gate's promptness bound, so RNS's receive can only end
-    // that soon on our cancel, not on the link closing.
     tokio::time::sleep(Duration::from_secs(8)).await;
     Ok(())
 }
@@ -158,7 +146,6 @@ pub(super) async fn resource_send(endpoint: Arc<Endpoint>, data: Vec<u8>) -> Res
         Ok(()) => println!("PUBLISH_OK {}", data.len()),
         Err(e) => println!("PUBLISH_ERR {:?} {e}", e.kind()),
     }
-    // Let RNS finish its callback before the drop's link close reaches it.
     tokio::time::sleep(Duration::from_millis(500)).await;
     drop(session);
     Ok(())

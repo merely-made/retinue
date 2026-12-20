@@ -1,16 +1,3 @@
-"""Held path-response gate: a path response is not held behind an announce burst.
-
-Topology: a stock transport hub (ingress control off, so it relays the flood at once), a
-stock target T that announces before Retinue attaches, and a stock flooder that announces
-40 destinations in 2 s. Retinue attaches to the hub as a client, so the flood trips its
-new-interface burst threshold, and then asks for T's path. RNS exempts a destination with a
-pending path request from ingress holds for 45 s (`Transport.py` 1815-1821), so Retinue
-must learn T within 5 s while announces are still held. The hub must have logged the
-request and sent the path response.
-
-Build: cargo build -p retinue --examples --all-features
-Run:   python -u interop_held_path_response.py   (CARGO_TARGET_DIR as for the build)
-"""
 from __future__ import annotations
 
 import time

@@ -1,11 +1,8 @@
-//! HAL-independent radio profiles and their config and excursion commands.
-
 use crate::{
     CMD_CONFIG, CMD_EXCURSION, CONFIG_COMMAND_LEN, EXCURSION_COMMAND_LEN, MESHCORE_SYNC_WORD,
     MESHTASTIC_SYNC_WORD,
 };
 
-/// Radio parameters that are independent of a particular HAL or driver.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PhyProfile {
     pub frequency_hz: u32,
@@ -21,7 +18,6 @@ pub struct PhyProfile {
 }
 
 impl PhyProfile {
-    /// Meshtastic LongFast modulation with a caller-selected regional frequency.
     pub const fn meshtastic_long_fast(frequency_hz: u32) -> Self {
         Self {
             frequency_hz,
@@ -37,11 +33,6 @@ impl PhyProfile {
         }
     }
 
-    /// MeshCore modulation with caller-selected companion radio parameters.
-    ///
-    /// MeshCore lengthens the preamble to 32 symbols at SF5 through SF8 and
-    /// otherwise uses 16. Frequency, bandwidth, spreading factor, and coding
-    /// rate remain network settings rather than board defaults.
     pub const fn meshcore(
         frequency_hz: u32,
         bandwidth_hz: u32,
@@ -62,7 +53,6 @@ impl PhyProfile {
         }
     }
 
-    /// Validate the protocol-independent envelope accepted by Tulle firmware.
     pub const fn validate(self) -> Result<Self, ProfileError> {
         if self.frequency_hz == 0 {
             return Err(ProfileError::Frequency);
@@ -94,7 +84,6 @@ pub enum ProfileError {
     Preamble,
 }
 
-/// Encode a complete runtime radio-profile command.
 pub const fn encode_config_command(
     profile: PhyProfile,
 ) -> Result<[u8; CONFIG_COMMAND_LEN], ProfileError> {
@@ -127,7 +116,6 @@ pub const fn encode_config_command(
     Ok(out)
 }
 
-/// Decode and validate a complete runtime radio-profile command.
 pub fn decode_config_command(command: &[u8]) -> Result<PhyProfile, ProfileError> {
     if command.len() != CONFIG_COMMAND_LEN {
         return Err(ProfileError::Length);
@@ -150,8 +138,6 @@ pub fn decode_config_command(command: &[u8]) -> Result<PhyProfile, ProfileError>
     .validate()
 }
 
-/// Decode a bounded excursion request. The profile uses the normal canonical config body;
-/// duration is caller-monotonic milliseconds and is deliberately not an RF packet format.
 pub fn decode_excursion_command(command: &[u8]) -> Result<(PhyProfile, u64), ProfileError> {
     if command.len() != EXCURSION_COMMAND_LEN || command.first().copied() != Some(CMD_EXCURSION) {
         return Err(ProfileError::Length);
@@ -165,7 +151,6 @@ pub fn decode_excursion_command(command: &[u8]) -> Result<(PhyProfile, u64), Pro
     Ok((profile, u64::from_le_bytes(duration)))
 }
 
-/// Convert the canonical one-byte LoRa sync word to the SX126x register form.
 pub const fn sx126x_sync_word(sync_word: u8) -> [u8; 2] {
     [(sync_word & 0xf0) | 0x04, ((sync_word & 0x0f) << 4) | 0x04]
 }

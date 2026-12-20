@@ -1,11 +1,3 @@
-//! Retinue's side of `oracle/interop_ax25_kiss.py`: an AX.25 KISS carrier on a tty.
-//!
-//! ```text
-//! ax25_peer PORT --callsign CALL --ssid N [--flow-control] [--publish LEN]
-//! ```
-//!
-//! Runs the shared serve script and exits when stdin closes.
-
 #[allow(dead_code, reason = "the burst mode belongs to serial_peer")]
 #[path = "serial_peer/script.rs"]
 mod script;

@@ -1,26 +1,13 @@
-//! Delivery proofs for link-less single packets.
-//!
-//! A destination proves a packet by signing its full 32-byte packet hash with its identity
-//! key, and sends the signature back as a PROOF packet addressed to the packet's truncated
-//! hash (RNS `Identity.prove`, `Packet.ProofDestination`). The proof is implicit (the
-//! signature alone) unless the prover chooses explicit (`hash || signature`). A sender
-//! validates both forms against the destination's identity (`PacketReceipt.validate_proof`).
-//! A transport node carries the proof back the way the packet came, by the same truncated
-//! hash.
-
 use alloc::vec::Vec;
 
 use crate::hash::{AddressHash, HASH_LEN};
 use crate::identity::{Identity, PrivateIdentity, SIGNATURE_LEN};
 use crate::packet::{DestinationType, HeaderType, Packet, PacketType, Propagation};
 
-/// Payload length of an implicit proof: the signature alone (RNS `IMPL_LENGTH`).
 pub const IMPLICIT_PROOF_LEN: usize = SIGNATURE_LEN;
 
-/// Payload length of an explicit proof: `packet_hash || signature` (RNS `EXPL_LENGTH`).
 pub const EXPLICIT_PROOF_LEN: usize = HASH_LEN + SIGNATURE_LEN;
 
-/// Build the proof that `prover` received the packet whose full hash is `packet_hash`.
 pub fn proof_packet(
     prover: &PrivateIdentity,
     packet_hash: &[u8; HASH_LEN],
@@ -47,8 +34,6 @@ pub fn proof_packet(
     }
 }
 
-/// Whether `proof` (a proof packet's payload, in either form) proves `packet_hash` was
-/// received by `identity`.
 pub fn validate(proof: &[u8], packet_hash: &[u8; HASH_LEN], identity: &Identity) -> bool {
     let signature = match proof.len() {
         EXPLICIT_PROOF_LEN if proof[..HASH_LEN] == packet_hash[..] => &proof[HASH_LEN..],
@@ -59,7 +44,6 @@ pub fn validate(proof: &[u8], packet_hash: &[u8; HASH_LEN], identity: &Identity)
         .is_ok_and(|signature| identity.verify(packet_hash, signature))
 }
 
-/// The truncated packet hash a proof is addressed to.
 pub fn truncated(packet_hash: &[u8; HASH_LEN]) -> AddressHash {
     AddressHash::from_slice(&packet_hash[..crate::hash::ADDRESS_HASH_LEN])
         .expect("a full hash is longer than an address hash")

@@ -1,12 +1,3 @@
-"""Capture RNS's RESPONSE to a path request: the path-response context byte.
-
-Recorder socket. RNS (transport enabled) dials in and owns a SINGLE destination.
-We announce nothing on RNS's behalf beyond its own announce; then we send a
-well-formed path request FOR RNS's own destination and observe what RNS emits
-back. Expectation (O-15): an announce (packet_type=1) with context 0x0B.
-
-Run from oracle/:  ./.venv/Scripts/python.exe -u capture_pathresp.py
-"""
 import socket, threading, time, tempfile, os
 from pathlib import Path
 import RNS
@@ -93,11 +84,10 @@ def rd():
 
 threading.Thread(target=rd, daemon=True).start()
 time.sleep(1.0)
-dest.announce()  # let RNS emit its own announce first
+dest.announce()
 time.sleep(1.5)
 mark = len(rec)
 
-# Send a path request FOR RNS's own destination.
 tag = os.urandom(16)
 pr = bytes([0x08, 0x00]) + PR_DEST + bytes([0x00]) + dest.hash + tag
 conn.sendall(frame(pr))
@@ -113,7 +103,7 @@ for f in deframe(tail):
             f"frame {len(f)}B: flags=0x{f[0]:02x} pkt_type={ptype} "
             f"dest_type={(f[0] >> 2) & 0b11} ctx=0x{f[18]:02x} dest={f[2:18].hex()}"
         )
-        if ptype == 1:  # announce
+        if ptype == 1:
             print(f"  -> ANNOUNCE, context byte = 0x{f[18]:02x}"
                   f"  (matches RNS dest: {f[2:18].hex() == dest.hash.hex()})")
 

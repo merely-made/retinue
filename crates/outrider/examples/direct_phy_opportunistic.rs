@@ -1,8 +1,3 @@
-//! Bidirectional stamped LXMF opportunistic delivery across two Tulle direct-PHY radios.
-//!
-//! Each message is one ratcheted Reticulum single packet. No link or Resource
-//! session is established.
-
 #[path = "support/stamp_policy.rs"]
 mod stamp_policy;
 

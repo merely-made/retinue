@@ -1,5 +1,3 @@
-//! Announce freshness: replays, stale emissions, held release, and capacity.
-
 use super::*;
 
 #[tokio::test]
@@ -21,14 +19,11 @@ async fn freshness_replay_and_stale_rejection_leave_all_announce_effects_unchang
         .expect("accepted route");
     let seen = ep.shared.seen_announces.lock().unwrap().1.len();
 
-    // Same wire blob in a different context is still an exact freshness replay. It must
-    // not advance the address book, route, publication sequence, relay cache, or output.
     let (mut replay_packet, replay) =
         freshness_announce(&peer, "freshness-effects", 0x0b, 1, 10, 1);
     replay_packet.context = crate::path::CTX_PATH_RESPONSE;
     process_verified_announce(&ep.shared, iface, replay_packet, replay);
 
-    // A distinct blob behind the incumbent is stale for the same destination.
     let (stale_packet, stale) = freshness_announce(&peer, "freshness-effects", 0, 2, 9, 3);
     process_verified_announce(&ep.shared, iface, stale_packet, stale);
 
@@ -96,8 +91,6 @@ async fn held_older_announce_cannot_publish_after_newer_direct_ingress() {
     };
     hub.set_announce_ingress_policy(ingress_policy);
 
-    // The first two unknown destinations prime the noisy interface. The third enters the
-    // real held queue while remaining unknown to the address book and path table.
     for (index, (seed, name)) in [(0xA2, "freshness-prime-a"), (0xA3, "freshness-prime-b")]
         .into_iter()
         .enumerate()
@@ -137,8 +130,6 @@ async fn held_older_announce_cannot_publish_after_newer_direct_ingress() {
         ..ingress_policy
     });
 
-    // A newer copy on the quiet interface is processed immediately. Reconfiguring the
-    // retained bounds while the release task exists shares the same freshness guard.
     let (newer_packet, _) = freshness_announce(&target_peer, "freshness-held-order", 0, 2, 11, 1);
     assert!(quiet_sink.deliver(newer_packet));
     let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
@@ -150,7 +141,6 @@ async fn held_older_announce_cannot_publish_after_newer_direct_ingress() {
         .unwrap();
     let sequence_before_release = hub.shared.announce_sequence.load(Ordering::Relaxed);
     assert_eq!(sequence_before_release, 3);
-    // The three accepted announces' first transmissions; retries are seconds away.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
     while hub.routing_counters().forwarded_announces < 3 && tokio::time::Instant::now() < deadline {
         tokio::task::yield_now().await;
@@ -213,7 +203,6 @@ async fn newer_equal_and_worse_routes_replace_the_incumbent() {
     assert_eq!(ep.route_to(destination), Some((worse_iface, 5)));
 }
 
-/// An endpoint whose routes live a minute, so a test can age one past its TTL.
 fn short_ttl_endpoint(seed: u8) -> Endpoint {
     let ep = Endpoint::with_announce_freshness_policy(
         PrivateIdentity::from_secret_bytes(&[seed; 64]),
@@ -223,7 +212,6 @@ fn short_ttl_endpoint(seed: u8) -> Endpoint {
         },
     )
     .unwrap();
-    // These announces carry no stamp; admission is what is under test, not enforcement.
     ep.set_network_stamp_policy(crate::network_stamp::NetworkStampPolicy::rns_1_6_1());
     ep
 }
@@ -242,8 +230,6 @@ fn expire_route(ep: &Endpoint, destination: AddressHash) {
     assert_eq!(ep.route_to(destination), None, "route expired");
 }
 
-/// RNS culls a path row with its random blobs (`Transport.py` 957-978, 1086-1090), so the
-/// next announce is a first sighting whatever its emission time or hops.
 #[tokio::test]
 async fn an_expired_route_admits_any_announce_as_a_first_sighting() {
     let ep = short_ttl_endpoint(0x45);
@@ -274,9 +260,6 @@ async fn an_expired_route_admits_any_announce_as_a_first_sighting() {
     assert_eq!(ep.routing_counters().freshness_stale_rejected, 0);
 }
 
-/// A transport answering `request_path` from its cache sends the blob it already relayed
-/// (`Transport.py` 3459-3530). While the route lives that is a replay; once it has gone,
-/// the same blob restores it.
 #[tokio::test]
 async fn a_cached_path_response_restores_an_expired_route() {
     let ep = short_ttl_endpoint(0x4B);
@@ -320,8 +303,6 @@ async fn a_cached_path_response_restores_an_expired_route() {
     );
 }
 
-/// A refused identity publishes no `PeerAnnounce`, but its path is learned and its
-/// freshness committed: a book's capacity never decides what the router can reach.
 #[tokio::test]
 async fn address_book_refusal_still_learns_the_path() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x47; 64]));
@@ -341,8 +322,6 @@ async fn address_book_refusal_still_learns_the_path() {
     assert_eq!(ep.routing_counters().freshness_replays_rejected, 1);
 }
 
-/// A full book admits a newcomer by evicting the least recently heard peer whose path
-/// has gone stale, and the newcomer is relayed whether or not the book takes it.
 #[tokio::test]
 async fn a_full_book_evicts_a_peer_whose_route_expired() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x4B; 64]));
@@ -372,7 +351,6 @@ async fn a_full_book_evicts_a_peer_whose_route_expired() {
     assert_eq!(ep.routing_counters().refused_announces, 1);
     assert_eq!(ep.shared.announce_sequence.load(Ordering::Relaxed), 2);
 
-    // Every path is now past its TTL, so nothing protects the held peers.
     ep.shared.route_ttl_ms.store(0, Ordering::Relaxed);
     let (packet, announcement) = announcements[3].clone();
     process_verified_announce(&ep.shared, a.id(), packet, announcement.clone());
@@ -416,9 +394,6 @@ async fn freshness_capacity_eviction_is_visible() {
     assert_eq!(ep.routing_counters().freshness_blobs_evicted, 1);
 }
 
-/// The same emission heard again with no more hops on a higher-gravity interface moves the
-/// route there and is relayed as a new path would be, but not published again
-/// (`Transport.py` 2229-2251, 2335-2395).
 #[tokio::test]
 async fn a_higher_gravity_copy_of_the_same_emission_moves_the_route_and_relays() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x45; 64]));

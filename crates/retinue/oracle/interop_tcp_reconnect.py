@@ -1,15 +1,3 @@
-"""Does a retinue TCP client survive its stock RNS hub restarting, as a stock client does?
-
-A stock TCPServerInterface node (transport on) runs in a child process and hosts D. Retinue
-dials `localhost:<port>` by name before the hub exists, so the first dial fails and must
-still attach (TCPInterface.py 165-171). Once the hub is up, retinue comes online and
-announces, and the hub learns the path. The hub announces D; then it is killed, and after
-3 s a fresh hub with D's identity starts without announcing. Retinue must come back online
-on the same InterfaceId within 15 s, keep its route to D (no path request reaches the hub),
-open a link the hub's D sees ACTIVE, and one announce must give the new hub a path to it.
-
-Run from the oracle/ directory:  ./.venv/bin/python -u interop_tcp_reconnect.py
-"""
 from __future__ import annotations
 
 import os, re, shutil, socket, subprocess, sys, tempfile, threading, time
@@ -27,7 +15,6 @@ def free_port() -> int:
 
 
 class Proc:
-    """A child speaking a line protocol: commands on stdin, events on stdout."""
 
     def __init__(self, label, argv, env=None, cwd=None):
         self.label, self.lines, self.cursor = label, [], 0
@@ -95,7 +82,6 @@ def run_hub(cfg: str, port: int) -> None:
     for line in sys.stdin:
         cmd = line.split()
         if cmd[:1] == ["CRASH"]:
-            # Exit the hub itself, even when sys.executable launches it through a venv shim.
             os._exit(0)
         elif cmd[:1] == ["ANNOUNCE"]:
             d.announce(); print("ANNOUNCED", flush=True)

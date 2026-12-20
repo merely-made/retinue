@@ -1,5 +1,3 @@
-//! A virtual-clock link for driving both halves of a transfer: bandwidth, latency and loss.
-
 use alloc::vec::Vec;
 
 use super::*;
@@ -7,8 +5,6 @@ use crate::link::{CTX_RESOURCE, CTX_RESOURCE_REQ};
 use crate::lossy::LossModel;
 use crate::resource::parse_request;
 
-/// One direction of a link: packets serialise at `rate` bytes per second, arrive `latency`
-/// ms after their last byte leaves, and the loss model drops some.
 pub(super) struct Pipe {
     rate: u64,
     latency: u64,
@@ -55,20 +51,15 @@ impl Pipe {
     }
 }
 
-/// What one run saw.
 #[derive(Debug, Default)]
 pub(super) struct Run {
-    /// Requests the receiver sent, and those that asked for no part.
     pub(super) requests: usize,
     pub(super) empty_requests: usize,
-    /// Part packets that reached the receiver.
     pub(super) parts_heard: usize,
     pub(super) max_window: usize,
     pub(super) elapsed: u64,
 }
 
-/// Drive `sender` to `receiver` over `fwd` (and requests back over `bwd`) until the sender
-/// concludes, or `limit` ms pass.
 pub(super) fn run(
     sender: &mut ResourceSender,
     receiver: &mut ResourceReceiver,
@@ -123,7 +114,6 @@ pub(super) fn run(
     stats
 }
 
-/// A sender and receiver over one link, timed for a link of `rtt` ms.
 pub(super) fn pair(data: &[u8], rtt: u64) -> (ResourceSender, ResourceReceiver) {
     let (send_link, recv_link) = link_pair();
     let timing = Timing { rtt, floor: 0 };

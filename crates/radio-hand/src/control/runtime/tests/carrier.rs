@@ -1,9 +1,3 @@
-//! The shared carrier's ordering, against a fake board that logs what a V4 owner would do.
-//!
-//! The board stands in for the V4 radio owner: a quiet preflight, a true-entropy source, and a
-//! quiet window whose entry stops the radio, whose guard journals and applies, and whose end is
-//! exactly one receive restore or one reset (a dropped guard or entry resets, as the V4 does).
-
 use core::cell::RefCell;
 use core::future::Future;
 use core::pin::pin;
@@ -52,8 +46,6 @@ pub(super) enum Pend {
     Finish,
 }
 
-/// A V4-shaped board. `rx_owed` is the owner's `prepare_rx`: set by a send or a quiet entry,
-/// cleared by arming receive or by a completed quiet finish, which re-arms receive.
 pub(super) struct Board {
     pub(super) log: Log,
     store: FakeStore,
@@ -67,7 +59,6 @@ pub(super) struct Board {
 }
 
 impl Board {
-    /// The node's own radio work. A reset board does none: it is rebooting.
     pub(super) fn node_send(&mut self) {
         assert!(!self.reset, "a reset board does no radio work");
         self.log.push(Ev::NodeSend);
@@ -117,7 +108,6 @@ impl QuietWindow for Board {
         Self: 'a;
 
     async fn enter(&mut self) -> Result<Guard<'_>, QuietFailure> {
-        // Refused before stopping begins: ordinary operation is untouched.
         if self.refuse_entry {
             return Err(QuietFailure::Enter);
         }
@@ -220,7 +210,6 @@ impl HostLink for Host {
     }
 }
 
-/// A booted runtime over a claimed journal, a fake board, and the carrier under test.
 pub(super) struct Rig {
     pub(super) board: Board,
     pub(super) runtime: ControlRuntime,
@@ -271,7 +260,6 @@ impl Rig {
         }
     }
 
-    /// One provisional apply, signed by `signer` with outer `counter`, as a carrier frame.
     pub(super) fn apply_frame(
         signer: &PrivateIdentity,
         counter: u64,
@@ -301,7 +289,6 @@ impl Rig {
         }
     }
 
-    /// The carrier's serve future for `frame`, at board time 1,000 ms.
     pub(super) fn serve<'a>(&'a mut self, frame: &'a [u8]) -> impl Future<Output = ()> + 'a {
         let mut scratch = scratch(&mut self.x, &mut self.y, &mut self.b, &mut self.p);
         let carrier = &mut self.carrier;
@@ -334,7 +321,6 @@ impl Rig {
     }
 }
 
-/// Poll a future once and drop it, as a cancelled `select` branch would.
 pub(super) fn poll_once_and_drop<F: Future>(future: F) -> bool {
     let mut future = pin!(future);
     let mut context = Context::from_waker(Waker::noop());
@@ -354,7 +340,6 @@ fn quiet_preflight_is_asked_before_the_verifier_advances() {
     assert!(rig.host.written.is_empty(), "a refusal is silent");
     assert_eq!(rig.board.log.take(), [Ev::Preflight]);
 
-    // The same counter is still fresh: the verifier never saw the first frame.
     rig.board.ready = true;
     block_on(rig.serve(&frame));
     assert!(!rig.host.written.is_empty());
@@ -367,7 +352,6 @@ fn quiet_preflight_is_asked_before_the_verifier_advances() {
 fn commit_token_is_drawn_before_verification_and_an_entropy_fault_costs_nothing() {
     let mut rig = Rig::new();
     let stranger = PrivateIdentity::from_secret_bytes(&[0x22; 64]);
-    // Drawn before verification: an unverifiable frame still costs a draw, nothing more.
     block_on(rig.serve(&Rig::apply_frame(&stranger, 1, 60_000)));
     assert_eq!(rig.board.log.take(), [Ev::Preflight, Ev::Entropy]);
 
@@ -377,7 +361,6 @@ fn commit_token_is_drawn_before_verification_and_an_entropy_fault_costs_nothing(
     assert!(rig.host.written.is_empty());
     assert_eq!(rig.board.log.take(), [Ev::Preflight, Ev::Entropy]);
 
-    // The verifier did not advance, so the same counter is accepted once entropy returns.
     rig.board.entropy = true;
     block_on(rig.serve(&frame));
     assert!(!rig.host.written.is_empty());
@@ -387,14 +370,11 @@ fn commit_token_is_drawn_before_verification_and_an_entropy_fault_costs_nothing(
 fn a_runtime_error_discards_the_verifier_and_the_next_frame_rebuilds_it() {
     let mut rig = Rig::new();
     let frame = Rig::apply_frame(&rig.operator, 1, 60_000);
-    // Verified, then the quiet window refuses before stopping: the in-memory verifier has
-    // accepted counter 1 but nothing was journaled.
     rig.board.refuse_entry = true;
     block_on(rig.serve(&frame));
     assert!(rig.host.written.is_empty());
     assert_eq!(count(&rig.board.log.take(), Ev::Enter), 0);
 
-    // Rebuilt from durable state, which still expects counter 1.
     rig.board.refuse_entry = false;
     block_on(rig.serve(&frame));
     assert!(!rig.host.written.is_empty());
@@ -472,7 +452,6 @@ fn is_node(ev: &Ev) -> bool {
     matches!(ev, Ev::NodeSend | Ev::NodeArm | Ev::NodeCollect)
 }
 
-/// No node send, receive arm or collect between quiet entry and its end.
 fn assert_no_node_work_while_quiet(log: &[Ev]) {
     let mut quiet = false;
     for ev in log {
@@ -485,8 +464,6 @@ fn assert_no_node_work_while_quiet(log: &[Ev]) {
     }
 }
 
-/// One node-loop turn as the V4 node loop runs it: receive armed, a frame collected, a relay
-/// sent, receive armed again before the next wait.
 fn node_turn(board: &mut Board) {
     board.node_arm();
     board.node_collect();
@@ -500,7 +477,6 @@ fn node_work_stops_inside_the_quiet_window_and_resumes_after() {
     let frame = Rig::apply_frame(&rig.operator, 1, 60_000);
     node_turn(&mut rig.board);
     block_on(rig.serve(&frame));
-    // The beat after the command: the node announces and re-arms as before.
     rig.board.node_send();
     rig.board.node_arm();
     let log = rig.board.log.take();
@@ -546,8 +522,6 @@ fn a_dropped_serve_leaves_the_node_stopped_for_its_reset() {
             !log[enter..].iter().any(is_node),
             "{pend:?}: nothing after entry"
         );
-        // The guard's drop latched the reset where the V4 resets synchronously; an entry
-        // dropped before its guard exists resets from the entry future instead.
         if pend != Pend::Entry {
             assert!(rig.board.reset, "{pend:?}");
         }

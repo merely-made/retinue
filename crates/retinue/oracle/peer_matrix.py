@@ -1,4 +1,24 @@
-"""Peer-lane H8: capture the three black-box Reticulum announce pairings.
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import selectors
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Callable
+
+import RNS
+
+CLI_DESCRIPTION = """Peer-lane H8: capture the three black-box Reticulum announce pairings.
 
 This is deliberately a local gate, like the existing ``interop_*.py`` drivers.
 It does not import Prns into Retinue.  Instead it starts an untouched, pinned
@@ -31,34 +51,11 @@ commit is not H8's pinned revision or whose working tree is dirty, preserving
 the independent-process claim.
 """
 
-from __future__ import annotations
-
-import argparse
-import hashlib
-import json
-import os
-import selectors
-import shutil
-import socket
-import subprocess
-import sys
-import threading
-import time
-from dataclasses import dataclass, field
-from datetime import UTC, datetime
-from pathlib import Path
-from typing import Callable
-
-import RNS
-
 
 HERE = Path(__file__).resolve().parent
 RETINUE_CRATE = HERE.parent
 RETINUE_REPO = RETINUE_CRATE.parents[1]
 WORKSPACE_ROOT = RETINUE_REPO.parents[1]
-# Prns is a fork of someone else's crate, so the workspace keeps it under
-# ``crates/`` rather than ``repos/``.  This default read ``repos/Prns``
-# until 2026-08-23, by which point that path resolved nowhere.
 PRNS_ROOT = WORKSPACE_ROOT / "crates" / "prns"
 PINNED_PRNS_REVISION = "72b6b30d27cac910ce20d370e1dc711fe9b95955"
 
@@ -73,7 +70,7 @@ PRNS_APP_SEED = bytes([0x22]) * 64
 
 
 class GateError(RuntimeError):
-    """A failed receipt assertion, with a message suitable for the JSON record."""
+    pass
 
 
 def sha256_file(path: Path) -> str:
@@ -115,7 +112,6 @@ def write_json(path: Path, value: object) -> None:
 
 @dataclass
 class LineProcess:
-    """A process whose combined output is retained both on disk and in memory."""
 
     command: list[str]
     cwd: Path
@@ -173,7 +169,6 @@ class LineProcess:
 
 
 class RecordingRelay:
-    """One TCP hop that persists raw client->server and server->client streams."""
 
     def __init__(
         self,
@@ -250,7 +245,7 @@ class RecordingRelay:
                         capture.write(data)
                         capture.flush()
                         destination.sendall(data)
-        except Exception as error:  # surfaced synchronously by close()
+        except Exception as error:
             self.error = repr(error)
         finally:
             for endpoint in (client, server, self.listener):
@@ -363,7 +358,6 @@ def prns_config(
 
 
 def retinue_example_command(example: str) -> list[str]:
-    """Use an already-built receipt executable when Cargo's shared target is busy."""
 
     extension = ".exe" if os.name == "nt" else ""
     target_dir = Path(os.environ["CARGO_TARGET_DIR"]) if "CARGO_TARGET_DIR" in os.environ else None
@@ -434,7 +428,6 @@ def launch_rns_announce(
     expected_aspect: str = RETINUE_ASPECT,
     expected_data: bytes = RETINUE_APP_DATA,
 ) -> dict[str, object]:
-    """Run one stock RNS application on either a direct or shared interface."""
 
     RNS.Reticulum(configdir=str(config_dir), require_shared_instance=expected_from_retinue)
     instance = RNS.Reticulum.get_instance()
@@ -510,7 +503,6 @@ def prns_path_table(prnsd: Path, case_dir: Path, destination: str) -> dict[str, 
 
 
 def seed_prns_pages(prnsd: Path, case_dir: Path, config_dir: Path) -> dict[str, object]:
-    """Materialize Prns's shipped page destination before asking it to announce."""
 
     return run_prns_command(
         prnsd,
@@ -604,7 +596,6 @@ def case_prns_retinue(case_dir: Path, prnsd: Path) -> dict[str, object]:
 
 
 def case_prns_rns(case_dir: Path, prnsd: Path) -> dict[str, object]:
-    """Exercise the untouched Prns daemon as stock RNS's direct TCP peer."""
 
     shared_port, control_port, prns_listen_port = free_port(), free_port(), free_port()
     config_dir = case_dir / "prns-config"
@@ -669,7 +660,6 @@ def case_prns_rns(case_dir: Path, prnsd: Path) -> dict[str, object]:
 
 
 def case_prns_hops(case_dir: Path, prnsd: Path) -> dict[str, object]:
-    """Cross-check O-10 on the wire through a pinned Prns transport node."""
 
     shared_port, control_port, prns_listen_port = free_port(), free_port(), free_port()
     config_dir = case_dir / "prns-config"
@@ -745,7 +735,6 @@ def case_prns_hops(case_dir: Path, prnsd: Path) -> dict[str, object]:
 
 
 def case_rns_hops(case_dir: Path, _prnsd: Path) -> dict[str, object]:
-    """Capture stock RNS's matching local transport forward for O-10."""
 
     listen_port = free_port()
     config_dir = case_dir / "rns-config"
@@ -809,7 +798,7 @@ def case_rns_hops(case_dir: Path, _prnsd: Path) -> dict[str, object]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument(
         "--case", choices=("rns-retinue", "prns-retinue", "prns-rns", "prns-hops", "rns-hops")
     )

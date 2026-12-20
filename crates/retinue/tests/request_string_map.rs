@@ -1,4 +1,3 @@
-//! Independent Python MessagePack fixtures of stock NomadNet request values.
 use retinue::{
     hash::AddressHash,
     request::{Request, StringMapLimits, StringMapRequest},
@@ -70,12 +69,12 @@ fn native_map_is_not_binary_wrapped_and_empty_map_is_not_nil() {
 #[test]
 fn malformed_or_ambiguous_maps_fail_closed() {
     for value in [
-        vec![0x82, 0xa1, b'x', 0xa0, 0xa1, b'x', 0xa0], // duplicate key
-        vec![0x81, 0xa1, b'x', 0xc4, 0],                // binary value
-        vec![0x81, 0xa1, b'x', 0xa1, 0xff],             // invalid UTF-8
-        vec![0x81, 0xa1, b'x', 0xdb, 0xff, 0xff, 0xff, 0xff], // oversized/truncated string
-        vec![0xdf, 0xff, 0xff, 0xff, 0xff],             // oversized map count
-        vec![0x80, 0xc0],                               // extra value
+        vec![0x82, 0xa1, b'x', 0xa0, 0xa1, b'x', 0xa0],
+        vec![0x81, 0xa1, b'x', 0xc4, 0],
+        vec![0x81, 0xa1, b'x', 0xa1, 0xff],
+        vec![0x81, 0xa1, b'x', 0xdb, 0xff, 0xff, 0xff, 0xff],
+        vec![0xdf, 0xff, 0xff, 0xff, 0xff],
+        vec![0x80, 0xc0],
     ] {
         assert!(StringMapRequest::unpack(&envelope(&value), limits()).is_err());
     }
@@ -116,7 +115,6 @@ fn budgets_are_checked_on_both_encode_and_decode() {
 
 #[test]
 fn accepts_messagepack_string_and_map_widths() {
-    // Explicit non-minimal headers independently specified by MessagePack.
     for value in [
         vec![0xde, 0, 1, 0xd9, 1, b'x', 0xda, 0, 1, b'y'],
         vec![

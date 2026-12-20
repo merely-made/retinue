@@ -1,9 +1,3 @@
-//! An in-process V4-shaped board: the real `ControlRuntime` and the real shared carrier
-//! (`radio_hand::control::carrier`) behind the literal USB framing, with in-memory flash and a
-//! radio that records every configuration applied to it. It rolls an armed candidate back at
-//! its board deadline as the V4 loop does, with no host frame, and answers the unsigned
-//! `applied` probe at a line boundary with what its radio last applied (D20).
-
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -27,7 +21,6 @@ use tokio::sync::Mutex;
 
 pub const NODE: NodeId = NodeId([0x5a; 16]);
 pub const PAGE: usize = 4096;
-/// Every commit token this board mints is this byte repeated, so tests can search for it.
 pub const TOKEN_BYTE: u8 = 0xc3;
 
 pub fn initial_configuration() -> PublicConfigurationV1 {
@@ -90,7 +83,6 @@ impl AbSlotStore for Flash {
     }
 }
 
-/// The radio: every configuration it was told to run, in order.
 #[derive(Default)]
 pub struct Radio {
     pub applied: std::vec::Vec<PublicConfigurationV1>,
@@ -173,7 +165,6 @@ impl ControlBoard for Hardware {
     }
 }
 
-/// What the host link carries back: the carrier's response bytes.
 #[derive(Default)]
 struct Sink(std::vec::Vec<u8>);
 
@@ -190,7 +181,6 @@ impl HostLink for Sink {
     }
 }
 
-/// The runtime's durable scratch: two slot pages, a body and a page buffer.
 type Buffers = ([u8; PAGE], [u8; PAGE], [u8; MAX_DURABLE_BODY], [u8; PAGE]);
 
 pub struct Board {
@@ -200,15 +190,11 @@ pub struct Board {
     buffers: Box<Buffers>,
     start: Instant,
     served: usize,
-    /// Signed frames from another controller, served internally after this many host frames.
     pub interject: Option<(usize, std::vec::Vec<std::vec::Vec<u8>>)>,
-    /// How long past its deadline the board waits before rolling back, as a V4 does while its
-    /// radio is not quiet. Zero rolls back on time.
     pub expiry_hold: Duration,
 }
 
 impl Board {
-    /// A claimed board: `owner` holds the owner grant, `operator` (if any) an operator grant.
     pub async fn claimed(owner: &Identity, operator: Option<&Identity>) -> Self {
         let mut grants = BoundedVec::new();
         grants
@@ -254,8 +240,6 @@ impl Board {
             flash,
             radio: Radio::default(),
         };
-        // SAFETY: this in-process board is freshly constructed: there is no earlier radio,
-        // flash or quiet state for the runtime to resume, which is what the reset proof covers.
         #[allow(unsafe_code)]
         let mut runtime = unsafe {
             ControlRuntime::new_after_hardware_reset(
@@ -288,14 +272,12 @@ impl Board {
         start.elapsed().as_millis() as u64
     }
 
-    /// When the board will roll the armed candidate back, as an instant on this host.
     pub fn deadline(&self) -> Option<Instant> {
         self.runtime
             .provisional_deadline_ms()
             .map(|ms| self.start + Duration::from_millis(ms) + self.expiry_hold)
     }
 
-    /// Roll back a candidate whose board deadline (and hold) has passed, as the V4 loop does.
     pub async fn expire_if_due(&mut self) {
         let start = self.start;
         let hold = self.expiry_hold.as_millis() as u64;
@@ -313,7 +295,6 @@ impl Board {
         }
     }
 
-    /// Serve one control frame through the shared carrier; return what it wrote back.
     pub async fn serve(&mut self, frame: &[u8]) -> std::vec::Vec<u8> {
         self.expire_if_due().await;
         let start = self.start;
@@ -359,8 +340,6 @@ impl Board {
         self.runtime.state().unwrap().provisional().is_some()
     }
 
-    /// The `applied` line for what the radio last applied. This board does not clamp power;
-    /// its relay flags are the applied configuration's, as on a node.
     pub fn applied_line(&self) -> String {
         let public = self.hardware.radio.applied.last().expect("boot applied known-good");
         let transport = public.reticulum_transport();
@@ -375,8 +354,6 @@ impl Board {
     }
 }
 
-/// Run the board on the board end of a duplex: deframe KISS command frames, serve each, answer
-/// `applied` lines outside frames, and roll back at the deadline without waiting for a frame.
 pub async fn run(board: Arc<Mutex<Board>>, mut io: DuplexStream) {
     let mut deframer = selvage::kiss::Deframer::<MAX_CONTROL_COMMAND_FRAME_LEN>::new();
     let mut bytes = [0_u8; 256];

@@ -1,27 +1,3 @@
-"""Do interface modes gate announces as RNS 1.5.7 does (Transport.py 1458-1516)?
-
-Topology: three stock TCPServer nodes, each its own RNS process, dialled by one transport:
-
-    A (announcer) --+
-    A2 (observer) --+-- transport (retinue mode_transport, or stock RNS as the control)
-    B (observer) ---+
-
-The transport relays A's announce and announces a destination of its own. Two scenarios:
-
-  ap       B's interface is ACCESS_POINT: B learns neither destination.
-  roaming  A's and B's interfaces are ROAMING: B learns only the transport's own
-           destination; a roaming-to-roaming relay is blocked.
-
-After the matrix settles, B requests a path to the transport's own destination. The answer
-is a path response on B's interface, which the mode rules exempt, so B's has_path turning
-true proves B's connection was up all along (the `answered` entry).
-
-A2 (FULL) must learn both in every scenario. Each matrix is read from the stock observers'
-own RNS.Transport.has_path, and must match both the expected matrix and the one a stock RNS
-transport produces in retinue's place.
-
-Run from the oracle/ directory:  ./.venv/bin/python -u interop_interface_modes.py
-"""
 from __future__ import annotations
 
 import atexit, os, queue, shutil, socket, subprocess, sys, tempfile, threading, time
@@ -33,9 +9,8 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 PREFIX = "@@ "
 WINDOW = 15.0
-SETTLE = 6.0  # past a relay's retry (5 s grace + 0.5 s window), so a late leak shows
+SETTLE = 6.0
 SCENARIOS = {
-    # name: (A's mode, B's mode, expected {(observer, which): has_path})
     "ap": ("full", "access_point",
            {("A2", "relayed"): True, ("A2", "own"): True,
             ("B", "relayed"): False, ("B", "own"): False,
@@ -62,7 +37,6 @@ def child_config(extra: str, transport: bool) -> str:
 
 
 def serve_commands(destination_factory) -> None:
-    """Answer `announce`, `has <hex>` and `request <hex>` lines on stdin until it closes."""
     destination = None
     for line in sys.stdin:
         cmd = line.split()
@@ -107,7 +81,6 @@ def run_control(peers: str) -> None:
 
 
 class Proc:
-    """A child process whose output lines land in a queue (protocol lines unprefixed)."""
 
     def __init__(self, label: str, argv: list[str], cwd: Path, env=None):
         self.label, self.lines = label, queue.Queue()

@@ -1,43 +1,15 @@
-//! LoRa PHY parameters and time-on-air.
-//!
-//! Time-on-air (airtime) is what the shared duty-cycle gate ([`crate::airtime`]) debits, so it
-//! lives here as a pure function of the modulation parameters. The formula is Semtech's
-//! (AN1200.13 / SX1276 datasheet 4.1.1.7):
-//!
-//! ```text
-//! T_sym       = 2^SF / BW
-//! T_preamble  = (n_preamble + 4.25) * T_sym
-//! symbols     = 8 + max(0, ceil((8*PL - 4*SF + 28 + 16*CRC - 20*IH) / (4*(SF - 2*DE))) * (CR + 4))
-//! T_payload   = symbols * T_sym
-//! ToA         = T_preamble + T_payload
-//! ```
-//!
-//! where `CR` is 1..=4 (4/5..4/8), `IH` is 1 for an implicit header, `CRC` is 1 when on, and
-//! `DE` (low-data-rate optimization) is forced on when the symbol time exceeds 16 ms. `DE` is
-//! derived, never stored: storing it invites a transmitter/receiver mismatch.
-//!
-//! An SX126x at SF5 and SF6 counts differently (SX1261/2 datasheet 6.1.4): the preamble adds
-//! 6.25 symbols rather than 4.25, the numerator drops the `+8`, and `DE` never applies.
-//! [`PhyChip`] selects it; at SF7 and above the two chips agree.
-
 use core::time::Duration;
 use selvage::PhyProfile;
 
-/// LoRa coding rate, `4/(4+n)`. The wire encoding is `1..=4`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CodingRate {
-    /// 4/5
     Cr45,
-    /// 4/6
     Cr46,
-    /// 4/7
     Cr47,
-    /// 4/8
     Cr48,
 }
 
 impl CodingRate {
-    /// The `CR` term in the airtime formula (1..=4).
     fn value(self) -> i64 {
         match self {
             CodingRate::Cr45 => 1,
@@ -48,7 +20,6 @@ impl CodingRate {
     }
 }
 
-/// Which transceiver family's time-on-air rules apply. Differs only at SF5 and SF6.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PhyChip {
     #[default]
@@ -56,51 +27,35 @@ pub enum PhyChip {
     Sx126x,
 }
 
-/// The modulation parameters for a LoRa transmission, enough to compute airtime and to key a
-/// duty-cycle budget by channel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LoRaParams {
-    /// Spreading factor, 5..=12.
     pub spreading_factor: u8,
-    /// Bandwidth in Hz, e.g. 125_000, 250_000, 500_000.
     pub bandwidth_hz: u32,
     pub coding_rate: CodingRate,
-    /// Carrier frequency in Hz (channel identity; not used by the airtime math).
     pub frequency_hz: u32,
-    /// Transmit power in dBm. Capped in code to the certified envelope by policy (the
-    /// region-lock posture); not used by the airtime math.
     pub tx_power_dbm: u8,
-    /// Preamble length in symbols (default 8).
     pub preamble_syms: u16,
-    /// Explicit header present (`false` = implicit header, `IH = 1`).
     pub explicit_header: bool,
-    /// Payload CRC enabled.
     pub crc: bool,
 }
 
 impl LoRaParams {
-    /// The symbol time `T_sym = 2^SF / BW`.
     pub fn symbol_time(&self) -> Duration {
         Duration::from_secs_f64((1u64 << self.spreading_factor) as f64 / self.bandwidth_hz as f64)
     }
 
-    /// Whether low-data-rate optimization applies: symbol time greater than 16 ms (SF11/SF12 at
-    /// 125 kHz, SF12 at 250 kHz). Derived, per Semtech, never configured.
     pub fn low_data_rate_optimize(&self) -> bool {
         self.symbol_time() > Duration::from_micros(16_000)
     }
 
-    /// The number of payload symbols for a `payload_len`-byte PHY frame on an SX127x.
     pub fn payload_symbols(&self, payload_len: usize) -> u32 {
         self.payload_symbols_on(PhyChip::Sx127x, payload_len)
     }
 
-    /// Whether `chip` counts this modulation by its SF5/SF6 rule.
     fn short_sf(&self, chip: PhyChip) -> bool {
         chip == PhyChip::Sx126x && self.spreading_factor < 7
     }
 
-    /// The number of payload symbols for a `payload_len`-byte PHY frame on `chip`.
     pub fn payload_symbols_on(&self, chip: PhyChip, payload_len: usize) -> u32 {
         let sf = self.spreading_factor as i64;
         let pl = payload_len as i64;
@@ -115,9 +70,7 @@ impl LoRaParams {
 
         let header_bits = if short { 20 } else { 28 };
         let num = 8 * pl - 4 * sf + header_bits + 16 * crc - 20 * ih;
-        let den = 4 * (sf - 2 * de); // > 0 for SF >= 5
-        // Ceiling division for a signed numerator over a positive denominator: round up for a
-        // positive numerator; Rust's truncation-toward-zero already ceils a non-positive one.
+        let den = 4 * (sf - 2 * de);
         let ceil = if num > 0 {
             (num + den - 1) / den
         } else {
@@ -127,12 +80,10 @@ impl LoRaParams {
         (8 + term) as u32
     }
 
-    /// The full time-on-air for a `payload_len`-byte PHY frame on an SX127x.
     pub fn time_on_air(&self, payload_len: usize) -> Duration {
         self.time_on_air_on(PhyChip::Sx127x, payload_len)
     }
 
-    /// The full time-on-air for a `payload_len`-byte PHY frame on `chip`.
     pub fn time_on_air_on(&self, chip: PhyChip, payload_len: usize) -> Duration {
         let t_sym = (1u64 << self.spreading_factor) as f64 / self.bandwidth_hz as f64;
         let sync = if self.short_sf(chip) { 6.25 } else { 4.25 };
@@ -141,7 +92,6 @@ impl LoRaParams {
         Duration::from_secs_f64(t_preamble + t_payload)
     }
 
-    /// Time-on-air in whole milliseconds (rounded), for feeding [`crate::airtime::AirtimeBudget`].
     pub fn time_on_air_ms(&self, payload_len: usize) -> u64 {
         self.time_on_air(payload_len)
             .as_secs_f64()
@@ -192,9 +142,6 @@ mod tests {
         }
     }
 
-    /// Reference vectors from Semtech AN1200.13 / the SX1276 datasheet, as tabulated by the
-    /// avbentem and aestechno airtime calculators. Preamble 8, explicit header, CRC on, CR 4/5.
-    /// `(SF, BW, PL) -> expected ToA ms`. Includes SF7/BW125 and the SF12/BW125 DE=1 cases.
     #[test]
     fn time_on_air_matches_semtech_reference_vectors() {
         let vectors: &[(u8, u32, usize, f64)] = &[
@@ -220,21 +167,16 @@ mod tests {
         }
     }
 
-    /// SX1261/2 datasheet 6.1.4, SF5/SF6: `N_preamble + 6.25 + 8 + ceil(max(8*PL + 16*CRC -
-    /// 4*SF + 20*H, 0) / (4*SF)) * (CR + 4)` symbols, `H` 1 for an explicit header.
     #[test]
     fn sx126x_short_spreading_factors_follow_the_datasheet() {
         let mut p = params(5, 125_000);
-        // 8 + 6.25 + 8 + ceil(176 / 20) * 5 = 67.25 symbols of 0.256 ms.
         let ms = |p: &LoRaParams, chip, pl| p.time_on_air_on(chip, pl).as_secs_f64() * 1e3;
         assert!((ms(&p, PhyChip::Sx126x, 20) - 17.216).abs() < 1e-6);
-        // SF6, BW500, CR 4/8, 64 bytes: 8 + 6.25 + 8 + ceil(524 / 24) * 8 = 198.25 x 0.128 ms.
         p = LoRaParams {
             coding_rate: CodingRate::Cr48,
             ..params(6, 500_000)
         };
         assert!((ms(&p, PhyChip::Sx126x, 64) - 25.376).abs() < 1e-6);
-        // Implicit header, no CRC, one byte: the payload term clamps to zero.
         p = LoRaParams {
             explicit_header: false,
             crc: false,
@@ -242,7 +184,6 @@ mod tests {
         };
         assert_eq!(p.payload_symbols_on(PhyChip::Sx126x, 1), 8);
         assert!((ms(&p, PhyChip::Sx126x, 1) - 11.392).abs() < 1e-6);
-        // The default stays SX127x, and the chips agree from SF7 up.
         assert_ne!(p.time_on_air(1), p.time_on_air_on(PhyChip::Sx126x, 1));
         for sf in 7..=12 {
             let p = params(sf, 125_000);
@@ -252,7 +193,6 @@ mod tests {
 
     #[test]
     fn low_data_rate_optimize_threshold() {
-        // > 16 ms symbol time: SF11/SF12 at 125k, SF12 at 250k, nothing at 500k.
         assert!(!params(10, 125_000).low_data_rate_optimize());
         assert!(params(11, 125_000).low_data_rate_optimize());
         assert!(params(12, 125_000).low_data_rate_optimize());
@@ -263,13 +203,11 @@ mod tests {
 
     #[test]
     fn symbol_time_is_two_pow_sf_over_bw() {
-        // SF7 @ 125 kHz = 128/125000 = 1.024 ms.
         assert!((params(7, 125_000).symbol_time().as_secs_f64() - 0.001_024).abs() < 1e-9);
     }
 
     #[test]
     fn time_on_air_ms_rounds() {
-        // 118.016 ms -> 118.
         assert_eq!(params(7, 125_000).time_on_air_ms(64), 118);
     }
 }

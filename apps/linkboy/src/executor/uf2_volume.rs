@@ -1,5 +1,3 @@
-//! The built-in UF2 mass-storage writer route.
-
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -194,10 +192,6 @@ fn write_uf2_file(destination: &Path, bytes: &[u8]) -> std::io::Result<Uf2Write>
             bytes: bytes.len() as u64,
             ejected_after_write: false,
         }),
-        // Adafruit UF2 bootloaders deliberately leave the mass-storage bus after a complete
-        // file write, to apply the image and reboot. Windows has reported that normal
-        // acknowledgement as both ERROR_DEV_NOT_EXIST (55) and ERROR_DEVICE_DOES_NOT_EXIST
-        // (433) while flushing the just-written file.
         Err(error) if uf2_volume_ejected_after_write(destination, &error) => Ok(Uf2Write {
             bytes: bytes.len() as u64,
             ejected_after_write: true,

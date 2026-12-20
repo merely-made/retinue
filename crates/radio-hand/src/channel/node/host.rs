@@ -1,5 +1,3 @@
-//! Host lines: `node`, `face`, and the `replay` facility.
-
 extern crate alloc;
 
 use core::fmt::Write as _;
@@ -14,7 +12,6 @@ use crate::executive::Executive;
 use crate::link::{Flow, HostLink};
 use crate::replay;
 
-/// One whole host line, from `node` or `replay`.
 impl<const PEERS: usize, const ACTIONS: usize, const LINKS: usize>
     NodeChannel<PEERS, ACTIONS, LINKS>
 {
@@ -33,8 +30,6 @@ impl<const PEERS: usize, const ACTIONS: usize, const LINKS: usize>
             let status = exec.status();
             let transport = self.node.transport_counters();
             let transport_on = self.node.transport_config().relay_packets;
-            // 239 bytes of names and CRLF, then 22 values: 365 with every counter at its
-            // widest. A buffer the line outgrows cuts it off without its line ending.
             let mut out = radio_face::Text::<384>::empty();
             let _ = write!(
                 &mut out,
@@ -68,8 +63,6 @@ impl<const PEERS: usize, const ACTIONS: usize, const LINKS: usize>
             return Flow::from(link.write_all(out.as_str().as_bytes()).await);
         }
 
-        // The panels, as text: exactly the snapshot the screen renders, so a bench can
-        // assert panel content over the wire while the TFT paints the same struct.
         if line == b"face" {
             let snapshot = self.face_snapshot(Self::now());
             let mut out = radio_face::Text::<224>::empty();
@@ -105,8 +98,6 @@ impl<const PEERS: usize, const ACTIONS: usize, const LINKS: usize>
             return Flow::from(link.write_all(out.as_str().as_bytes()).await);
         }
 
-        // `replay reset` starts a fresh replay node, so a run is not contaminated by the one
-        // before it. The desk half compares against a fresh node per fixture.
         if line == b"replay reset" {
             self.replay = None;
             return Flow::from(link.write_all(b"replay reset\r\n").await);
@@ -123,11 +114,6 @@ impl<const PEERS: usize, const ACTIONS: usize, const LINKS: usize>
         Flow::Continue
     }
 
-    /// `replay poll <now> <hex-blob>` — advance the replay node's own timers.
-    ///
-    /// The exact typed blob comes from the host rather than this board's durable generator,
-    /// which keeps replay deterministic and prevents a test harness from consuming a live
-    /// ordinal lease.
     async fn on_replay_poll<L: HostLink>(&mut self, link: &mut L, rest: &[u8]) -> Flow {
         let Some((now, hex)) = split_once(rest, b' ') else {
             return Flow::from(link.write_all(b"replay malformed\r\n").await);
@@ -148,7 +134,6 @@ impl<const PEERS: usize, const ACTIONS: usize, const LINKS: usize>
         self.report_actions(link, &encoded).await
     }
 
-    /// Write one encoded set of actions back as `actions <hex>`.
     async fn report_actions<L: HostLink>(&self, link: &mut L, encoded: &[u8]) -> Flow {
         let mut out = alloc::vec![0_u8; encoded.len() * 2];
         let written = replay::to_hex(encoded, &mut out);
@@ -160,8 +145,6 @@ impl<const PEERS: usize, const ACTIONS: usize, const LINKS: usize>
         Flow::from(link.write_all(b"\r\n").await)
     }
 
-    /// `replay <now> <hex-packet>` — feed one packet to the replay node and report what it
-    /// decided, in the encoding the desk half asserts.
     async fn on_replay<L: HostLink>(&mut self, link: &mut L, rest: &[u8]) -> Flow {
         let Some((now, hex)) = split_once(rest, b' ') else {
             return Flow::from(link.write_all(b"replay malformed\r\n").await);
@@ -178,8 +161,6 @@ impl<const PEERS: usize, const ACTIONS: usize, const LINKS: usize>
         let node = self
             .replay
             .get_or_insert_with(|| alloc::boxed::Box::new(replay::replay_node()));
-        // A frame that is not a packet produces no actions, which is an answer rather than
-        // an error: the desk half expects the same empty set for the same bytes.
         let encoded = match Packet::decode(&frame[..len]) {
             Ok(packet) => replay::encode_actions(&node.ingest(RADIO, &packet, now)),
             Err(_) => replay::encode_nothing(),
@@ -188,7 +169,6 @@ impl<const PEERS: usize, const ACTIONS: usize, const LINKS: usize>
     }
 }
 
-/// Split at the first `sep`, dropping it. `None` if it is not there.
 fn split_once(text: &[u8], sep: u8) -> Option<(&[u8], &[u8])> {
     let at = text.iter().position(|b| *b == sep)?;
     Some((&text[..at], &text[at + 1..]))

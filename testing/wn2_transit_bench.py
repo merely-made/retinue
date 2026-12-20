@@ -1,4 +1,19 @@
-"""WN2 direct-PHY transit bench: relay control, relay run, and the node's figures around them.
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import threading
+import time
+
+import serial
+from serial.tools.list_ports import comports
+
+CLI_DESCRIPTION = """WN2 direct-PHY transit bench: relay control, relay run, and the node's figures around them.
 
 The transit link receipt spec (design_docs/2026-08-14_transit_link_receipt_spec.md) with the
 V4 node as the relay. Two `transit_peer` processes, one direct-PHY modem each, on this host;
@@ -15,22 +30,7 @@ Relay off here is the software form, the relay's modem channel; powering the rel
 the stronger control. Boards are found by USB serial, never by port name. Logs go under
 --logs, outside the repository; nothing is written to a board but channel changes.
 """
-from __future__ import annotations
 
-import argparse
-import datetime as dt
-import json
-from pathlib import Path
-import re
-import subprocess
-import sys
-import threading
-import time
-
-import serial
-from serial.tools.list_ports import comports
-
-# USB identity per role: (vid, pid, serial), and whether the port wants DTR asserted.
 BOARDS = {
     "relay": ((0x303A, 0x1001, "44:1B:F6:6A:FA:64"), False),
     "requester": ((0x303A, 0x1001, "44:1B:F6:6A:FB:28"), False),
@@ -74,8 +74,6 @@ def ask(link: serial.Serial, command: str, seconds: float = 1.5) -> str:
 
 
 def collect(role: str = "relay") -> dict:
-    """The node's lines in the node channel. In the modem channel only its own probes are
-    asked: `node`, `heap` and `face` would reach the direct-PHY parser as command bytes."""
     with open_board(role) as link:
         lines = {"channel": ask(link, "channel")}
         wanted = RELAY_LINES if "channel=node" in lines["channel"] else ["status", "air"]
@@ -94,7 +92,6 @@ def set_channel(role: str, channel: str, boot_wait: float) -> dict:
         if f"channel={channel}" in before:
             return {"before": before, "changed": False, "after": before}
         reply = ask(link, f"channel {channel}")
-    # The board saves and reboots; an unclaimed V4 waits out its claim window first.
     time.sleep(boot_wait)
     with open_board(role) as link:
         after = ask(link, "channel")
@@ -159,7 +156,7 @@ def exchange(binary: str, folder: Path, length: int, form: str, timeout: int, se
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(description=CLI_DESCRIPTION, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("phase", choices=["collect", "relay", "modems", "control", "run"])
     ap.add_argument("--logs", type=Path, required=True, help="log root, outside the repository")
     ap.add_argument("--binary", help="transit_peer executable (control and run)")

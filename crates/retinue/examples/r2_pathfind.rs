@@ -1,11 +1,3 @@
-//! The retinue half of the R2 gate: path request + address book against a transport node.
-//!
-//! retinue connects to a transport-enabled RNS, announces itself on a cadence, requests a
-//! path to a target it has not heard from, and resolves that target once the transport node
-//! relays its announce into retinue's address book.
-//!
-//! Driven by `oracle/interop_r2.py`.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -19,9 +11,7 @@ use retinue::iface::tcp::{RecvError, TcpInterface, TcpInterfaceListener};
 use retinue::packet::{Packet, PacketType};
 use retinue::path;
 
-/// retinue's own identity, announced on a cadence.
 const OUR_SEED: [u8; 64] = [0x22; 64];
-/// The target's identity, known so retinue can compute its destination hash and ask for it.
 const TARGET_SEED: [u8; 64] = [0x44; 64];
 
 fn next_blob(generator: &mut TimebaseGenerator, nonce: u8) -> AnnounceBlob {
@@ -44,14 +34,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let our_name = DestinationName::new("retinue", ["r2"]);
     let mut timebase = TimebaseGenerator::host(0).expect("valid host timebase");
 
-    // The target we want a path to, computed from its known identity.
     let target_id = *PrivateIdentity::from_secret_bytes(&TARGET_SEED).public();
     let target_dest = DestinationName::new("retinue", ["target"]).destination_hash(&target_id);
     println!("TARGET {target_dest}");
 
     let mut book = AddressBook::new();
 
-    // Announce ourselves up front so the transport node learns our path.
     let blob = next_blob(&mut timebase, 0);
     let ann = stock::build(&our_id, our_name.name_hash(), &blob, None, b"r2");
     iface.send(&ann).await?;
@@ -60,18 +48,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         our_name.destination_hash(our_id.public())
     );
 
-    // Ask the transport node for a path to the target. Sent deterministically, before we
-    // could possibly have resolved it, so the request is always exercised.
     iface
         .send(&path::path_request(target_dest, &[0x5A; 16]))
         .await?;
     println!("SENT_PATH_REQUEST for {target_dest}");
 
-    // Cadence: re-announce every 2s, the whole of what "announce cadence" means in the
-    // shell. Run until the target resolves AND we have re-announced at least once, so both
-    // behaviours are observed even if resolution is instant.
     let mut cadence = tokio::time::interval(Duration::from_secs(2));
-    cadence.tick().await; // consume the immediate first tick
+    cadence.tick().await;
     let mut re_announced = false;
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
@@ -117,5 +100,4 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-// keep the unused-in-some-builds import honest
 const _: fn(&Packet) = |_p| {};

@@ -1,7 +1,3 @@
-//! Literal USB bench entry for the V4 first-owner carrier.
-//!
-//! This is intentionally separate from the normal `signalman PORT ...` radio terminal.
-
 use radio_hand::region::Region;
 use retinue::identity::{IDENTITY_LEN, PrivateIdentity};
 use zeroize::Zeroizing;
@@ -28,7 +24,6 @@ fn region(value: &str) -> Result<Region, String> {
     }
 }
 
-/// This bench path accepts a supplied identity but never creates or persists one.
 fn owner_identity_from_env() -> Result<PrivateIdentity, Box<dyn std::error::Error>> {
     let encoded = Zeroizing::new(std::env::var("SIGNALMAN_STATION_SECRET_HEX").map_err(|_| {
         std::io::Error::new(

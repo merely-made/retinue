@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 #[test]
 fn real_endpoints_and_fresh_server_processes_preserve_control_authority() {
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_iroh-control-probe"))

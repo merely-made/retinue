@@ -16,7 +16,6 @@ mod segments;
 mod throughput;
 mod transfer;
 
-/// An established link between a sender side and a receiver side.
 fn link_pair_with_mtu(mtu: u32) -> (Link, Link) {
     let server = PrivateIdentity::from_secret_bytes(&[0x22; 64]);
     let trailer = LinkTrailer {
@@ -61,13 +60,10 @@ fn sha256_counter_payload(len: usize) -> Vec<u8> {
     data
 }
 
-/// Deliver `packets` to one side, collecting what it answers.
 fn deliver(packets: Vec<Packet>, side: impl FnMut(&Packet) -> Vec<Packet>) -> Vec<Packet> {
     packets.iter().flat_map(side).collect()
 }
 
-/// Drive a clean transfer to the receiver's proof, returning the sender (not yet shown
-/// the proof), the receiver, and the proof packet the receiver emitted.
 fn transfer_until_proof(
     data: &[u8],
     ivg: &mut impl FnMut() -> [u8; IV_LEN],

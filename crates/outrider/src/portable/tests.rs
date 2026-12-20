@@ -19,8 +19,6 @@ fn oracle() -> OracleCapture {
     serde_json::from_str(include_str!("../../tests/fixtures/lxmf_message.json")).unwrap()
 }
 
-/// The stock LXMF 0.9.6 capture decodes to the same facts the shipping codec reads,
-/// including the message id and signing preimage.
 #[cfg(feature = "std")]
 #[test]
 fn the_oracle_capture_decodes_to_the_same_facts() {
@@ -36,7 +34,6 @@ fn the_oracle_capture_decodes_to_the_same_facts() {
     assert_eq!(mine.payload.timestamp, 1_753_603_200.5);
     assert_eq!(mine.payload.title, b"TITLE");
     assert_eq!(mine.payload.content, b"BODY");
-    // The fields map is carried as the bytes it arrived as: a map holding key 7.
     assert_eq!(
         mine.payload.fields,
         vec![0x81, 0x07, 0xc4, 0x04, b'm', b'e', b't', b'a']
@@ -46,7 +43,6 @@ fn the_oracle_capture_decodes_to_the_same_facts() {
     assert_eq!(mine.signing_bytes(), theirs.signing_bytes());
 }
 
-/// Re-encoding reproduces the captured bytes exactly.
 #[test]
 fn re_encoding_the_oracle_payload_reproduces_its_exact_bytes() {
     let oracle = oracle();
@@ -61,8 +57,6 @@ fn re_encoding_the_oracle_payload_reproduces_its_exact_bytes() {
     );
 }
 
-/// Both codecs agree on lengths across MessagePack's bin8/bin16 boundary, where the
-/// binary encoding changes.
 #[cfg(feature = "std")]
 #[test]
 fn the_two_codecs_agree_across_the_binary_length_boundary() {
@@ -85,7 +79,6 @@ fn the_two_codecs_agree_across_the_binary_length_boundary() {
     }
 }
 
-/// A stamp does not change the message id; the unstamped re-encode exists for this.
 #[test]
 fn a_stamp_does_not_change_the_message_id() {
     let mut payload = Payload::text(1_753_603_200.5, b"title", b"body");
@@ -105,31 +98,29 @@ fn a_stamp_does_not_change_the_message_id() {
     assert_eq!(decoded.payload.stamp, Some(vec![3; 16]));
 }
 
-/// The skipper decides where `fields` ends, so it is swept over every container and width
-/// a field map may legally hold.
 #[test]
 fn the_skipper_measures_every_value_shape() {
     let cases: Vec<Vec<u8>> = vec![
-        vec![0xc0],                                     // nil
-        vec![0xc2],                                     // false
-        vec![0x07],                                     // positive fixint
-        vec![0xff],                                     // negative fixint
-        vec![0xcc, 0x80],                               // uint8
-        vec![0xcd, 0x01, 0x02],                         // uint16
-        vec![0xce, 1, 2, 3, 4],                         // uint32
-        vec![0xcf, 1, 2, 3, 4, 5, 6, 7, 8],             // uint64
-        vec![0xca, 1, 2, 3, 4],                         // float32
-        vec![0xcb, 1, 2, 3, 4, 5, 6, 7, 8],             // float64
-        vec![0xa3, b'a', b'b', b'c'],                   // fixstr
-        vec![0xd9, 2, b'h', b'i'],                      // str8
-        vec![0xc4, 2, 1, 2],                            // bin8
-        vec![0xc5, 0, 2, 1, 2],                         // bin16
-        vec![0x80],                                     // empty map
-        vec![0x81, 0x07, 0xc4, 0x01, 0x09],             // fixmap with a bin value
-        vec![0x92, 0x01, 0x02],                         // array of two
-        vec![0x81, 0x01, 0x92, 0x01, 0x81, 0x02, 0x03], // nesting
-        vec![0xd4, 0x00, 0x01],                         // fixext1
-        vec![0xc7, 0x02, 0x00, 0x01, 0x02],             // ext8
+        vec![0xc0],
+        vec![0xc2],
+        vec![0x07],
+        vec![0xff],
+        vec![0xcc, 0x80],
+        vec![0xcd, 0x01, 0x02],
+        vec![0xce, 1, 2, 3, 4],
+        vec![0xcf, 1, 2, 3, 4, 5, 6, 7, 8],
+        vec![0xca, 1, 2, 3, 4],
+        vec![0xcb, 1, 2, 3, 4, 5, 6, 7, 8],
+        vec![0xa3, b'a', b'b', b'c'],
+        vec![0xd9, 2, b'h', b'i'],
+        vec![0xc4, 2, 1, 2],
+        vec![0xc5, 0, 2, 1, 2],
+        vec![0x80],
+        vec![0x81, 0x07, 0xc4, 0x01, 0x09],
+        vec![0x92, 0x01, 0x02],
+        vec![0x81, 0x01, 0x92, 0x01, 0x81, 0x02, 0x03],
+        vec![0xd4, 0x00, 0x01],
+        vec![0xc7, 0x02, 0x00, 0x01, 0x02],
     ];
     for case in cases {
         let mut at = 0;
@@ -137,24 +128,20 @@ fn the_skipper_measures_every_value_shape() {
         assert_eq!(at, case.len(), "{case:02x?} was mis-measured");
     }
 
-    // And a value that runs off the end is refused rather than measured optimistically.
     let mut at = 0;
     assert!(skip(&[0xc4, 40, 1, 2], &mut at).is_err());
 }
 
-/// Untrusted nesting costs a stack frame per byte of `0x91`; past the limit it is refused.
 #[test]
 fn deep_nesting_is_refused_rather_than_recursed() {
-    // Well inside the limit: still read normally.
     let mut shallow = alloc::vec![0x91_u8; MAX_NESTING as usize - 2];
-    shallow.push(0xc0); // nil, to terminate the innermost array
+    shallow.push(0xc0);
     let mut at = 0;
     assert!(
         skip(&shallow, &mut at).is_ok(),
         "ordinary nesting still parses"
     );
 
-    // Past it: refused, and the refusal is a value rather than a crash.
     let mut deep = alloc::vec![0x91_u8; 400];
     deep.push(0xc0);
     let mut at = 0;
@@ -165,8 +152,6 @@ fn deep_nesting_is_refused_rather_than_recursed() {
     );
 }
 
-/// A map count is doubled before reading, which wraps on 32-bit boards, so the multiply is
-/// checked. A 64-bit host cannot witness the wrap; this holds that the count is refused.
 #[test]
 fn an_absurd_map_count_is_refused() {
     let mut bytes = alloc::vec![0xdf_u8];
@@ -186,7 +171,6 @@ fn malformed_messages_are_refused() {
     let mut trailing = hex::decode(&oracle.packed).unwrap();
     trailing.push(0);
     assert_eq!(decode(&trailing), Err(CodecError::MalformedMessagePack));
-    // Fields must be a map: the one thing this codec asserts about them.
     let mut payload = Payload::text(1.0, b"t", b"b");
     payload.fields = vec![0x92, 0x01, 0x02];
     assert_eq!(
@@ -205,11 +189,8 @@ fn id_over(hashed: &[u8]) -> [u8; 32] {
     message_id([1; 16], [2; 16], hashed)
 }
 
-/// Stock's decode takes str title and content without checking (`LXMessage.py` 772-774).
-/// Both codecs read them as their UTF-8 bytes, flag them, and write them back as str.
 #[test]
 fn string_typed_text_parts_are_read_and_written_back() {
-    // [1.5, "Hi", "Body", {}]
     let payload = [
         &[0x94, 0xcb][..],
         &1.5_f64.to_be_bytes(),
@@ -239,7 +220,6 @@ fn string_typed_text_parts_are_read_and_written_back() {
         assert_eq!(prepared.finish([4; 64]), bytes);
     }
 
-    // A str must be UTF-8, as stock's MessagePack decoder requires.
     let mut invalid = payload.clone();
     invalid[11] = 0xff;
     assert_eq!(decode(&packed(&invalid)), Err(CodecError::InvalidTextParts));
@@ -251,15 +231,11 @@ fn string_typed_text_parts_are_read_and_written_back() {
     );
 }
 
-/// The rule for a stamped payload's id, held by both codecs: its first four elements as
-/// received, behind a four-element header. For a canonical encoding that is stock's re-pack;
-/// a non-canonical one keeps the bytes its sender hashed.
 #[test]
 fn a_stamped_payload_is_hashed_over_its_body_as_received() {
     let body = [
         &[0xcb][..],
         &1.5_f64.to_be_bytes(),
-        // A two-byte title in bin16, which no canonical encoder writes.
         &[0xc5, 0x00, 0x02, b'H', b'i', 0xc4, 0x00, 0x80],
     ]
     .concat();

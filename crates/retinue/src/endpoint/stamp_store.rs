@@ -1,14 +1,3 @@
-//! Destination stamps kept across restarts, in RNS 1.6.1's `storagepath/stamps` layout.
-//!
-//! Adapted from RNS Stamps.py (`store_destination_stamp`, `load_destination_stamp`),
-//! copyright 2016-2026 Mark Qvist, under the Reticulum License. See this crate's LICENSE
-//! and NOTICE.
-//!
-//! Each file is `<destination hex>.dstamp`, a MessagePack map
-//! `{"v": 1, "stamp": bin, "value": float, "generated": float}`. A stamp mined by stock
-//! RNS on another machine can be copied in, which is how RNS expects a slow device to
-//! get its first stamp.
-
 use crate::AddressHash;
 use crate::network_stamp::STAMP_LEN;
 use alloc::format;
@@ -17,15 +6,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Where an endpoint keeps the stamps it mined for its own destinations. Loaded stamps
-/// are validated against the current material and target before use.
 pub trait DestinationStampStore: Send + Sync {
     fn load(&self, destination: AddressHash) -> Option<[u8; STAMP_LEN]>;
-    /// Keep a newly mined stamp and its value.
-    ///
-    /// # Errors
-    ///
-    /// Any write failure. The endpoint announces anyway; the next restart mines again.
     fn store(
         &self,
         destination: AddressHash,
@@ -37,14 +19,12 @@ pub trait DestinationStampStore: Send + Sync {
 const EXTENSION: &str = "dstamp";
 const FILE_VERSION: u64 = 1;
 
-/// A directory of `.dstamp` files, shared with stock RNS when it is `storagepath/stamps`.
 #[derive(Clone, Debug)]
 pub struct StampDirectory {
     dir: PathBuf,
 }
 
 impl StampDirectory {
-    /// The `stamps` directory under an RNS-style storage path.
     pub fn in_storage(storage: &Path) -> Self {
         Self::at(storage.join("stamps"))
     }
@@ -77,7 +57,6 @@ impl DestinationStampStore for StampDirectory {
     }
 }
 
-/// Stock's key order, as `msgpack.packb` writes the dict.
 fn encode(stamp: &[u8; STAMP_LEN], value: f64, generated: f64) -> Vec<u8> {
     let mut out = Vec::from([0x84]);
     out.extend_from_slice(b"\xa1v");
@@ -92,8 +71,6 @@ fn encode(stamp: &[u8; STAMP_LEN], value: f64, generated: f64) -> Vec<u8> {
     out
 }
 
-/// Read `v` and `stamp` from a map in any key order; other values are skipped. Like
-/// stock, the stored value is not trusted: the caller revalidates the stamp.
 fn decode(bytes: &[u8]) -> Option<[u8; STAMP_LEN]> {
     let mut reader = Reader { bytes, at: 0 };
     let entries = match reader.byte()? {
@@ -159,7 +136,6 @@ impl<'a> Reader<'a> {
             _ => return None,
         })
     }
-    /// Scalars only: a stamp file holds no nested values.
     fn skip(&mut self) -> Option<()> {
         let len = match self.bytes.get(self.at)? {
             0x00..=0x7f | 0xe0..=0xff | 0xc0 | 0xc2 | 0xc3 => 1,
@@ -179,7 +155,6 @@ impl<'a> Reader<'a> {
 mod tests {
     use super::*;
 
-    /// `RNS.vendor.umsgpack.packb` from RNS 1.6.1, as `store_destination_stamp` calls it.
     const STOCK: &str = "84a17601a57374616d70c40e0707070707070707070707070707a576616c7565cb4039800000000000a967656e657261746564cb3ff0000000000000";
 
     #[test]

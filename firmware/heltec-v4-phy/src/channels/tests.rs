@@ -29,8 +29,6 @@ fn control_status_request_reassembles_and_resynchronizes() {
 #[cfg(all(feature = "host-usb", not(feature = "host-uart-low-power")))]
 fn control_stream_separates_a_signed_command_frame_from_the_diagnostic() {
     use radio_hand::control::MIN_CONTROL_COMMAND_FRAME_LEN;
-    // Shape only: a tagged frame of the minimum signed-command length. Verification is
-    // the carrier's, and this parser must hand it over without judging it.
     let mut frame = [0x5a_u8; MIN_CONTROL_COMMAND_FRAME_LEN];
     frame[0] = CONTROL_COMMAND_FRAME_TAG;
     let mut wire = [0_u8; 2 + MIN_CONTROL_COMMAND_FRAME_LEN * 2];
@@ -39,7 +37,6 @@ fn control_stream_separates_a_signed_command_frame_from_the_diagnostic() {
     assert_eq!(parser.push(&wire[..len]), Some(ControlDemux::Command));
     assert_eq!(parser.frame(), &frame[..]);
 
-    // Too short for a signature is not a command, and a foreign tag is not either.
     let mut short = [0x5a_u8; MIN_CONTROL_COMMAND_FRAME_LEN - 1];
     short[0] = CONTROL_COMMAND_FRAME_TAG;
     let len = selvage::kiss::encode_into(&short, &mut wire).unwrap();

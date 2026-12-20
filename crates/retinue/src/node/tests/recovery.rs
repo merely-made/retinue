@@ -1,13 +1,8 @@
-//! Resource loss recovery, derived IVs and transfers dying with their link.
-
 use super::*;
 
-/// One lost part does not kill a transfer: the receiver's poll re-requests exactly what is
-/// missing, and the sender serves it.
 #[test]
 fn a_lost_part_is_re_requested_on_poll() {
     let (mut a, mut b, id) = linked();
-    // Drain the boot announce, so later polls answer only for the transfer.
     let _ = b.poll(0, IFACE, Some(&blob([0; RAND_HASH_LEN])));
     let payload: Vec<u8> = (0..1_024u32).map(|i| (i.wrapping_mul(7)) as u8).collect();
 
@@ -22,7 +17,6 @@ fn a_lost_part_is_re_requested_on_poll() {
         )
         .unwrap();
 
-    // Deliver the advertisement, take b's request, serve it — but LOSE one part.
     let advertisement = sent(&started).unwrap();
     let request = sent(&b.ingest(IFACE, &advertisement, 0)).unwrap();
     let parts: Vec<Packet> = a
@@ -37,7 +31,7 @@ fn a_lost_part_is_re_requested_on_poll() {
     let mut arrived = Vec::new();
     for (index, part) in parts.iter().enumerate() {
         if index == 1 {
-            continue; // the air ate it
+            continue;
         }
         arrived.extend(b.ingest(IFACE, part, 0));
     }
@@ -47,7 +41,6 @@ fn a_lost_part_is_re_requested_on_poll() {
     );
     assert!(b.transfer_active(id), "the transfer is stalled, not dead");
 
-    // Before the part timeout: silence. At it: the re-request, unprompted.
     let due = b.resource_deadline().expect("the part timeout runs");
     assert!(
         b.poll(due - 1, IFACE, Some(&blob([0; RAND_HASH_LEN])))
@@ -57,7 +50,6 @@ fn a_lost_part_is_re_requested_on_poll() {
     let retry = sent(&b.poll(due, IFACE, Some(&blob([0; RAND_HASH_LEN]))))
         .expect("the poll re-requests the missing part");
 
-    // The sender answers with the missing part, and the transfer completes.
     let served: Vec<Packet> = a
         .ingest(IFACE, &retry, 0)
         .into_iter()
@@ -70,7 +62,6 @@ fn a_lost_part_is_re_requested_on_poll() {
     for part in &served {
         done.extend(b.ingest(IFACE, part, 0));
     }
-    // Drain the remaining request/serve rounds if any, then check the payload landed.
     let mut to_a: Vec<Packet> = done
         .iter()
         .filter_map(|x| match x {
@@ -114,16 +105,12 @@ fn a_lost_part_is_re_requested_on_poll() {
     );
 }
 
-/// A lost advertisement is re-offered by the sender's poll, so a fetch whose first
-/// offer the air ate still begins.
 #[test]
 fn a_lost_advertisement_is_re_offered_on_poll() {
     let (mut a, mut b, id) = linked();
-    // Drain the boot announce, so the retry poll answers only for the transfer.
     let _ = a.poll(0, IFACE, Some(&blob([0; RAND_HASH_LEN])));
     let payload: Vec<u8> = (0..600u32).map(|i| i as u8).collect();
 
-    // The advertisement from publish is LOST: b never hears it.
     let _ = a
         .publish(
             id,
@@ -136,7 +123,6 @@ fn a_lost_advertisement_is_re_offered_on_poll() {
         .unwrap();
     assert!(a.transfer_active(id));
 
-    // The idle link's keepalive goes out on the same poll; the offer is the advertisement.
     let due = a.resource_deadline().expect("the advertisement timer runs");
     let again = a
         .poll(due, IFACE, Some(&blob([0; RAND_HASH_LEN])))
@@ -150,8 +136,6 @@ fn a_lost_advertisement_is_re_offered_on_poll() {
     assert!(request.is_some(), "and the re-offer starts the transfer");
 }
 
-/// Two sealed packets never share an IV, even across separate ingest calls. The
-/// counter is node state; a fresh counter per call would replay the sequence.
 #[test]
 fn derived_ivs_never_repeat_across_calls() {
     let (mut a, mut b, id) = linked();
@@ -169,8 +153,6 @@ fn derived_ivs_never_repeat_across_calls() {
         .unwrap();
     let advertisement = sent(&started).unwrap();
     let first = sent(&b.ingest(IFACE, &advertisement, 0)).expect("first request");
-    // The part timeout rebuilds the same logical request. If IVs repeated, the sealed bytes
-    // would be identical.
     let due = b.resource_deadline().unwrap();
     let second = sent(&b.poll(due, IFACE, None)).expect("second request");
     assert_ne!(
@@ -179,16 +161,11 @@ fn derived_ivs_never_repeat_across_calls() {
     );
 }
 
-/// Losing the link discards the transfer riding on it.
-///
-/// Reassembly state without a link is memory held for a peer that is gone, which on a
-/// board is exactly the leak worth preventing.
 #[test]
 fn closing_a_link_discards_its_transfer() {
     let (mut a, mut b, id) = linked();
     let payload: Vec<u8> = (0..3_000u32).map(|i| i as u8).collect();
 
-    // Start a transfer and deliver only the advertisement, so b is mid-receive.
     let started = a
         .publish(
             id,
@@ -203,7 +180,6 @@ fn closing_a_link_discards_its_transfer() {
     b.ingest(IFACE, &advertisement, 0);
     assert!(b.transfer_active(id), "b is mid-transfer");
 
-    // a closes the link.
     let close = a
         .links
         .iter()
@@ -217,7 +193,6 @@ fn closing_a_link_discards_its_transfer() {
     assert_eq!(b.link_count(), 0);
 }
 
-/// One transfer per link at a time: a board cannot hold two.
 #[test]
 fn a_second_publish_on_a_busy_link_is_refused() {
     let (mut a, _b, id) = linked();

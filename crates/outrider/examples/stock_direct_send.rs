@@ -1,9 +1,3 @@
-//! Black-box direct-delivery oracle: Outrider sends, stock LXMF receives.
-//!
-//! The Python driver under `oracle/` connects pinned RNS and LXMF packages to
-//! this endpoint and judges the resulting message through stock LXMF's public
-//! delivery callback.
-
 #[path = "support/stamp_policy.rs"]
 mod stamp_policy;
 

@@ -1,16 +1,9 @@
-//! Opening an RNode's serial line: serial2 for a real port, and a fallback for a pty.
-//!
-//! macOS sets the line speed with an ioctl a pty refuses with ENOTTY, so serial2 cannot open
-//! one. A pty is then used as its other end configured it, which is what a pty pair wants.
-//! Elsewhere the fallback is absent and serial2's error stands.
-
 use std::io;
 use std::path::Path;
 
 use serial2_tokio::SerialPort;
 use tokio::io::{AsyncRead, AsyncWrite};
 
-/// An open line.
 pub(super) trait Port: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Port for T {}
 
@@ -23,9 +16,6 @@ pub(super) fn open(path: &Path, baud: u32) -> io::Result<Box<dyn Port>> {
         Err(error) if error.raw_os_error() == Some(ENOTTY) => return open_unconfigured(path),
         Err(error) => return Err(error),
     };
-    // nRF USB CDC gates output on DTR. On ESP32, RTS is wired into reset/boot and must
-    // remain deasserted (asserting it wedged a board in a live harness). A line without
-    // modem control, as a pty is, is tolerated as pyserial tolerates it.
     for line in [port.set_dtr(true), port.set_rts(false)] {
         line.or_else(|error| match error.raw_os_error() {
             Some(ENOTTY | EINVAL) => Ok(()),
@@ -42,7 +32,6 @@ fn open_unconfigured(path: &Path) -> io::Result<Box<dyn Port>> {
         return Err(io::Error::from_raw_os_error(ENOTTY));
     }
     use tokio::net::unix::pipe;
-    // <sys/fcntl.h> on Darwin.
     const O_NONBLOCK: i32 = 0x0004;
     const O_NOCTTY: i32 = 0x0002_0000;
     let file = std::fs::OpenOptions::new()
@@ -60,8 +49,6 @@ fn open_unconfigured(_: &Path) -> io::Result<Box<dyn Port>> {
     Err(io::Error::from_raw_os_error(ENOTTY))
 }
 
-/// Whether `path` is a pty slave, which macOS names `/dev/ttysNNN`. Only a pty skips the line
-/// settings; any other line that refuses them is an error.
 #[cfg(target_os = "macos")]
 fn is_pty(path: &Path) -> bool {
     let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());

@@ -1,15 +1,8 @@
-//! Bounded LXMF message parsing and encoding.
-//!
-//! This crate ends at the protocol boundary. It does not define Retinue,
-//! Commons, identity, routing, storage, or delivery semantics.
-
 use std::io::Cursor;
 
 use rmpv::Value;
 
 use crate::portable::{hashed_identity, parse, write_bin, write_f64, write_text};
-// The wire's fixed shape and its failure vocabulary are defined in the `no_std` codec and
-// re-exported here, so that every path into this crate keeps naming them the same way.
 pub use crate::portable::{
     CodecError, DESTINATION_LEN, HEADER_LEN, SIGNATURE_LEN, SOURCE_LEN, StrParts,
 };
@@ -17,8 +10,6 @@ use crate::stamp::STAMP_LEN;
 
 pub const DEFAULT_MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 
-/// LXMF's MessagePack payload, in interoperable wire order:
-/// timestamp, title, content, fields, and an optional stamp.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LxmfPayload {
     pub timestamp: f64,
@@ -26,7 +17,6 @@ pub struct LxmfPayload {
     pub content: Vec<u8>,
     pub fields: Value,
     pub stamp: Option<Vec<u8>>,
-    /// Text parts that travel as MessagePack str rather than bin.
     pub str_parts: StrParts,
 }
 
@@ -43,8 +33,6 @@ impl LxmfPayload {
     }
 }
 
-/// A parsed LXMF object. Signature verification remains with the caller's
-/// Reticulum identity resolver because the 16-byte source hash is not a key.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DecodedLxmf {
     pub destination: [u8; DESTINATION_LEN],
@@ -65,10 +53,8 @@ impl DecodedLxmf {
     }
 }
 
-/// Prepared LXMF bytes before the Reticulum identity signs them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PreparedLxmf {
-    /// The whole object, its signature still zero, so signing fills it in place.
     packed: Vec<u8>,
     pub message_id: [u8; 32],
     signing_bytes: Vec<u8>,
@@ -79,23 +65,18 @@ impl PreparedLxmf {
         &self.signing_bytes
     }
 
-    /// The finished length once a stamp is attached: the array header keeps its one byte and
-    /// the stamp adds a `bin 8` marker, its length, and its 32 bytes.
     pub fn stamped_len(&self) -> usize {
         HEADER_LEN + self.hashed_payload().len() + 2 + STAMP_LEN
     }
 
-    /// The same message carrying `stamp`, which its id and signature exclude, spliced onto
-    /// the hashed payload rather than encoded again.
     pub fn with_stamp(mut self, stamp: &[u8; STAMP_LEN]) -> Self {
         self.packed
             .truncate(HEADER_LEN + self.hashed_payload().len());
-        self.packed[HEADER_LEN] = 0x95; // fixarray of five, in place of the hashed four
+        self.packed[HEADER_LEN] = 0x95;
         write_bin(&mut self.packed, stamp);
         self
     }
 
-    /// The four-element payload the id hashes, held inside the signing preimage.
     fn hashed_payload(&self) -> &[u8] {
         &self.signing_bytes[DESTINATION_LEN + SOURCE_LEN..self.signing_bytes.len() - 32]
     }
@@ -106,7 +87,6 @@ impl PreparedLxmf {
     }
 }
 
-/// Prepare an LXMF object and exact signature preimage.
 pub fn prepare(
     destination: [u8; DESTINATION_LEN],
     source: [u8; SOURCE_LEN],
@@ -124,7 +104,6 @@ pub fn prepare(
     packed.extend_from_slice(&destination);
     packed.extend_from_slice(&source);
     packed.resize(HEADER_LEN, 0);
-    // A fixarray, which is what four or five items always encode as.
     packed.push(if payload.stamp.is_some() { 0x95 } else { 0x94 });
     write_f64(&mut packed, payload.timestamp);
     write_text(&mut packed, &payload.title, payload.str_parts.title)?;
@@ -145,18 +124,12 @@ pub fn prepare(
     })
 }
 
-/// Room for a stamp and a small field map, so a typical message is written without regrowth.
 const STAMP_ROOM: usize = 64;
 
 pub fn decode(bytes: &[u8]) -> Result<DecodedLxmf, CodecError> {
     decode_bounded(bytes, DEFAULT_MAX_MESSAGE_BYTES)
 }
 
-/// Decode with the `no_std` codec's parser, reading only the field map into a value tree.
-/// The id covers the unstamped payload; see [`crate::portable`] for the rule on a stamped one.
-///
-/// That parser refuses values nested more than 16 deep, field maps included, where rmpv
-/// alone would go deeper; stock senders' fields nest a few levels.
 pub fn decode_bounded(bytes: &[u8], max_message_bytes: usize) -> Result<DecodedLxmf, CodecError> {
     if bytes.len() > max_message_bytes {
         return Err(CodecError::TooLarge);

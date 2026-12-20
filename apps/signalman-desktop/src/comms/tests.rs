@@ -352,7 +352,7 @@ fn companion_connection_controls_validate_before_dispatch_and_allow_explicit_rec
     assert!(state.take_companion_request().is_some());
     state.select_message_protocol(comms::ProtocolKind::MeshCore);
     state.request_companion_connection();
-    assert!(state.take_companion_request().is_none()); // same serial port/journal already claimed
+    assert!(state.take_companion_request().is_none());
 }
 #[test]
 fn companion_settings_refuse_port_aliases_and_separate_scope_paths() {

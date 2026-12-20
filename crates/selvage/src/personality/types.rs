@@ -1,5 +1,3 @@
-//! Configuration, requests, states and errors of the excursion controller.
-
 pub const MAX_INSTALLED_PERSONALITIES: usize = 8;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -58,7 +56,6 @@ pub enum CoveragePolicy {
     RequireCoverage,
 }
 
-/// Finite caller-supplied evidence. It is neither a radio receipt nor proof of peer identity.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CoverageEvidence {
     pub valid_until: Option<u64>,
@@ -101,7 +98,6 @@ pub enum Acknowledgement {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReturnReason {
-    /// The excursion's requested work completed successfully.
     Completed,
     Cancelled,
     ExcursionExpired,

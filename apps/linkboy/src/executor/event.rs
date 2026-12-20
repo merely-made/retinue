@@ -1,5 +1,3 @@
-//! Execution stages, events, errors, and the recovery path.
-
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -65,8 +63,6 @@ pub enum FlashEvent {
     },
 }
 
-// RecoveryRequired deliberately carries the full recovery facts, instructions and receipt
-// inline: it is the cold path, and the operator-facing surfaces need all of it at once.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
 pub enum ExecutionError {

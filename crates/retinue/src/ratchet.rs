@@ -1,17 +1,3 @@
-//! Receive ratchets for link-less asymmetric packets.
-//!
-//! A destination advertises the public half of its current X25519 ratchet in announces.
-//! Senders encrypt to that public key. The packet carries no ratchet id, so receivers try
-//! retained private epochs until one authenticates.
-//!
-//! The lifecycle follows RNS (`Destination.py` 85-90, 206-288, 437-475): the next announce
-//! rotates once the rotation interval has passed, retention is by count, and the persisted
-//! snapshot is signed by the destination identity and verified on restore. This store owns
-//! rotation, retention, and the snapshot format. It does not own a clock, entropy, or
-//! durable storage; hosts (the tokio endpoint among them) supply all three. Snapshot bytes
-//! contain private keys and must be protected like an identity secret.
-
-// Needed by the test build or the tokio shell; the bare no_std lib does not reach it.
 #[allow(unused_imports)]
 use alloc::format;
 
@@ -26,24 +12,15 @@ use crate::hash::NameHash;
 use crate::identity::{Identity, KEY_LEN, PrivateIdentity, SIGNATURE_LEN};
 
 const SNAPSHOT_MAGIC: &[u8; 4] = b"RTRT";
-/// Version 2 appends the identity's Ed25519 signature. Version 1 was unauthenticated and is
-/// refused.
 const SNAPSHOT_VERSION: u8 = 2;
 const SNAPSHOT_HEADER_LEN: usize = SNAPSHOT_MAGIC.len() + 1 + 4;
 const SNAPSHOT_ENTRY_LEN: usize = 8 + KEY_LEN;
 const MAX_SNAPSHOT_EPOCHS: usize = 4_096;
 
-/// RNS-compatible default rotation and retention policy.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RatchetPolicy {
-    /// Maximum private epochs retained for trial decryption (`RATCHET_COUNT`, 512).
     pub max_count: usize,
-    /// Age the current epoch must exceed before the next announce rotates it
-    /// (`RATCHET_INTERVAL`, 30 minutes).
     pub rotation_interval: Duration,
-    /// How long an epoch stays decryptable after a newer one superseded it. `None`, the RNS
-    /// behaviour, retains by count only. The current epoch never expires by time: it is the
-    /// one peers were last told to use.
     pub max_superseded_age: Option<Duration>,
 }
 
@@ -57,14 +34,12 @@ impl Default for RatchetPolicy {
     }
 }
 
-/// Ratchet state or snapshot validation failure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RatchetError {
     InvalidPolicy,
     InvalidTimestamp,
     InvalidSnapshot,
     UnsupportedSnapshotVersion(u8),
-    /// The snapshot is not signed by the expected identity.
     InvalidSignature,
     Token(crate::Error),
 }
@@ -92,7 +67,6 @@ impl From<crate::Error> for RatchetError {
     }
 }
 
-/// One private epoch. The public key and id are derived once, not per trial decryption.
 #[derive(Clone)]
 struct RatchetEpoch {
     secret: [u8; KEY_LEN],
@@ -113,7 +87,6 @@ impl RatchetEpoch {
     }
 }
 
-/// Result of checking whether the receive ratchet should rotate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RatchetRotationReceipt {
     pub rotated: bool,
@@ -122,7 +95,6 @@ pub struct RatchetRotationReceipt {
     pub evicted: usize,
 }
 
-/// Result of restoring a snapshot under the current policy.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RatchetRestoreReceipt {
     pub loaded: usize,
@@ -130,11 +102,9 @@ pub struct RatchetRestoreReceipt {
     pub evicted: usize,
 }
 
-/// Bounded receive-ratchet state with caller-managed persistence.
 #[derive(Clone)]
 pub struct RatchetStore {
     policy: RatchetPolicy,
-    // Newest first. Order determines the receiver's trial-decryption order.
     epochs: Vec<RatchetEpoch>,
 }
 
@@ -177,18 +147,12 @@ impl RatchetStore {
         self.epochs.first().map(|epoch| epoch.id)
     }
 
-    /// Whether [`Self::rotate_if_due`] at `now` would install a new epoch: there is none
-    /// yet, or the current one is older than the rotation interval (`Destination.py` 230).
     pub fn rotation_due(&self, now: f64) -> bool {
         self.epochs.first().is_none_or(|current| {
             now - current.created_at > self.policy.rotation_interval.as_secs_f64()
         })
     }
 
-    /// Install `next_secret` if there is no current epoch or its interval has elapsed.
-    ///
-    /// Supplying entropy does not force a rotation. Hosts can call this at every announce;
-    /// the unused secret is discarded while the current epoch is still young.
     pub fn rotate_if_due(
         &mut self,
         next_secret: [u8; KEY_LEN],
@@ -216,13 +180,11 @@ impl RatchetStore {
         })
     }
 
-    /// Remove superseded epochs older than [`RatchetPolicy::max_superseded_age`].
     pub fn prune(&mut self, now: f64) -> Result<usize, RatchetError> {
         validate_timestamp(now)?;
         Ok(self.prune_at(now))
     }
 
-    /// Trial-decrypt using the retained epochs, newest first.
     pub fn decrypt(
         &self,
         recipient: &PrivateIdentity,
@@ -236,12 +198,6 @@ impl RatchetStore {
         Ok((plaintext, self.epochs[index].id))
     }
 
-    /// Encode the complete logical state as a versioned binary snapshot signed by `identity`,
-    /// the destination's owner (`Destination.py` 211-226).
-    ///
-    /// Derived public keys and ids are omitted and re-derived on restore. Entries are
-    /// encoded newest first as `created_at(f64 LE) || private_key(32)`, and the Ed25519
-    /// signature over everything before it closes the snapshot.
     pub fn encode_snapshot(&self, identity: &PrivateIdentity) -> Vec<u8> {
         let count = u32::try_from(self.epochs.len())
             .expect("validated policy bounds the epoch count to u32");
@@ -260,8 +216,6 @@ impl RatchetStore {
         out
     }
 
-    /// Verify `identity`'s signature, then restore atomically under `policy`
-    /// (`Destination.py` 437-475).
     pub fn restore(
         policy: RatchetPolicy,
         snapshot: &[u8],
@@ -324,9 +278,6 @@ impl RatchetStore {
         Ok((store, receipt))
     }
 
-    /// Drop the superseded suffix whose successor was created more than the policy's
-    /// superseded age before `now`. Creation times only decrease along the list, so the
-    /// expired epochs are always a suffix.
     fn prune_at(&mut self, now: f64) -> usize {
         let Some(max_age) = self.policy.max_superseded_age else {
             return 0;
@@ -385,7 +336,6 @@ mod tests {
         assert!(first.rotated);
         assert_eq!(store.len(), 1);
 
-        // RNS rotates only once `now > latest + interval`.
         for now in [9.0, 10.0] {
             let retained = store.rotate_if_due([2; KEY_LEN], now).unwrap();
             assert!(!retained.rotated);
@@ -401,8 +351,6 @@ mod tests {
 
     #[test]
     fn a_long_lived_current_epoch_is_never_expired_by_age() {
-        // The old policy dropped every epoch 30 days after creation, including the one the
-        // destination was still advertising. Retention is by count only by default.
         let mut store = RatchetStore::new(RatchetPolicy::default()).unwrap();
         store.rotate_if_due([1; KEY_LEN], 0.0).unwrap();
         let year = 365.0 * 24.0 * 3600.0;
@@ -419,7 +367,6 @@ mod tests {
         store.rotate_if_due([1; KEY_LEN], 0.0).unwrap();
         store.rotate_if_due([2; KEY_LEN], 100.0).unwrap();
         store.rotate_if_due([3; KEY_LEN], 120.0).unwrap();
-        // Epoch 1 was superseded at 100, epoch 2 at 120; epoch 3 is current.
         assert_eq!(store.prune(125.0).unwrap(), 0);
         assert_eq!(store.prune(126.0).unwrap(), 1);
         assert_eq!(store.len(), 2);
@@ -497,7 +444,6 @@ mod tests {
         };
         assert_eq!(restore(&snapshot, owner.public()), Ok(()));
 
-        // A substituted private key would let whoever planted it read our traffic.
         let mut swapped = snapshot.clone();
         swapped[SNAPSHOT_HEADER_LEN + 8] ^= 1;
         assert_eq!(
@@ -540,7 +486,6 @@ mod tests {
             Err(RatchetError::InvalidSnapshot)
         );
 
-        // The unauthenticated version 1 layout is refused, not silently trusted.
         let mut v1 = snapshot[..snapshot.len() - SIGNATURE_LEN].to_vec();
         v1[4] = 1;
         assert_eq!(
@@ -548,7 +493,6 @@ mod tests {
             Err(RatchetError::UnsupportedSnapshotVersion(1))
         );
 
-        // A correctly signed but out-of-order body is still refused.
         let mut body = snapshot[..snapshot.len() - SIGNATURE_LEN].to_vec();
         body[SNAPSHOT_HEADER_LEN..].rotate_left(SNAPSHOT_ENTRY_LEN);
         let signature = owner.sign(&body);

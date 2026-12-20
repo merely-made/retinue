@@ -1,7 +1,3 @@
-//! Bring one real RNode online through Tulle's async serial pump and transmit one frame.
-//!
-//! Usage: `cargo run --features serial-async --example rnode_smoke -- COM5`
-
 use std::time::Duration;
 
 use tulle::airtime::AirtimeBudget;

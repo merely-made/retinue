@@ -1,10 +1,3 @@
-//! Echo link traffic while announces flood in, for `oracle/interop_inbound_priority.py`.
-//!
-//! Listens on 127.0.0.1 and serves `retinue.priority`: every link data packet is proved and
-//! echoed. Prints `LISTENING <port>` and `UP <dest>`. Commands on stdin, one per line:
-//! `announce` re-announces; `lanes` prints `LANES <data> <announce> <path_request>
-//! <ingress_limited>`, the inbound lane drop counters, then `STATS <id> <json>` per interface.
-
 #[path = "support/stock.rs"]
 mod stock;
 

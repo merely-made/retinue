@@ -1,11 +1,3 @@
-//! WN1's bounded, board-independent durable configuration transaction journal.
-//!
-//! This module decides which record firmware must persist and when it may apply
-//! a risky configuration. It deliberately does not know a board's flash page
-//! geometry, reset mechanism, clock, or network stack. Firmware supplies those
-//! operations through [`AbSlotStore`] and must persist an armed provisional
-//! record before applying its candidate configuration.
-
 use core::fmt;
 
 use crate::store::Slot;
@@ -54,10 +46,6 @@ pub use recovery::{
 pub use semantic::{SemanticTag, SemanticTagKey};
 pub use transition::Transition;
 
-/// Explicit ceiling for the versioned state body inside one `store` A/B record.
-/// It includes one known-good configuration, one provisional candidate, and one
-/// cached terminal result. Board integration must reserve a slot large enough
-/// for this body plus [`crate::store::HEADER_LEN`].
 pub const MAX_DURABLE_BODY: usize = 1536;
 pub const MAX_OWNER_GRANTS: usize = 4;
 pub const MAX_PUBLIC_CONFIG: usize = super::super::PUBLIC_CONFIGURATION_V1_LEN;
@@ -69,15 +57,9 @@ const MAGIC: [u8; 4] = *b"RHD1";
 const VERSION: u8 = 3;
 pub const MUTATION_SEQUENCE_WINDOW: u64 = 4096;
 
-/// Stable identifier that ties the distinct stage, apply, commit, and revert
-/// requests of one configuration change together. It is not an outer-command
-/// transaction ID, so lifecycle requests remain independently replay-bound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChangeId(pub [u8; CHANGE_ID_LEN]);
 
-/// Minimal board adapter. The concrete flash partition, erase size, and write
-/// alignment remain firmware facts. A caller uses [`next_record`] to prepare a
-/// record, then calls erase/program/readback in its board-specific sequence.
 pub trait AbSlotStore {
     type Error;
 
@@ -86,11 +68,6 @@ pub trait AbSlotStore {
     fn program_slot(&mut self, slot: Slot, record: &[u8]) -> Result<(), Self::Error>;
 }
 
-/// The non-secret and sealed portions of a board configuration.
-///
-/// `sealed_credentials` may contain ciphertext, never a plaintext credential.
-/// It is intentionally redacted from `Debug`; callers must not put it in a
-/// status result or an audit receipt either.
 #[derive(Clone, PartialEq, Eq)]
 pub struct DurableConfig {
     pub public: PublicConfigurationV1,
@@ -157,7 +134,6 @@ impl fmt::Debug for SemanticKey {
     }
 }
 
-/// The only mutable transaction that can survive a reboot.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Provisional {
     controller: ControllerId,
@@ -170,15 +146,12 @@ pub struct Provisional {
     result: Vec<u8, MAX_RESULT>,
 }
 impl Provisional {
-    /// The controller-chosen id shared by this candidate's apply, commit, and revert.
     pub const fn change(&self) -> ChangeId {
         self.change
     }
-    /// The generation the board allocated for this candidate.
     pub const fn candidate_generation(&self) -> ConfigGeneration {
         self.candidate_generation
     }
-    /// Board time after which the candidate rolls back without a commit.
     pub const fn deadline_ms(&self) -> u64 {
         self.deadline_ms
     }
@@ -198,8 +171,6 @@ impl fmt::Debug for Provisional {
     }
 }
 
-/// One terminal response retained for fresh-counter replay of the same semantic
-/// transaction. It has no commit token and is not an audit log.
 #[derive(Clone, PartialEq, Eq)]
 pub struct CachedReceipt {
     controller: ControllerId,
@@ -224,9 +195,6 @@ impl fmt::Debug for CachedReceipt {
     }
 }
 
-/// Durable state: exactly one known-good configuration and at most one
-/// provisional candidate. `generation_watermark` prevents a rolled-back
-/// candidate generation from ever being allocated again.
 #[derive(Clone, PartialEq, Eq)]
 pub struct DurableState {
     node: NodeId,
@@ -251,9 +219,8 @@ impl fmt::Debug for DurableState {
     }
 }
 
-/// What firmware must restore before opening ordinary network services.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(clippy::large_enum_variant)] // no_std: rollback must return its fixed configuration by value.
+#[allow(clippy::large_enum_variant)]
 pub enum Recovery {
     None,
     Rollback { configuration: DurableConfig },
@@ -274,7 +241,6 @@ pub enum DurableLoadError {
     State(DurableError),
 }
 
-/// A fully encoded outer record ready for the board store's target slot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct JournalWrite {
     pub slot: Slot,
@@ -338,8 +304,6 @@ impl DurableState {
         self.recovery_policy
     }
 
-    /// Records a counter already accepted by Retinue's verifier. Firmware must persist the
-    /// resulting state with the control transition before acknowledging the command.
     pub fn advance_verified_outer_counter(
         &mut self,
         controller: VerifiedController,
@@ -357,8 +321,6 @@ impl DurableState {
         Ok(())
     }
 
-    /// Records an expired or rebooted provisional transaction as refused and
-    /// returns the exact known-good configuration firmware must restore.
     pub fn rollback(&mut self) -> Recovery {
         let Some(provisional) = self.provisional.take() else {
             return Recovery::None;
@@ -373,8 +335,6 @@ impl DurableState {
         }
     }
 
-    /// Applies deadline policy. Persist the resulting state before considering
-    /// the rollback complete.
     pub fn expire(&mut self, now_ms: u64) -> Recovery {
         match self.provisional.as_ref() {
             Some(provisional) if now_ms >= provisional.deadline_ms => self.rollback(),
@@ -382,15 +342,10 @@ impl DurableState {
         }
     }
 
-    /// Reboot semantics are stricter than time semantics: every armed record
-    /// rolls back, even if its in-boot deadline has not elapsed. `deadline_ms`
-    /// is never wall time and never authorizes a provisional record after boot.
     pub fn recover_after_reboot(&mut self) -> Recovery {
         self.rollback()
     }
 
-    /// Whether a verified controller may abandon the armed candidate. The same grants
-    /// that may confirm a candidate may revert it.
     pub fn permits_provisional_revert(&self, controller: VerifiedController) -> bool {
         self.permits_provisional_commit(controller.0)
     }

@@ -1,33 +1,3 @@
-"""Black-box probe for stock RNS announce route/freshness admission (P8).
-
-The probe never reads RNS implementation source.  It constructs signed Type-1
-announces through public RNS APIs, passes them through stock RNS transport
-nodes, records the resulting Type-2 frames, and compares a persistent stock
-RNS receiver's ``destination_table`` before and after the candidate set.
-
-Ordinary candidates are injected through a transport that has not seen their
-destinations.  Path-response candidates are first cached by another transport
-while the receiver is disconnected, then requested with the public
-``RNS.Transport.request_path`` API.  This keeps the path-response context real
-instead of synthesising context byte 0x0b.
-
-Run from ``oracle/``::
-
-    ./.venv/Scripts/python.exe -u probe_route_freshness.py --profile smoke
-    ./.venv/Scripts/python.exe -u probe_route_freshness.py --profile full
-    ./.venv/Scripts/python.exe -u probe_route_freshness.py --profile same-blob-diagnostic
-
-The ``expired`` arm is deliberately labelled ``loaded-expired-state``.  It
-changes only the observed MessagePack expiry f64 to a past value, proves the
-re-encoder is byte-identical before that change, restarts stock RNS, and
-records what stock RNS does.  It is not evidence for natural elapsed expiry.
-
-The same-blob diagnostic preserves the observed packet hash list as an artifact,
-moves it out of the receiver storage path, and reloads the untouched destination
-table before replaying exact signed blobs.  This isolates announce admission from
-packet-loop suppression without inspecting RNS implementation source.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -58,6 +28,36 @@ from probe_announce_timebase import (
     hexify,
     make_announce,
 )
+
+CLI_DESCRIPTION = """Black-box probe for stock RNS announce route/freshness admission (P8).
+
+The probe never reads RNS implementation source.  It constructs signed Type-1
+announces through public RNS APIs, passes them through stock RNS transport
+nodes, records the resulting Type-2 frames, and compares a persistent stock
+RNS receiver's ``destination_table`` before and after the candidate set.
+
+Ordinary candidates are injected through a transport that has not seen their
+destinations.  Path-response candidates are first cached by another transport
+while the receiver is disconnected, then requested with the public
+``RNS.Transport.request_path`` API.  This keeps the path-response context real
+instead of synthesising context byte 0x0b.
+
+Run from ``oracle/``::
+
+    ./.venv/Scripts/python.exe -u probe_route_freshness.py --profile smoke
+    ./.venv/Scripts/python.exe -u probe_route_freshness.py --profile full
+    ./.venv/Scripts/python.exe -u probe_route_freshness.py --profile same-blob-diagnostic
+
+The ``expired`` arm is deliberately labelled ``loaded-expired-state``.  It
+changes only the observed MessagePack expiry f64 to a past value, proves the
+re-encoder is byte-identical before that change, restarts stock RNS, and
+records what stock RNS does.  It is not evidence for natural elapsed expiry.
+
+The same-blob diagnostic preserves the observed packet hash list as an artifact,
+moves it out of the receiver storage path, and reloads the untouched destination
+table before replaying exact signed blobs.  This isolates announce admission from
+packet-loop suppression without inspecting RNS implementation source.
+"""
 
 
 HERE = Path(__file__).resolve().parent
@@ -120,7 +120,6 @@ def stop_process(process: subprocess.Popen[str], stop_path: Path, description: s
 
 
 def cleanup_process(process: subprocess.Popen[str], stop_path: Path) -> None:
-    """Best-effort child cleanup for a probe that is already failing closed."""
 
     if process.poll() is None:
         stop_path.write_text("stop\n", encoding="utf-8")
@@ -146,7 +145,7 @@ def start_role(command: list[str], log_path: Path) -> subprocess.Popen[str]:
         stderr=subprocess.STDOUT,
         text=True,
     )
-    process._retinue_log = log  # type: ignore[attr-defined]
+    process._retinue_log = log
     return process
 
 
@@ -205,7 +204,6 @@ def write_receiver_config(config_dir: Path, interfaces: list[dict[str, object]])
 
 
 class PersistentRecordingRelay:
-    """Recording TCP relay that accepts sequential receiver restarts on one port."""
 
     def __init__(self, target_port: int, capture_dir: Path) -> None:
         self.target_port = target_port
@@ -642,7 +640,6 @@ def drain_until_quiet(
     quiet_seconds: float,
     timeout: float = 120.0,
 ) -> dict[str, object]:
-    """Attach real downstream egress and retain everything emitted until quiet."""
 
     if quiet_seconds <= 0:
         raise ValueError("drain quiet window must be positive")
@@ -722,7 +719,6 @@ def wait_for_forwarded_announces(
     expected: list[tuple[str, str]],
     timeout: float = 90.0,
 ) -> None:
-    """Wait until the terminal relay has recorded every expected announce."""
 
     deadline = time.monotonic() + timeout
     missing = expected
@@ -747,7 +743,6 @@ def wait_for_receiver_events(
     process: subprocess.Popen[str],
     timeout: float = 90.0,
 ) -> None:
-    """Wait until the stock receiver has accepted every expected announce."""
 
     deadline = time.monotonic() + timeout
     missing = set(expected_destination_hashes)
@@ -1054,7 +1049,6 @@ def run_probe(args: argparse.Namespace) -> int:
     receiver_config = base / "receiver-config"
     table_path = receiver_config / "storage" / "destination_table"
 
-    # Stage one: a natural three-transport path durably seeds every incumbent.
     incumbent_chain = start_chain(base, "incumbent-chain", 3)
     incumbent_dir = incumbent_chain.terminal_dir
     incumbent_relay = PersistentRecordingRelay(incumbent_chain.terminal_port, incumbent_dir)
@@ -1163,8 +1157,6 @@ def run_probe(args: argparse.Namespace) -> int:
     }
     expiry_result = patch_expiry(table_path, expired_destinations, base / "expiry-perturbation")
 
-    # Restart against the same still-live incumbent interface so stock RNS can
-    # load the perturbed state without treating every saved interface as gone.
     settle_receiver, settle_paths = start_receiver(
         base,
         "receiver-loaded-expiry-settle",
@@ -1220,12 +1212,6 @@ def run_probe(args: argparse.Namespace) -> int:
         if surviving_incumbent_hashes:
             raise RuntimeError("same-blob incumbent packet hashes survived the pruning diagnostic")
 
-    # Stage two uses natural two-, three-, and four-transport paths.  The
-    # terminal router in every path-response arm has therefore learned a real
-    # forwarded Type-2 route rather than only a direct Type-1 cache artifact.
-    # Each
-    # relation has one fresh chain and disjoint destinations, so its router
-    # state cannot pre-filter another relation's candidate.
     depth_by_relation = {"better": 2, "equal": 3, "worse": 4}
     candidate_chains = {
         relation: start_chain(base, f"candidate-{relation}-chain", depth)
@@ -1267,10 +1253,6 @@ def run_probe(args: argparse.Namespace) -> int:
             if path.is_file()
         )
 
-    # A disconnected wait cannot establish that a transport's egress queue is
-    # empty: the terminal has no downstream interface to drain through.  Give
-    # every terminal a real passive TCP peer, retain the emitted bytes, and
-    # require an observed quiet window before the persistent receiver connects.
     candidate_relays: dict[str, RecordingRelay] = {}
     try:
         drain_artifacts = {
@@ -1550,7 +1532,7 @@ def run_probe(args: argparse.Namespace) -> int:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument(
         "--profile",
         choices=("smoke", "full", "same-blob-diagnostic"),

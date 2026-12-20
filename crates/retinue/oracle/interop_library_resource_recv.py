@@ -1,21 +1,3 @@
-"""Library-path Resource receive gate: stock RNS sends, Retinue's Endpoint receives.
-
-Unlike interop_resource_recv.py, which drives the resource state machine from its own
-example, the Retinue side here is `Endpoint::accept_resource` plus
-`ResourceSession::receive`, the path applications use. RNS sends a ~300 kB
-incompressible Resource (hundreds of parts: several RNS windows and several hashmap
-segments, below the 1 MiB single-segment limit) with its default settings.
-
-Two things must hold:
-  * Retinue's library returns exactly the bytes RNS sent; and
-  * the RNS sender's own Resource reaches COMPLETE, which it does only after it accepts
-    the proof Retinue's library sent back.
-The second is the half the older gate could not see. The sender gets a bounded wait
-after Retinue has the bytes; a proof RNS cannot accept leaves it at AWAITING_PROOF.
-
-Build: cargo build -p retinue --examples --all-features --locked
-Run:   python -u interop_library_resource_recv.py   (CARGO_TARGET_DIR as for the build)
-"""
 from __future__ import annotations
 
 import hashlib
@@ -28,7 +10,7 @@ from library_gate import RESOURCE_STATUS, Retinue, payload, start_rns, supervise
 TITLE = "LIBRARY RESOURCE RECEIVE INTEROP"
 LENGTH = 300_000
 SEED = 0x1D1C0DE
-PROOF_GRACE = 20.0  # seconds the RNS sender gets to accept the proof after Retinue has the bytes
+PROOF_GRACE = 20.0
 PAYLOAD = payload(LENGTH, SEED)
 
 

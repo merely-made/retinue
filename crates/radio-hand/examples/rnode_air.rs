@@ -1,23 +1,3 @@
-//! A virtual air for hardware-free RNode gates: N fake RNodes on pty masters.
-//!
-//! Each device answers the host protocol through `radio_hand::rnode` and forwards every DATA
-//! frame to each other online device tuned to the same (frequency, bandwidth, SF, CR),
-//! preceded by `STAT_RSSI` and `STAT_SNR`, as a receiving RNode reports it. Every host and
-//! device frame is logged as one JSON line, so a gate can assert bytes, not impressions.
-//!
-//! ```text
-//! rnode_air --fd N [--fd N ...] --log PATH [--ready-flow MS]
-//!           [--mismatch-txp DEV[,DEV]] [--error-after DEV:COUNT] [--reset-after DEV:COUNT]
-//!           [--telemetry]
-//! ```
-//!
-//! `--fd` names a pty master the harness passed down. `--ready-flow` answers each DATA
-//! with READY after MS milliseconds. `--mismatch-txp` echoes TX power one lower on those
-//! devices. `--error-after` answers a device's COUNT-th DATA with `ERROR 0x02` (TX failed),
-//! and `--reset-after` with `RESET 0xF8`, instead of transmitting it. `--telemetry` reports
-//! the fixed [`TELEMETRY`] frames each time a radio comes on. Airtime limits are
-//! echoed at half their value, which hosts must tolerate: RNS never validates them.
-
 use std::fs::File;
 use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
@@ -26,13 +6,9 @@ use std::time::{Duration, Instant};
 use radio_hand::rnode::{self, Command, Pending, cmd};
 use selvage::kiss::Deframer;
 
-/// The received-signal report every forwarded frame carries.
 const RSSI_DBM: i16 = -40;
 const SNR_DB: i16 = 8;
-/// ERROR_TXFAILED (`RNodeInterface.py` 92).
 const TX_FAILED: u8 = 0x02;
-/// Telemetry vectors, laid out as RNS reads them (`RNodeInterface.py` 966-1069). The CHTM
-/// airtime is 0x00C0 so a FEND is escaped inside a report.
 const TELEMETRY: [&[u8]; 5] = [
     &[
         cmd::STAT_CHTM,
@@ -80,7 +56,6 @@ struct Flags {
 #[derive(Default)]
 struct Radio {
     pending: Pending,
-    /// (frequency, bandwidth, SF, CR) while the radio is on.
     tuned: Option<(u32, u32, u8, u8)>,
     data_frames: u32,
 }
@@ -107,7 +82,6 @@ impl Air {
         let _ = log.flush();
     }
 
-    /// Write one device-to-host frame.
     fn reply(&self, dev: usize, command: u8, payload: &[u8]) {
         let mut wire = vec![0_u8; rnode::encoded_max(payload.len())];
         let Some(len) = rnode::encode(command, payload, &mut wire) else {
@@ -157,8 +131,6 @@ impl Air {
                 self.reply(dev, cmd::RADIO_STATE, &[0]);
             }
             Command::AirtimeLock { long, centi } => {
-                // An arbitrary echo that differs from the request: RNS records airtime-lock
-                // echoes and never validates them (`RNodeInterface.py` 667-692, 896-925).
                 let echoed = centi / 2;
                 let marker = if long { cmd::LT_ALOCK } else { cmd::ST_ALOCK };
                 self.reply(dev, marker, &echoed.to_be_bytes());

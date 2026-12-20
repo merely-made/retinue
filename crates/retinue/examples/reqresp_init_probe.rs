@@ -1,7 +1,3 @@
-//! Probe the response format: retinue sends a real request to an RNS handler and dumps the
-//! decrypted response. Inline msgpack here is throwaway; the real codec lands once both
-//! directions are known. Driven by `oracle/capture_reqresp_response.py`.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -29,8 +25,6 @@ fn iv(n: u8) -> [u8; 16] {
     v
 }
 
-/// Pack `[time_f64, path_hash(16), data]` the way RNS does: fixarray(3), float64, and
-/// bin8-tagged byte strings.
 fn pack_request(path: &[u8], data: &[u8]) -> Vec<u8> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -71,7 +65,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     send(&mut iface, &request).await;
 
-    // Establish.
     let link = loop {
         match tokio::time::timeout(Duration::from_secs(10), iface.recv()).await {
             Err(_) => {
@@ -87,14 +80,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     send(&mut iface, &link.rtt_packet(0.05, &iv(1))).await;
     tokio::time::sleep(Duration::from_millis(400)).await;
 
-    // Send the request.
     let packed = pack_request(b"/echo", b"ping123");
     let req_pkt = link.request_packet(&packed, &iv(2));
     println!("REQUEST_SENT {}", hex::encode(&packed));
     println!("REQUEST_PACKET_RAW {}", hex::encode(req_pkt.encode()));
     send(&mut iface, &req_pkt).await;
 
-    // Await the response.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
     while tokio::time::Instant::now() < deadline {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());

@@ -7,7 +7,6 @@ use crate::endpoint::Endpoint;
 use crate::identity::PrivateIdentity;
 use crate::node::InterfaceMode;
 
-/// Sections of stock's example config (`rnsd.py` 327-700), comments dropped.
 const STOCK_EXAMPLE: &str = "
 [reticulum]
   enable_transport = False
@@ -201,7 +200,6 @@ fn every_mode_alias_maps_and_interface_mode_wins() {
             tcp_client(&format!("    mode = {value}\n")).settings.mode,
             mode
         );
-        // RNS raises KeyError here without a `mode` key (`Reticulum.py` 859-862).
         let line = format!("    interface_mode = {value}\n    mode = roaming\n");
         assert_eq!(tcp_client(&line).settings.mode, mode);
     }
@@ -220,7 +218,6 @@ fn ifac_takes_bits_and_ignores_none_and_empty() {
         ifac("    networkname = None\n    pass_phrase = \"\"\n"),
         None
     );
-    // The later spelling wins only when set.
     let named = tcp_client("    networkname = a\n    network_name = None\n");
     let expected = crate::ifac::Ifac::for_stream(Some("a"), None).unwrap();
     let packet = [0x00, 0x00, 1, 2, 3];
@@ -228,7 +225,6 @@ fn ifac_takes_bits_and_ignores_none_and_empty() {
         named.settings.ifac.unwrap().seal(&packet),
         expected.seal(&packet)
     );
-    // Serial-family carriers default to 8 bytes.
     #[cfg(feature = "serial")]
     {
         let serial =

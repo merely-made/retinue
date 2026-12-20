@@ -1,9 +1,3 @@
-"""Attended SB2 USB reboot test using its existing save-current-channel path.
-
-No firmware flash or change of personality. Each cycle writes one settings
-journal record and software-reboots. Stop at the first failed recovery.
-"""
-
 import argparse
 import hashlib
 import json
@@ -11,12 +5,18 @@ import re
 import time
 from pathlib import Path
 
+CLI_DESCRIPTION = """Attended SB2 USB reboot test using its existing save-current-channel path.
+
+No firmware flash or change of personality. Each cycle writes one settings
+journal record and software-reboots. Stop at the first failed recovery.
+"""
+
 
 def main():
     import serial
     from serial.tools.list_ports import comports
 
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--rounds", type=int, choices=range(1, 6), default=3)
     parser.add_argument("--connection", required=True, choices=["direct-pc", "hub"])

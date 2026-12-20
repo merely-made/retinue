@@ -1,9 +1,3 @@
-//! The retinue half of the endpoint stream gate. retinue's [`Endpoint`] accepts an inbound
-//! link as a [`LinkStream`], then echoes lines back over it as an ordinary byte stream. This
-//! is the shape a host transport (mere's `Transport`) is implemented against.
-//!
-//! Driven by `oracle/interop_endpoint_stream.py`.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -25,9 +19,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("LISTENING {}", addr.port());
     tokio::time::sleep(Duration::from_millis(250)).await;
 
-    // Register so inbound link requests to this destination are accepted (also announces
-    // once). An inbound request during the re-announce loop is buffered by the router, so
-    // accept picks it up afterwards.
     let name = DestinationName::new("retinue", ["stream"]);
     endpoint.register(name.clone(), b"stream");
     for _ in 0..5 {
@@ -39,7 +30,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut link = endpoint.accept().await?;
     println!("LINK {}", link.link_id());
 
-    // Echo: read a chunk, write it back prefixed. Runs until the peer closes.
     let mut buf = [0u8; 1024];
     loop {
         match tokio::time::timeout(Duration::from_secs(20), link.read(&mut buf)).await {

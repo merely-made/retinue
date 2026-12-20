@@ -1,5 +1,3 @@
-//! Retained Node lifecycle. Time advances during absence; physical work stays
-//! with the caller and must be fenced separately before suspension.
 use crate::{
     announce::AnnounceBlob,
     hash::AddressHash,
@@ -10,8 +8,6 @@ use crate::{
     packet::Packet,
 };
 
-/// The one interface an instance's node sends and hears by. A caller configuring the node
-/// per interface, such as its first-hop airtime, names this one.
 pub const INTERFACE: InterfaceId = 0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,8 +62,6 @@ impl<const P: usize, const A: usize, const L: usize, const R: usize> Instance<P,
             .map_err(InstanceError::PauseBlocked)?;
         Ok(assessment)
     }
-    /// Explicitly ending sessions creates close packets in the loss report;
-    /// caller must transmit or account for them before changing the radio.
     pub fn pause(
         &mut self,
         now: u64,
@@ -91,9 +85,6 @@ impl<const P: usize, const A: usize, const L: usize, const R: usize> Instance<P,
         {
             Ok(()) => None,
             Err(reason) => {
-                // These two failures say that our clock cannot safely interpret
-                // retained link state. Explicit session loss cannot turn an
-                // untrustworthy clock into permission to mutate it.
                 if matches!(
                     reason,
                     PauseBlocked::ClockBeforeLinkActivity { .. } | PauseBlocked::LinkExpiryOverflow

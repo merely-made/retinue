@@ -1,5 +1,3 @@
-//! Exact request/response bytes, inspect action bits, and claim proof binding.
-
 use ed25519_dalek::SigningKey;
 use seneschal::control::{
     CLAIM_REQUEST_LEN, ClaimChallenge, ClaimProofError, ClaimRequest, FIRST_OWNER_VERSION,

@@ -155,14 +155,6 @@ async fn direct_delivery_uses_a_resource_when_the_message_does_not_fit() {
     .await;
 }
 
-/// A message from a sender we have never heard announce is handed over unverified, *and asked
-/// about*, so the held copy verifies once the sender's announce answers.
-///
-/// This is the MeshChatX 2.0.1 case, reduced. A stock client opened a conversation and sent
-/// before it had announced on our air; the message arrived intact three times and was dropped
-/// three times, because verifying a signature needs the sender's keys and an announce is the
-/// only thing that carries them. Direct delivery proves on arrival, as stock does, so the
-/// sender will not try again: the message is the host's to hold (`LXMessage.py` 814-827).
 #[tokio::test]
 async fn an_unknown_sender_is_held_and_asked_about() {
     let sender_identity = PrivateIdentity::from_secret_bytes(&[0x51; 64]);
@@ -176,9 +168,6 @@ async fn an_unknown_sender_is_held_and_asked_about() {
         retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
     ));
 
-    // Registered before there is any interface to carry it, so the announce reaches nobody.
-    // That is the whole setup: the receiver will meet this sender for the first time as an
-    // unverifiable message rather than as an announce.
     register_delivery(&sender, &DeliveryAnnounce::named(b"Stranger".to_vec())).unwrap();
 
     connect(&sender, &receiver, LossModel::new(7), LossModel::new(9));
@@ -191,7 +180,6 @@ async fn an_unknown_sender_is_held_and_asked_about() {
             .unwrap();
 
     let delivered = Arc::new(DeliveredCache::default());
-    // First attempt: handed over unverified, because the source cannot be resolved.
     let first = tokio::spawn({
         let receiver = Arc::clone(&receiver);
         let delivered = Arc::clone(&delivered);
@@ -219,8 +207,6 @@ async fn an_unknown_sender_is_held_and_asked_about() {
     assert_eq!(held.verification, Verification::SourceUnknown);
     assert_eq!(held.source_identity, None);
 
-    // The refusal asked. The sender answers the path request with an announce, which is what
-    // carries its identity, so the receiver now knows who it is.
     let learned = tokio::time::timeout(Duration::from_secs(5), receiver.next_announcement())
         .await
         .expect("the path request was answered")
@@ -235,7 +221,6 @@ async fn an_unknown_sender_is_held_and_asked_about() {
         (Verification::Verified, Some(*sender_identity.public()))
     );
 
-    // A second message, now from a known sender, lands verified.
     let second = tokio::spawn({
         let receiver = Arc::clone(&receiver);
         let delivered = Arc::clone(&delivered);
@@ -264,16 +249,6 @@ async fn an_unknown_sender_is_held_and_asked_about() {
     assert_eq!(received.source_identity, Some(*sender_identity.public()));
 }
 
-/// A sender that has never announced is still accepted when it identifies on the link.
-///
-/// The stronger of the two recoveries, and the one that needs nothing from the network: an
-/// IDENTIFY is the peer on the other end of *this* link signing that it is that identity,
-/// which is better evidence than an announce saying a destination exists somewhere. Request
-/// links already read it; resource links dropped it, so an LXMF message arriving on a link
-/// whose sender had said exactly who it was still failed to authenticate.
-///
-/// It is only accepted when it derives to the destination the message names as its source,
-/// which the second half of this test pins.
 #[tokio::test]
 async fn a_sender_that_identifies_on_the_link_is_accepted_without_any_announce() {
     use retinue::endpoint::ResourceTransferConfig;
@@ -290,8 +265,6 @@ async fn a_sender_that_identifies_on_the_link_is_accepted_without_any_announce()
         retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
     ));
 
-    // Registered before any interface exists, so this announce reaches nobody and the
-    // receiver never learns the sender from the air.
     register_delivery(&sender, &DeliveryAnnounce::named(b"Silent".to_vec())).unwrap();
     connect(&sender, &receiver, LossModel::new(3), LossModel::new(5));
     register_delivery(&receiver, &DeliveryAnnounce::named(b"Receiver".to_vec())).unwrap();
@@ -311,8 +284,6 @@ async fn a_sender_that_identifies_on_the_link_is_accepted_without_any_announce()
         }
     });
 
-    // Build the message by hand so the sender can identify before publishing it, which is
-    // what `Endpoint::send_payload_with_config` does not expose.
     let payload = LxmfPayload::text(1_753_603_205.5, b"TITLE", b"identified".to_vec());
     let prepared = outrider::prepare(
         *receiver_announce.destination.as_bytes(),
@@ -339,8 +310,6 @@ async fn a_sender_that_identifies_on_the_link_is_accepted_without_any_announce()
     assert_eq!(received.message.payload.content, b"identified");
     assert_eq!(received.source_identity, Some(*sender_identity.public()));
 
-    // And the identity is only accepted for the source it actually derives to: a peer that
-    // identifies as itself while claiming somebody else's source is refused.
     let impostor_source =
         outrider::delivery_destination(PrivateIdentity::from_secret_bytes(&[0x95; 64]).public());
     assert_ne!(
@@ -358,8 +327,6 @@ async fn a_sender_that_identifies_on_the_link_is_accepted_without_any_announce()
     );
 }
 
-/// A resend of a message already delivered here is refused as a duplicate, yet still proved
-/// on arrival, so its sender stops (`LXMRouter.py` 1975-1996).
 #[tokio::test]
 async fn a_resent_message_is_a_duplicate() {
     let sender_identity = PrivateIdentity::from_secret_bytes(&[0x35; 64]);
@@ -422,7 +389,6 @@ async fn a_resent_message_is_a_duplicate() {
     );
 }
 
-/// Connect two endpoints, dropping the first `drop` link requests `a` sends.
 fn connect_dropping_link_requests(a: &Endpoint, b: &Endpoint, drop: usize) {
     use retinue::packet::PacketType;
     let (mut a_out, a_sink) = a.attach_interface().split();
@@ -448,9 +414,6 @@ fn connect_dropping_link_requests(a: &Endpoint, b: &Endpoint, drop: usize) {
     });
 }
 
-/// MeshChatX on o-pc, 2026-10-14: one lost link proof used to doom a send, because Retinue
-/// resent the identical request and RNS drops duplicates. Setup now sends one request per
-/// attempt and the direct send retries on a fresh link.
 #[tokio::test]
 async fn a_lost_link_request_is_recovered_on_a_fresh_link() {
     let sender_identity = PrivateIdentity::from_secret_bytes(&[0x33; 64]);
@@ -500,7 +463,6 @@ async fn a_lost_link_request_is_recovered_on_a_fresh_link() {
     assert_eq!(received.message.payload.content, b"second link");
 }
 
-/// Connect two endpoints, dropping the first `drop` Resource advertisements `a` sends.
 fn connect_dropping_advertisements(a: &Endpoint, b: &Endpoint, drop: usize) {
     use retinue::packet::PacketType;
     let (mut a_out, a_sink) = a.attach_interface().split();
@@ -529,9 +491,6 @@ fn connect_dropping_advertisements(a: &Endpoint, b: &Endpoint, drop: usize) {
     });
 }
 
-/// MeshChatX on o-pc, 2026-10-14: RNS ignores advertisements on a link it has not activated,
-/// so an offer can go unanswered through every re-advertisement. Nothing reached the
-/// receiver, and the direct send makes the offer again on a fresh link.
 #[tokio::test]
 async fn an_unanswered_offer_is_made_again_on_a_fresh_link() {
     let sender_identity = PrivateIdentity::from_secret_bytes(&[0x35; 64]);
@@ -544,7 +503,6 @@ async fn an_unanswered_offer_is_made_again_on_a_fresh_link() {
         receiver_identity,
         retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
     ));
-    // One attempt's whole offer: the advertisement and its four re-advertisements.
     connect_dropping_advertisements(&sender, &receiver, 5);
     register_delivery(&sender, &DeliveryAnnounce::named(b"Sender".to_vec())).unwrap();
     register_delivery(&receiver, &DeliveryAnnounce::named(b"Receiver".to_vec())).unwrap();

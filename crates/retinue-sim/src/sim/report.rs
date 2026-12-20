@@ -1,5 +1,3 @@
-//! What the run reports: node names, packet summaries, node state and the trace.
-
 use retinue::hash::AddressHash;
 use retinue::packet::{HeaderType, Packet, PacketType};
 

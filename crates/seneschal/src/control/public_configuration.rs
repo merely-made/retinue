@@ -1,18 +1,10 @@
-//! Strict portable configuration facts that a board adapter may apply.
-//!
-//! This is deliberately limited to the resident Retinue executive's radio and
-//! management policy. Credentials, node identity, board channel selection,
-//! and protocol-personality state do not belong in this portable public body.
-
 use selvage::{CONFIG_COMMAND_LEN, PhyProfile, decode_config_command, encode_config_command};
 
 use crate::region::Region;
 
 use super::ManagementCarrier;
 
-/// Schema byte preceding every [`PublicConfigurationV1`] encoding.
 pub const PUBLIC_CONFIGURATION_V1_VERSION: u8 = 1;
-/// Exact bytes in a canonical [`PublicConfigurationV1`] encoding.
 pub const PUBLIC_CONFIGURATION_V1_LEN: usize = 5 + CONFIG_COMMAND_LEN;
 
 const KNOWN_CARRIER_BITS: u8 = (1 << (ManagementCarrier::Usb as u8))
@@ -23,7 +15,6 @@ const RELAY_ANNOUNCES: u8 = 1;
 const RELAY_PACKETS: u8 = 1 << 1;
 const KNOWN_TRANSPORT_BITS: u8 = RELAY_ANNOUNCES | RELAY_PACKETS;
 
-/// Validation failure for the portable public configuration encoding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PublicConfigurationError {
     Length,
@@ -38,12 +29,10 @@ pub enum PublicConfigurationError {
     PhyOutsideRegion,
 }
 
-/// The enabled management transports as a strict mask over [`ManagementCarrier`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ManagementCarrierSet(u8);
 
 impl ManagementCarrierSet {
-    /// Constructs a non-empty set from its stable carrier bit mask.
     pub const fn from_mask(mask: u8) -> Result<Self, PublicConfigurationError> {
         if mask == 0 {
             return Err(PublicConfigurationError::EmptyManagementCarriers);
@@ -54,18 +43,15 @@ impl ManagementCarrierSet {
         Ok(Self(mask))
     }
 
-    /// Returns the canonical stable carrier bit mask.
     pub const fn mask(self) -> u8 {
         self.0
     }
 
-    /// Whether a carrier is enabled by this configuration.
     pub const fn contains(self, carrier: ManagementCarrier) -> bool {
         self.0 & (1 << (carrier as u8)) != 0
     }
 }
 
-/// Reticulum forwarding policy applied by the resident executive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReticulumTransportPolicy {
     pub relay_announces: bool,
@@ -74,7 +60,6 @@ pub struct ReticulumTransportPolicy {
 }
 
 impl ReticulumTransportPolicy {
-    /// Constructs the canonical forwarding policy.
     pub const fn new(
         relay_announces: bool,
         relay_packets: bool,
@@ -99,11 +84,6 @@ impl ReticulumTransportPolicy {
     }
 }
 
-/// Board-independent, non-secret settings that a configuration applier may use.
-///
-/// Construction and decoding validate both the radio command and its selected
-/// region. The exact byte representation is intentionally independent of board
-/// flash geometry and contains neither credentials nor identity material.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PublicConfigurationV1 {
     region: Region,
@@ -113,7 +93,6 @@ pub struct PublicConfigurationV1 {
 }
 
 impl PublicConfigurationV1 {
-    /// Constructs a portable configuration after validating all cross-field facts.
     pub fn new(
         region: Region,
         reticulum_phy: PhyProfile,
@@ -134,10 +113,6 @@ impl PublicConfigurationV1 {
         })
     }
 
-    /// Revalidates this portable configuration without changing its canonical form.
-    ///
-    /// This is useful at trust boundaries that accept an already-decoded public
-    /// configuration, such as initial owner commissioning.
     pub fn validate(self) -> Result<(), PublicConfigurationError> {
         validate(
             self.region,
@@ -147,25 +122,14 @@ impl PublicConfigurationV1 {
         )
     }
 
-    /// Selected regulatory region. It is always a transmitting region.
     pub const fn region(self) -> Region {
         self.region
     }
 
-    /// The raw tx-power request retained in durable storage for Reticulum.
-    ///
-    /// This is not necessarily the power a board may transmit. A board applier
-    /// must use [`Self::effective_reticulum_phy`] or the executive's
-    /// `Executive::apply_profile` before reaching a radio
-    /// service.
     pub const fn requested_reticulum_phy(self) -> PhyProfile {
         self.reticulum_phy
     }
 
-    /// The Reticulum PHY with requested power clamped to this region and hardware.
-    ///
-    /// The persisted request remains unchanged, so a later board with a
-    /// different hardware ceiling can derive its own lawful effective profile.
     pub fn effective_reticulum_phy(self, hardware_max_dbm: i8) -> PhyProfile {
         let mut profile = self.requested_reticulum_phy();
         profile.tx_power_dbm = self
@@ -176,17 +140,14 @@ impl PublicConfigurationV1 {
         profile
     }
 
-    /// Forwarding policy for the resident Reticulum adapter.
     pub const fn reticulum_transport(self) -> ReticulumTransportPolicy {
         self.reticulum_transport
     }
 
-    /// Enabled management carriers.
     pub const fn enabled_management_carriers(self) -> ManagementCarrierSet {
         self.enabled_management_carriers
     }
 
-    /// Encodes the one and only canonical 21-byte representation.
     pub fn encode(self) -> [u8; PUBLIC_CONFIGURATION_V1_LEN] {
         let mut bytes = [0; PUBLIC_CONFIGURATION_V1_LEN];
         bytes[0] = PUBLIC_CONFIGURATION_V1_VERSION;
@@ -200,7 +161,6 @@ impl PublicConfigurationV1 {
         bytes
     }
 
-    /// Decodes exactly one canonical portable public configuration.
     pub fn decode(bytes: &[u8]) -> Result<Self, PublicConfigurationError> {
         if bytes.len() != PUBLIC_CONFIGURATION_V1_LEN {
             return Err(PublicConfigurationError::Length);

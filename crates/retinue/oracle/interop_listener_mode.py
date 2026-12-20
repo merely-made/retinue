@@ -1,13 +1,3 @@
-"""Do connections a retinue listener spawns take its mode, as RNS's spawned clients do?
-
-Retinue routes with two listeners, one access-point and one full (TCPInterface.py 587-650).
-Stock client A connects to the access-point listener and stock client F to the full one. A
-second retinue endpoint then announces through the full listener. RNS relays no announce
-onto an access-point interface (Transport.py 1475-1477), so F must learn the path and A
-must not: spawned-interface modes and egress mode filtering are checked together.
-
-Run from the oracle/ directory:  ./.venv/bin/python -u interop_listener_mode.py
-"""
 from __future__ import annotations
 
 import shutil, sys, tempfile, time

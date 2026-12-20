@@ -1,11 +1,3 @@
-//! Live oracle peer: stock RNS encrypts to a ratchet this endpoint has since rotated away
-//! from, and the retained epoch still decrypts it.
-//!
-//! Driven over stdin by `oracle/interop_ratchet_rotation.py`. Each `ANNOUNCE` line
-//! announces the destination, rotating first once the 2 s interval has passed, and prints
-//! the advertised ratchet id. The persistence hook prints each snapshot's current id, so
-//! the driver can check that a ratchet is persisted before it is advertised.
-
 #[path = "support/stock.rs"]
 mod stock;
 

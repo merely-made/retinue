@@ -12,7 +12,6 @@ fn the_captured_init_commands_decode() {
     );
     assert_eq!(decode(&[cmd::PLATFORM, 0x00]), Some(Command::Platform));
     assert_eq!(decode(&[cmd::MCU, 0x00]), Some(Command::Mcu));
-    // 0x3689cac0 = 915 MHz, 0x0001e848 = 125 kHz, both big-endian on the wire.
     assert_eq!(
         decode(&[cmd::FREQUENCY, 0x36, 0x89, 0xca, 0xc0]),
         Some(Command::Frequency(915_000_000))
@@ -64,8 +63,6 @@ fn a_truncated_setting_is_unhandled_rather_than_guessed() {
     assert_eq!(decode(&[]), None);
 }
 
-/// An empty DATA frame is a command with an empty payload, not a missing one: the caller
-/// decides what to do with it, and refusing it here would hide it.
 #[test]
 fn data_carries_its_payload_verbatim() {
     assert_eq!(
@@ -106,8 +103,6 @@ fn non_settings_commands_are_not_accepted_as_settings() {
     assert!(pending.profile().is_none());
 }
 
-/// The stat triplet's encodings, against the values the RX capture carried: raw 0x61 is
-/// -60 dBm and raw 0x3b is 14.75 dB.
 #[test]
 fn signal_reports_encode_as_the_capture_did() {
     assert_eq!(rssi_wire(-60), 0x61);
@@ -134,8 +129,6 @@ fn the_worst_case_encoding_bound_holds() {
     assert_eq!(len, out.len(), "every byte escaped is the worst case");
 }
 
-/// Only a radio failure reaches the host as an `ERROR` RNS acts on; per-frame refusals
-/// would otherwise tear its interface down.
 #[test]
 fn only_radio_failures_are_reported_as_errors() {
     assert_eq!(tx_error(selvage::TX_RADIO_FAULT), Some(error::TX_FAILED));

@@ -1,17 +1,7 @@
-//! Device facts and their provenance.
-//!
-//! A serial path is transport location only. The observation keeps it alongside status and
-//! loader facts so later code can refuse a contradiction instead of promoting a convenient
-//! operating-system label into a hardware identity.
-
 use serde::{Deserialize, Serialize};
 
 use crate::package::{BoardFamily, ProcessorKind};
 
-/// The durable native-node reservation state observed from a running status reply.
-///
-/// `Armed` is only produced by the concrete `state=node-timebase-v1` token. An absent or
-/// unfamiliar token stays `Unknown`, which keeps first-flash and legacy observations usable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum NativeNodeState {
@@ -53,9 +43,6 @@ impl NativeNodeState {
 #[serde(rename_all = "kebab-case")]
 pub enum DeviceTransport {
     SerialPort(String),
-    /// An owner-selected serial path already running the captured board's DFU loader.
-    /// This is distinct from an application port because execution must not try to enter the
-    /// bootloader again before invoking the serial-DFU helper.
     SerialDfuPort(String),
     MountedVolume(String),
 }
@@ -84,10 +71,6 @@ pub struct BoardSelection {
     pub family: BoardFamily,
     pub revision: String,
     pub confirmed_by_owner: bool,
-    /// Why the owner may make this otherwise-unobservable carrier revision claim.
-    ///
-    /// This is deliberately recorded with the immutable plan: a USB identifier, COM port, or
-    /// processor fact remains insufficient to establish a carrier revision.
     #[serde(default)]
     pub evidence: BoardSelectionEvidence,
 }
@@ -95,11 +78,8 @@ pub struct BoardSelection {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum BoardSelectionEvidence {
-    /// The owner read the revision from the carrier itself.
     #[default]
     CarrierMarking,
-    /// The owner identified a documented product profile whose manufacturer documentation names
-    /// the carrier revision. This is narrower than a family-wide compatibility claim.
     DocumentedProductProfile {
         product: String,
         documentation_url: String,
@@ -180,9 +160,6 @@ pub struct DeviceObservation {
     pub firmware: FirmwareState,
     pub confidence: EvidenceConfidence,
     pub contradictions: Vec<String>,
-    /// A running status token can survive a loader transition when the caller carries it
-    /// forward. Bootloader-only discovery leaves this unknown because Linkboy cannot invent a
-    /// prior application's state from loader bytes.
     #[serde(default)]
     pub native_node_state: NativeNodeState,
 }
@@ -234,9 +211,6 @@ impl DeviceObservation {
         self.confirm_board_selection(BoardSelection::owner_confirmed(family, revision))
     }
 
-    /// Attach a board selection that the owner has affirmatively made from either a carrier
-    /// marking or a named product profile. Hardware facts can still contradict it and planning
-    /// will still refuse them.
     pub fn confirm_board_selection(mut self, selection: BoardSelection) -> Self {
         let family = selection.family.clone();
         self.selected_board = Some(selection);

@@ -1,13 +1,3 @@
-"""Stock RNS 1.6 versus Retinue with network stamps enabled and enforced.
-
-Each case uses an isolated loopback-only stock profile and a prebuilt Rust peer.
-Cases cover both emission directions, authenticated app data/ratchets, stamped
-path discovery, links in both directions, and legacy/insufficient announce refusal.
-The default-policy cases run Retinue's defaults against stock 1.6.2's defaults, which
-enforce, across a restart, and with a destination stamp mined by stock RNS. The other
-cases set stock's switches in code, so they keep 1.6.1's transition rules on any stock.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -21,6 +11,16 @@ import sys
 import tempfile
 import threading
 import time
+
+CLI_DESCRIPTION = """Stock RNS 1.6 versus Retinue with network stamps enabled and enforced.
+
+Each case uses an isolated loopback-only stock profile and a prebuilt Rust peer.
+Cases cover both emission directions, authenticated app data/ratchets, stamped
+path discovery, links in both directions, and legacy/insufficient announce refusal.
+The default-policy cases run Retinue's defaults against stock 1.6.2's defaults, which
+enforce, across a restart, and with a destination stamp mined by stock RNS. The other
+cases set stock's switches in code, so they keep 1.6.1's transition rules on any stock.
+"""
 
 
 CASES = ("enforced", "legacy", "stock-refuses-legacy", "retinue-refuses-legacy",
@@ -103,8 +103,6 @@ def start_stock(root: Path, port: int, emit: bool, enforce: bool, required: floa
     import RNS
     stock_config(root, port, emit, enforce, required, value, path_cost)
     RNS.Reticulum(configdir=str(root))
-    # 1.6.1 stamps by default, 1.6.2 also enforces and always stamps links, and the
-    # config can only switch these on. The matrix pins them to 1.6.1's transition rules.
     RNS.Transport.STAMP_DESTINATIONS = emit
     RNS.Transport.STAMP_PRS = emit
     if not stock_defaults:
@@ -119,13 +117,11 @@ def stamp_file(storage: Path, destination: bytes) -> Path:
 
 
 def mine(root: Path) -> None:
-    """Mine the Rust peer's destination stamp with stock RNS, offline, at value 8."""
     import RNS
     (root / "config").write_text("[reticulum]\nshare_instance=No\n[logging]\nloglevel=2\n"
                                  "[interfaces]\n", encoding="ascii")
     RNS.Reticulum(configdir=str(root))
     RNS.Transport.STAMP_DESTINATIONS = True
-    # Destination.set_value can only raise the target above the global value.
     RNS.Transport.DESTINATION_COST = RNS.Transport.DESTINATION_VALUE = 8.0
     destination = RNS.Destination(RNS.Identity.from_bytes(RUST_SECRET), RNS.Destination.IN,
                                   RNS.Destination.SINGLE, "retinue", "network-stamp")
@@ -136,7 +132,6 @@ def mine(root: Path) -> None:
 
 
 def defaults(binary: Path, name: str, root: Path) -> dict:
-    """Retinue's default policy against stock 1.6.2 defaults, which enforce."""
     import RNS
     results = {}
     storage = root / "rust-storage"
@@ -166,21 +161,17 @@ def defaults(binary: Path, name: str, root: Path) -> dict:
             stored = stamp_file(storage, rust_destination).read_bytes()
             start_stock(root, port, True, True, 8.0, 8.0, 2.5, stock_defaults=True)
         else:
-            # Stock defaults: destination 23.5, path request 15.8 required.
             start_stock(root, port, True, True, 23.5, 25.0, 15.8, stock_defaults=True)
         assert RNS.Transport.STAMPS_ENFORCED and RNS.Transport.LR_STAMPS_ENFORCED
         stock = RNS.Destination(RNS.Identity.from_bytes(bytes([0x38]) * 64),
                                 RNS.Destination.IN, RNS.Destination.SINGLE,
                                 "retinue", "network-stamp")
-        # Retinue keeps a link cost only from an announce that meets its floor, as stock
-        # does; on defaults that is stock's own value of 25.
         if name == "stock-mined-stamp":
             stock.set_value(8.0)
         stock.set_link_cost(3.5)
         stock.set_default_app_data(STOCK_APP)
         incoming = []
         stock.set_link_established_callback(incoming.append)
-        # A fresh reader: stock has never heard the Rust destination.
         RNS.Transport.request_path(rust_destination)
         results["enforcing stock discovered Retinue"] = wait(
             lambda: RNS.Transport.has_path(rust_destination), 240)
@@ -309,7 +300,6 @@ def case(binary: Path, name: str, root: Path) -> dict:
             assert all(results.values())
             return results
 
-        # Discover a stock destination which has never emitted an announce.
         peer.command(f"PATH {destination.hash.hex()}")
         app = peer.matching(rf"APP {destination.hash.hex()} {STOCK_APP.hex()} ([0-9a-f]+) (\d+|none)")
         results["path request reached stock and returned an announce"] = bool(app)
@@ -364,7 +354,7 @@ def main() -> int:
     if os.environ.get("RETINUE_STOCK_RULES") or os.environ.get("RETINUE_STOCK_COST"):
         raise SystemExit("unset RETINUE_STOCK_RULES and RETINUE_STOCK_COST: "
                          "this matrix sets stock's stamp switches and costs itself")
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("--example", type=Path, required=True)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--case", choices=CASES)

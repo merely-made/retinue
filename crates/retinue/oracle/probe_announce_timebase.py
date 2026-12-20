@@ -1,19 +1,3 @@
-"""Black-box probes for RNS announce timebase acceptance.
-
-This driver runs the pinned RNS package as a receiver behind a local
-``TCPClientInterface``. It sends hand-built, valid announce packets over the
-observed HDLC framing, then reads RNS's persisted ``destination_table``. The
-receiver config directory is deliberately retained so every result has a
-durable state artifact and every probe uses the non-first-sighting arm.
-
-The announce construction uses only RNS's public identity and destination
-APIs plus the already-established wire layout. RNS source is never read.
-
-Run from ``oracle/``::
-
-    ./.venv/Scripts/python.exe -u probe_announce_timebase.py
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -30,12 +14,26 @@ from typing import Any
 
 import RNS
 
+CLI_DESCRIPTION = """Black-box probes for RNS announce timebase acceptance.
+
+This driver runs the pinned RNS package as a receiver behind a local
+``TCPClientInterface``. It sends hand-built, valid announce packets over the
+observed HDLC framing, then reads RNS's persisted ``destination_table``. The
+receiver config directory is deliberately retained so every result has a
+durable state artifact and every probe uses the non-first-sighting arm.
+
+The announce construction uses only RNS's public identity and destination
+APIs plus the already-established wire layout. RNS source is never read.
+
+Run from ``oracle/``::
+
+    ./.venv/Scripts/python.exe -u probe_announce_timebase.py
+"""
+
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 
-# Fixed sender identity. The receiver is a separate RNS process state: this
-# identity is only used to produce signed announces for injection.
 SOURCE_SEED = bytes.fromhex(
     "f0ecbba49e783dee14ffc6c9f1e1251efa7d7629e0fa32413c5c59ec2e0f6d6c" * 2
 )
@@ -50,7 +48,6 @@ PAYLOAD_SIGNATURE_OFFSET = 84
 
 
 def frame(packet: bytes) -> bytes:
-    """Encode one observed Reticulum TCP packet in HDLC framing."""
 
     out = bytearray([FLAG])
     for byte in packet:
@@ -63,12 +60,6 @@ def frame(packet: bytes) -> bytes:
 
 
 class MsgpackDecoder:
-    """Small decoder for the msgpack values RNS writes to destination_table.
-
-    The decoder is intentionally limited to the public observed artifact's
-    arrays, binary fields, integers, and floating-point timestamps. It is not
-    an RNS implementation and does not inspect any RNS source.
-    """
 
     def __init__(self, data: bytes):
         self.data = data
@@ -175,7 +166,6 @@ def make_announce(
     timebase: int,
     nonce: bytes,
 ) -> tuple[bytes, bytes, bytes]:
-    """Return a valid raw announce with an exact 40-bit timebase."""
 
     if len(nonce) != 5:
         raise ValueError("nonce must be exactly five bytes")
@@ -364,7 +354,7 @@ def run_probe(
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("--output", type=Path, help="result JSON path; defaults under validation/results")
     parser.add_argument("--config-dir", type=Path, help="persistent RNS config directory")
     parser.add_argument("--port", type=int, default=42731)
@@ -413,8 +403,6 @@ def sender_child(args: argparse.Namespace) -> int:
         "rns_source_read": False,
     }
     output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    # RNS's background workers are not needed after this durable sender
-    # artifact exists. The parent owns the receiver process and state.
     os._exit(0)
 
 
@@ -474,9 +462,6 @@ def receiver_child(args: argparse.Namespace) -> int:
         args.output.write_text(json.dumps(hexify(result), indent=2) + "\n", encoding="utf-8")
     finally:
         receiver.close()
-        # The stock store commits destination_table during normal RNS
-        # shutdown, but an interface reconnect can keep that call alive.
-        # Give it a bounded flush window, then end only this child.
         shutdown = threading.Thread(target=RNS.exit, daemon=True)
         shutdown.start()
         shutdown.join(3.0)
@@ -539,9 +524,6 @@ def main() -> int:
             },
         }
         result["final_table"] = hexify(decode_destination_table(table_path))
-        # A probe answer is the observed growth boolean, so False is a valid
-        # result (notably P1 may reject equal timestamps). Process success
-        # means every case reached a persisted, parseable post-state.
         result["all_answers_present"] = all(
             probe["records"][0]["accepted_by_blob_growth"]
             and all(

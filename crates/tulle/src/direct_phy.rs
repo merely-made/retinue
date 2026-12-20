@@ -1,8 +1,3 @@
-//! Host codec for Tulle's direct-PHY USB protocol.
-//!
-//! The firmware carries complete, protocol-owned radio packets. It does not
-//! interpret Reticulum, MeshCore, or Meshtastic-compatible bytes.
-
 use crate::link::Received;
 use selvage::observation::{
     EVENT_OBSERVATION, MAX_OBSERVATION_REPLY_PAYLOAD_LEN, Reply as ObservationReply, decode_reply,
@@ -19,7 +14,6 @@ pub use selvage::{
     UI_SNAPSHOT_UNSUPPORTED_VERSION,
 };
 
-/// One event emitted by direct-PHY firmware.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Received(Received),
@@ -41,12 +35,10 @@ pub enum Event {
     Observation(ObservationReply),
 }
 
-/// Encode a complete runtime radio-profile command.
 pub fn encode_configure(profile: PhyProfile) -> Result<[u8; CONFIG_COMMAND_LEN], ProfileError> {
     encode_config_command(profile)
 }
 
-/// Encode one complete radio frame for transmission.
 pub fn encode_transmit(frame: &[u8]) -> Result<Vec<u8>, EncodeError> {
     if frame.len() > MAX_FRAME_LEN {
         return Err(EncodeError::TooLong {
@@ -60,7 +52,6 @@ pub fn encode_transmit(frame: &[u8]) -> Result<Vec<u8>, EncodeError> {
     Ok(out)
 }
 
-/// Encode one opaque, versioned `radio-face` snapshot for board firmware.
 pub fn encode_ui_snapshot(snapshot: &[u8]) -> Result<Vec<u8>, EncodeError> {
     if snapshot.len() > MAX_UI_SNAPSHOT_LEN {
         return Err(EncodeError::UiSnapshotTooLong {
@@ -100,11 +91,6 @@ impl core::fmt::Display for EncodeError {
 
 impl core::error::Error for EncodeError {}
 
-/// Streaming decoder for firmware events.
-///
-/// Firmware status lines are unframed ASCII. The decoder discards them while
-/// looking for the high-bit binary event markers, and handles USB packet splits
-/// at every byte.
 #[derive(Default)]
 pub struct Decoder {
     buffer: Vec<u8>,
@@ -209,8 +195,6 @@ impl Decoder {
                     let payload_len =
                         usize::from(u16::from_be_bytes([self.buffer[1], self.buffer[2]]));
                     if !(15..=MAX_OBSERVATION_REPLY_PAYLOAD_LEN).contains(&payload_len) {
-                        // The three-byte observation header is already complete. Drop it as a
-                        // unit so its length bytes cannot masquerade as ordinary event markers.
                         self.buffer.drain(..3);
                         continue;
                     }

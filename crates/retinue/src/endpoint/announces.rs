@@ -1,5 +1,3 @@
-//! Announce ingress: admission, held release, freshness, and relay.
-
 use std::io;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -24,19 +22,10 @@ use super::routing::MAX_HOPS;
 use super::runtime::{Endpoint, recv_until_closed, track};
 use super::shared::Shared;
 
-/// Host-owned policy for receive-side announce freshness: whether a verified announce may
-/// change peer, path, publication, or relay state. Independent of the packet-loop cache, and
-/// a destination's freshness lives as long as its route (RNS keeps blobs on the path row).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AnnounceFreshnessPolicy {
-    /// How long a learned route, and with it the destination's freshness, stays live. One
-    /// week by default, as in RNS ([`crate::node::DEFAULT_ROUTE_TTL`]); a route carrying
-    /// traffic is refreshed, and an access-point or roaming interface shortens it (see
-    /// [`InterfaceMode`](crate::node::InterfaceMode)).
     pub route_ttl: Duration,
-    /// Maximum destinations retained in the freshness ledger. Evicting one drops its route.
     pub destination_capacity: usize,
-    /// Maximum full announce blobs retained for one destination.
     pub blob_capacity: usize,
 }
 
@@ -71,9 +60,6 @@ mod held;
 use held::HELD_SHARES;
 pub(super) use held::{HeldAnnounce, HeldAnnounces};
 
-/// The freshness ledger and its host policy share one lock. Keeping this guard across address
-/// admission, freshness commit, route replacement, observation publication, and relay
-/// scheduling makes a held-release task indistinguishable from direct router ingress.
 pub(super) struct AnnounceFreshnessState {
     policy: AnnounceFreshnessPolicy,
     pub(super) table: AnnounceFreshness,
@@ -98,14 +84,11 @@ impl Shared {
             .min(u128::from(u64::MAX)) as u64
     }
 
-    /// Hold `held` until its interface calms, under that interface's `ingress` policy.
     pub(super) fn hold_announce(
         &self,
         held: HeldAnnounce,
         ingress: Option<AnnounceIngressPolicy>,
     ) -> bool {
-        // RNS counts the receiving hop, so this is its `hops >= PATHFINDER_M - 1`: an
-        // announce that could not be relayed on is not worth a slot.
         if held.packet.hops >= MAX_HOPS - 2 {
             return false;
         }
@@ -118,11 +101,6 @@ impl Shared {
             .hold(held, capacity, ceiling)
     }
 
-    /// Whether freshness rejects `pkt` before it is verified, counting the rejection. The
-    /// verified announce would carry the same destination and blob, so it would be rejected
-    /// all the same; an acceptance is decided again, under the lock, once it verifies.
-    /// A copy that may move its route to a higher-gravity interface is verified first, a
-    /// cost only an interface with configured gravity pays.
     pub(super) fn announce_is_stale_unverified(&self, iface: InterfaceId, pkt: &Packet) -> bool {
         let Some(candidate) = crate::announce::unverified_candidate(pkt) else {
             return false;
@@ -149,9 +127,6 @@ impl Shared {
 }
 
 impl Endpoint {
-    /// Configure bounded announce ingress control for subsequently observed packets.
-    /// Rate debt resets; retained interface counters and in-flight cooldowns survive.
-    /// Rows are trimmed to capacity and release tasks are woken to reconsider deadlines.
     pub fn set_announce_ingress_policy(&self, policy: AnnounceIngressPolicy) {
         let evicted = self
             .shared
@@ -165,12 +140,10 @@ impl Endpoint {
         self.shared.held_release_wake.notify_waiters();
     }
 
-    /// The active announce-ingress policy.
     pub fn announce_ingress_policy(&self) -> AnnounceIngressPolicy {
         self.shared.announce_admission.lock().unwrap().policy()
     }
 
-    /// Per-interface ingress accounting. This is carrier attribution, not an on-air receipt.
     pub fn announce_ingress_counters(&self, interface: InterfaceId) -> AnnounceIngressCounters {
         self.shared
             .announce_admission
@@ -179,10 +152,6 @@ impl Endpoint {
             .counters(interface)
     }
 
-    /// Replace the host receive-freshness policy without discarding retained replay state.
-    ///
-    /// Shrinking a bound trims the oldest rows or blobs and drops the routes of evicted rows,
-    /// as counted in [`RoutingCounters`](super::RoutingCounters).
     pub fn set_announce_freshness_policy(
         &self,
         policy: AnnounceFreshnessPolicy,
@@ -207,21 +176,15 @@ impl Endpoint {
         Ok(())
     }
 
-    /// The active host receive-freshness policy.
     pub fn announce_freshness_policy(&self) -> AnnounceFreshnessPolicy {
         self.shared.announce_freshness.lock().unwrap().policy
     }
 
-    /// The next validated announce, for building a host peer-id to destination map.
     pub async fn next_announcement(&self) -> io::Result<PeerAnnounce> {
         recv_until_closed(&self.shared, &self.announce_rx).await
     }
 }
 
-/// Interface admission for a verified announce (`Transport.py` 1807-1825): one for an
-/// unknown destination waits while its interface bursts, unless we asked for its path in the
-/// last [`PATH_REQUEST_GATE`] or search for it on someone's behalf, so a path response is
-/// never stuck behind a flood.
 pub(super) fn admit_verified_announce(
     shared: &Arc<Shared>,
     iface: InterfaceId,
@@ -262,10 +225,6 @@ pub(super) fn admit_verified_announce(
     }
 }
 
-/// Release verified unknown-route announces one at a time after their ingress interface has
-/// calmed, fewest hops first (`Interface.py` 278-297). The task is per interface, not per
-/// packet, so a burst cannot turn into a timer storm. It is tracked with the endpoint's other
-/// tasks and is aborted on close.
 pub(super) fn start_held_announce_release(
     shared: &Arc<Shared>,
     iface: InterfaceId,
@@ -300,8 +259,6 @@ pub(super) fn start_held_announce_release(
                 .unwrap()
                 .release_due(iface, now_ms, ingress)
             else {
-                // The bounded ledger evicted this interface (or policy cleared it).
-                // Retire its deferred work; otherwise task restart would spin forever.
                 owner.held_announces.lock().unwrap().purge(iface);
                 break;
             };
@@ -334,23 +291,16 @@ pub(super) fn start_held_announce_release(
     }
 }
 
-/// Continue a verified announce after interface admission. A destination-rate block keeps
-/// learning and local publication intact, but stops the expensive mesh-wide rebroadcast.
 pub(super) fn process_verified_announce(
     shared: &Arc<Shared>,
     iface: InterfaceId,
     pkt: Packet,
     mut announce: Announce,
 ) {
-    // A held announce must meet the policy active when it is released too.
     if !shared.admit_network_announce(&mut announce) {
         return;
     }
-    // This guard spans every announce effect: held-release tasks run beside the packet loop,
-    // and two candidates must not both pass and publish or relay out of freshness order.
     let mut freshness = shared.announce_freshness.lock().unwrap();
-    // A known destination announced under another key is rejected outright, before it can
-    // touch freshness, a route, or a relay (RNS `Identity.validate_announce`).
     if shared.address_book.lock().unwrap().key_conflicts(&announce) {
         shared
             .routing_stats
@@ -362,12 +312,7 @@ pub(super) fn process_verified_announce(
         destination: announce.destination,
         blob: AnnounceBlob::from_wire(announce.rand_hash),
     };
-    // Freshness belongs to the route. Without a live one this is a first sighting, as after
-    // an RNS path cull, which is what lets a cached path response restore an expired route.
     let route_live = shared.has_live_route(announce.destination);
-    // A same-emission copy on a higher-gravity interface is a full path update in RNS
-    // (`Transport.py` 2229-2251 into 2335-2395), relayed as a new path would be; it is not a
-    // new announcement, so it is not published again.
     let accepted = match freshness.table.evaluate(candidate, route_live) {
         AnnounceFreshnessDecision::Accept(accepted) => Some(accepted),
         AnnounceFreshnessDecision::Reject(_)
@@ -406,18 +351,11 @@ pub(super) fn process_verified_announce(
             accepted,
         );
     } else {
-        // A header-type-2 announce's transport node belongs to this destination's route, not
-        // to the interface: one radio reaches different destinations through different nodes.
         shared.learn_path(destination, iface, pkt.hops, pkt.transport);
     }
     super::discovery::announce_learned(shared, &pkt);
 
-    // A path response answers one requester: RNS learns from it but never rebroadcasts it or
-    // rate-counts it, so one path request cannot flood the mesh.
     let policy = shared.routing.lock().unwrap().clone();
-    // RNS rate-counts every path-updating announce arriving on an interface with a rate rule,
-    // relayed or not (`Transport.py` 2299-2333). An interface's own rule applies always; the
-    // endpoint's only to a transport, as RNS sets `default_ar_*` (`Reticulum.py` 968-971).
     let rate_blocked = || {
         let now = shared.announce_admission_now_ms();
         let rate_override = shared.iface_policy(iface).announce_rate;
@@ -432,8 +370,6 @@ pub(super) fn process_verified_announce(
             admission.observe_destination(destination, rate, now) == DestinationVerdict::BlockRelay
         })
     };
-    // Relay as a transport node: hops+1, stamped with our identity so downstream peers
-    // address replies through us, from the rebroadcast table.
     let repointed = accepted.is_none();
     let gate = relay_gate(
         pkt.context == crate::path::CTX_PATH_RESPONSE,
@@ -461,8 +397,6 @@ pub(super) fn process_verified_announce(
     shared.schedule_rebroadcast(iface, fwd, candidate.blob.timebase());
 }
 
-/// Admit an accepted announce's identity to the address book, record its freshness, learn
-/// its route and publish it.
 fn publish_accepted(
     shared: &Shared,
     freshness: &mut AnnounceFreshnessState,
@@ -472,9 +406,6 @@ fn publish_accepted(
     candidate: AnnounceFreshnessCandidate,
     accepted: AnnounceFreshnessAccept,
 ) {
-    // A full book evicts the least recently heard peer with no live path or link. A refusal
-    // only keeps the identity out of the book (no `PeerAnnounce`): the path is still learned
-    // and the announce still relayed, as RNS relays from its path table.
     let now = super::known_destinations::book_clock_ms();
     let in_use = {
         let book = shared.address_book.lock().unwrap();
@@ -499,7 +430,6 @@ fn publish_accepted(
     }
     let record = freshness.table.record_accepted(candidate, accepted);
     if let Some(evicted) = record.evicted_destination {
-        // A route never outlives its freshness row.
         shared.forget_path(evicted);
         shared
             .routing_stats

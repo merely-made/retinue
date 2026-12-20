@@ -1,23 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The live station actor.
-//!
-//! One ordinary worker thread owns a small Tokio runtime and the lease-gated
-//! `station_custody::SitedStation`. It polls the port's read-only management
-//! snapshot getter and hands owned Postilion snapshots to the UI thread, which
-//! projects them under the owner's stale policy. The actor never touches
-//! Retinue routing state directly, renders nothing, and holds no policy: a
-//! closed lease or failed station simply becomes a terminal event.
-//!
-//! Djinn owns the wallet and signs grants. The application retains only
-//! station-scoped keys and a public device id under its local data root.
-//! Reopening asks Djinn for the same scope; absent or Locked custody stops
-//! before local state is created or a radio is opened.
-
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -46,33 +26,18 @@ pub(crate) fn test_channel() -> (
     messages::channel()
 }
 
-/// How often the actor captures a snapshot while the station is live.
 const POLL: Duration = Duration::from_secs(2);
-/// Each Djinn-issued host grant covers this window.
 const GRANT_WINDOW: Duration = Duration::from_secs(15 * 60);
-/// A replacement grant is issued when less than this much window remains, so
-/// renewal always lands before the lease deadline.
 const RENEW_MARGIN: Duration = Duration::from_secs(5 * 60);
 
-/// Everything the actor needs to open one attended local station.
 #[derive(Clone, Debug)]
 pub struct StationSettings {
-    /// Application-local public device-id record home.
     pub data_root: PathBuf,
-    /// The serial port carrying a running Retinue board.
     pub port: String,
-    /// The announced station name.
     pub name: String,
-    /// Whether the station's route is offered at Djinn once it opens.
     pub offer_route: bool,
 }
 
-/// Read the live-station activation from the environment.
-///
-/// The live path stays off unless `SIGNALMAN_STATION_PORT` names a port. This
-/// mirrors the other runtime-shaping variables (`SIGNALMAN_SERIAL_PORTS`,
-/// `SIGNALMAN_MESSAGE_STORE`): bench activation without inventing UI policy
-/// the management plan has not gated yet.
 pub fn settings_from_env() -> Option<StationSettings> {
     let port = std::env::var("SIGNALMAN_STATION_PORT").ok()?;
     if port.trim().is_empty() {
@@ -98,17 +63,13 @@ pub fn settings_from_env() -> Option<StationSettings> {
     })
 }
 
-/// What the actor observed, in order. Snapshots are facts for projection;
-/// the other variants are presentation status only.
 pub enum StationEvent {
-    /// The lease-gated station opened.
     Connected {
         name: String,
         port: String,
         expires_at_ms: u64,
         local: signalman::message::MessagePeer,
     },
-    /// One owned management capture and its wall-clock capture time.
     Snapshot {
         snapshot: Box<ManagementSnapshot>,
         captured_unix_ms: u64,
@@ -123,15 +84,12 @@ pub enum StationEvent {
     Notice {
         message: String,
     },
-    /// The station's route was mounted, changed standing, or has news.
     Route(RouteUpdate),
-    /// The actor stopped and will not produce further snapshots.
     Failed {
         message: String,
     },
 }
 
-/// One live station owned by one ordinary worker thread.
 pub struct StationWorker {
     events: Receiver<StationEvent>,
     sender: StationSender,
@@ -161,7 +119,6 @@ impl StationWorker {
         self.sender.clone()
     }
 
-    /// Take every event observed since the last drain, oldest first.
     pub fn drain(&self) -> Vec<StationEvent> {
         self.events.try_iter().collect()
     }
@@ -290,10 +247,6 @@ struct OpenedStation {
 }
 
 impl OpenedStation {
-    /// Recheck custody and ask Djinn to renew before the lease deadline.
-    ///
-    /// A Locked or absent custodian stops this actor before its next capture.
-    /// The lease independently checks public grant records on every operation.
     fn renew_if_needed(&self) -> Result<(), String> {
         let status = self
             .authority
@@ -328,8 +281,6 @@ async fn open_station_with_authority(
     settings: &StationSettings,
     authority: DjinnStationAuthority,
 ) -> Result<OpenedStation, String> {
-    // Request custody before touching local state or the radio. The public
-    // record root comes from Djinn; the desktop never opens a local wallet.
     let status = authority
         .status()
         .map_err(|error| format!("station identity is pending: {error}"))?;
@@ -340,8 +291,6 @@ async fn open_station_with_authority(
         .wallet_root
         .ok_or("station identity is pending: Djinn has no wallet record root")?;
     refuse_unadopted_wallet(&settings.data_root, &wallet_root)?;
-    // Read an existing public scope first. A fresh scope is saved only after
-    // Djinn releases keys and signs its grant.
     let device_id = read_device_id(&settings.data_root)?.unwrap_or_else(DeviceId::new);
     let released = authority
         .release_station(device_id)
@@ -379,8 +328,6 @@ async fn open_station_with_authority(
     })
 }
 
-/// A former application wallet must be adopted by the custodian first.
-/// Inspect only the public manifest's existence, never its seed or sealed data.
 fn refuse_unadopted_wallet(
     local_root: &std::path::Path,
     wallet_root: &std::path::Path,
@@ -394,7 +341,6 @@ fn refuse_unadopted_wallet(
     Ok(())
 }
 
-/// Read public host bookkeeping without minting identity or writing state.
 fn read_device_id(data_root: &std::path::Path) -> Result<Option<DeviceId>, String> {
     let path = data_root.join("station-device-id.json");
     match std::fs::read_to_string(&path) {

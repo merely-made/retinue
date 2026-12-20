@@ -183,7 +183,6 @@ async fn cancelled_profile_future_latches_recovery_and_refuses_send() {
         let mut command = [0_u8; selvage::CONFIG_COMMAND_LEN];
         firmware.read_exact(&mut command).await.unwrap();
         firmware.write_all(&[EVENT_CONFIG, 0]).await.unwrap();
-        // The second command is intentionally never acknowledged.
         firmware.read_exact(&mut command).await.unwrap();
     });
     let installed = InstalledPersonalitySet::new(&[HOME, OTHER]).unwrap();

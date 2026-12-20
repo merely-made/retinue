@@ -1,5 +1,3 @@
-//! Host output: one decoded clip played over a CPAL output stream.
-
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 

@@ -1,10 +1,3 @@
-//! Black-box direct-delivery oracle: stock LXMF sends, Outrider receives.
-//!
-//! The Python driver under `oracle/` starts this process, connects pinned RNS
-//! and LXMF packages over a TCP interface, and sends one ordinary direct
-//! message. This example prints the captured LXMF object and verifies it only
-//! through Outrider and Retinue's public boundaries.
-
 #[path = "support/stamp_policy.rs"]
 mod stamp_policy;
 
@@ -65,15 +58,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    // Receive until one message and `OUTRIDER_EXPECT_DUPLICATES` resends of it (default 0)
-    // have been handled. Every payload is proved on arrival.
     let expect_duplicates: usize = std::env::var("OUTRIDER_EXPECT_DUPLICATES")
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(0);
     let delivered = DeliveredCache::default();
     let (mut fresh, mut duplicates) = (0, 0);
-    // The first message follows stock's stamped announce, which can be minutes away.
     let deadline = tokio::time::Instant::now() + stamp_policy::announce_wait();
     while fresh == 0 || duplicates < expect_duplicates {
         let accepted = tokio::time::timeout_at(deadline, endpoint.accept_resource())
@@ -125,7 +115,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     announcer.abort();
     announcement_log.abort();
-    // Let the last proof leave before the interface goes.
     tokio::time::sleep(Duration::from_millis(500)).await;
 
     endpoint.shutdown(Duration::from_secs(2)).await;

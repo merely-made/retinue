@@ -1,12 +1,9 @@
-//! MessagePack framing for announces, fetch requests and responses.
-
 use std::io::Cursor;
 
 use rmpv::Value;
 
 use super::{DEFAULT_MAX_PROPAGATION_ENTRIES, FETCH_PATH_HASH, PropagationError};
 
-/// A node's error answers (`LXMPeer.py` 24-28).
 pub(super) const ERROR_NO_IDENTITY: u8 = 0xf0;
 pub(super) const ERROR_NO_ACCESS: u8 = 0xf1;
 pub(super) const ERROR_INVALID_STAMP: u8 = 0xf5;
@@ -34,7 +31,6 @@ pub(super) fn decode_response(bytes: &[u8]) -> Result<Value, PropagationError> {
     {
         return Err(PropagationError::InvalidFetchResponse);
     }
-    // A node answers with a bare error code instead of a list (`LXMPeer.py` ERROR_NO_*).
     match envelope.pop().expect("two-item response") {
         Value::Integer(code) if code.as_u64() == Some(ERROR_NO_IDENTITY.into()) => {
             Err(PropagationError::NoIdentity)
@@ -61,8 +57,6 @@ pub(super) fn decode_id_response(bytes: &[u8]) -> Result<Vec<[u8; 32]>, Propagat
         .collect()
 }
 
-/// The raw entries of a `/get` response, each decoded by the caller so one bad entry does
-/// not cost the others.
 pub(super) fn decode_entry_response(bytes: &[u8]) -> Result<Vec<Vec<u8>>, PropagationError> {
     let Value::Array(values) = decode_response(bytes)? else {
         return Err(PropagationError::InvalidFetchResponse);
@@ -79,20 +73,16 @@ pub(super) fn decode_entry_response(bytes: &[u8]) -> Result<Vec<Vec<u8>>, Propag
         .collect()
 }
 
-/// A `/get` request: an offer of what is held, or a fetch that may also acknowledge.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum GetRequest {
     Offer,
     Fetch {
         wanted: Vec<[u8; 32]>,
         handled: Vec<[u8; 32]>,
-        /// The client's response budget in KB, integer or float (`LXMRouter.py` 1532-1537).
         limit_kb: Option<f64>,
     },
 }
 
-/// Read `[nil|ids, nil|ids, limit?]`. Both nil asks for an offer; anything that is not
-/// a 32-byte id is skipped, as stock's membership test skips it (`LXMRouter.py` 1499-1560).
 pub(super) fn decode_get_request(data: &Value) -> Result<GetRequest, PropagationError> {
     let Value::Array(parts) = data else {
         return Err(PropagationError::InvalidFetchRequest);

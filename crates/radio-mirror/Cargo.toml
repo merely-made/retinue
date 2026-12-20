@@ -13,12 +13,8 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 default = ["json"]
-# JSON documents for LocalStatus and HostSnapshot (see src/input.rs).
 json = ["dep:serde", "dep:serde_json"]
-# Native PNG output for build-time, no-script images.
 png = ["dep:png"]
-# wasm32: `RadioMirror.draw(context, x, y)` onto a CanvasRenderingContext2D.
-# Brings in web-sys; `rgba()` and `new ImageData(...)` need nothing extra.
 canvas = ["dep:web-sys"]
 
 [dependencies]
@@ -30,7 +26,6 @@ png = { version = "0.18", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "=0.2.129"
-# The release built against wasm-bindgen =0.2.129.
 web-sys = { version = "=0.3.106", optional = true, features = [
     "CanvasRenderingContext2d",
     "ImageData",

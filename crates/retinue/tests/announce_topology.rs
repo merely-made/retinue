@@ -1,5 +1,3 @@
-//! The same signed announce in the two host models. A Node shell drives one shared radio;
-//! an Endpoint relays on every permitted interface, the ingress one included, as RNS does.
 #![cfg(feature = "tokio")]
 
 use std::time::Duration;
@@ -101,8 +99,6 @@ async fn equivalent_announce_rebroadcasts_on_the_radio_or_every_interface() {
         assert_eq!(relayed.transport, Some(ep.identity().hash()));
     }
 
-    // Replaying the identical signed packet from another interface changes neither route nor
-    // recipients. Suppression precedes learning and relay in both runtimes.
     assert!(node.ingest(18, &first, 1).is_empty());
     assert_eq!(node.route_to(destination, 1), Some((17, 0)));
     assert!(other_a.sink().deliver(first));

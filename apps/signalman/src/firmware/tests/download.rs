@@ -1,5 +1,3 @@
-//! A qualified release is fetched and verified on a worker thread, through an injected fetcher.
-
 use std::io;
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,7 +21,6 @@ impl Fetch for Served {
     }
 }
 
-/// An index naming one qualified download of `bytes`, a UF2 spanning `0x26000+0x800`.
 fn qualified_catalog(dir: &std::path::Path, bytes: &[u8]) -> std::path::PathBuf {
     let manifest = format!(
         r#"schema = 2

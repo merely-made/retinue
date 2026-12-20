@@ -32,9 +32,6 @@ fn charge_duration_ms_preserves_exact_milliseconds_and_rounds_up_fractions() {
     assert_eq!(charge_duration_ms(Duration::from_nanos(272_384_000)), 273);
 }
 
-/// With a wake sequence configured, every host command is preceded by the wake preamble —
-/// status, configure, and transmit alike. Firmware discards those bytes at a frame
-/// boundary, so what remains is exactly the ordinary command stream.
 #[tokio::test]
 async fn wake_preamble_precedes_every_command() {
     let (host, mut firmware) = tokio::io::duplex(2048);
@@ -51,7 +48,6 @@ async fn wake_preamble_precedes_every_command() {
     let mut link = DirectPhySerialLink::spawn_io(host, profile(), params(), budget, config);
 
     let firmware_task = tokio::spawn(async move {
-        // Status, wake-prefixed.
         let mut wake = [0_u8; 4];
         firmware.read_exact(&mut wake).await.unwrap();
         assert_eq!(wake, [WAKE_BYTE; 4], "status must be roused first");
@@ -63,7 +59,6 @@ async fn wake_preamble_precedes_every_command() {
             .await
             .unwrap();
 
-        // Configure, wake-prefixed.
         firmware.read_exact(&mut wake).await.unwrap();
         assert_eq!(wake, [WAKE_BYTE; 4], "configure must be roused first");
         let mut configure = [0_u8; selvage::CONFIG_COMMAND_LEN];
@@ -74,7 +69,6 @@ async fn wake_preamble_precedes_every_command() {
             .await
             .unwrap();
 
-        // Transmit, wake-prefixed, and the command itself is untouched.
         firmware.read_exact(&mut wake).await.unwrap();
         assert_eq!(wake, [WAKE_BYTE; 4], "transmit must be roused first");
         let mut command = [0_u8; 8];
@@ -88,7 +82,6 @@ async fn wake_preamble_precedes_every_command() {
             .await
             .unwrap();
 
-        // UI snapshot, wake-prefixed and still opaque to Tulle.
         firmware.read_exact(&mut wake).await.unwrap();
         assert_eq!(wake, [WAKE_BYTE; 4], "UI snapshot must be roused first");
         let mut snapshot = [0_u8; 8];
@@ -121,8 +114,6 @@ async fn wake_preamble_precedes_every_command() {
     firmware_task.await.unwrap();
 }
 
-/// The USB personality is the default and sends no wake bytes, so it pays nothing for a
-/// mechanism it does not need.
 #[tokio::test]
 async fn usb_configuration_sends_no_wake_prefix() {
     assert_eq!(DirectPhySerialConfig::default().wake, None);
@@ -137,7 +128,6 @@ async fn usb_configuration_sends_no_wake_prefix() {
     let mut link = DirectPhySerialLink::spawn_io(host, profile(), params(), budget, config);
 
     let firmware_task = tokio::spawn(async move {
-        // The very first bytes are the command, with nothing in front of them.
         let mut status = [0_u8; 7];
         firmware.read_exact(&mut status).await.unwrap();
         assert_eq!(&status, b"status\n");
@@ -242,7 +232,6 @@ async fn truncated_snapshot_timeout_resynchronizes_following_transmit() {
         firmware.read_exact(&mut snapshot).await.unwrap();
         assert_eq!(snapshot[0], direct_phy::CMD_UI_SNAPSHOT);
         assert_eq!(snapshot[7], WAKE_BYTE);
-        // Simulate an interrupted outer frame by withholding its acknowledgement.
 
         let mut resync = [0_u8; 1];
         firmware.read_exact(&mut resync).await.unwrap();
@@ -267,8 +256,6 @@ async fn truncated_snapshot_timeout_resynchronizes_following_transmit() {
     firmware_task.await.unwrap();
 }
 
-/// A firmware event split across reads still decodes: the host decoder reassembles rather
-/// than requiring each event to arrive whole.
 #[tokio::test]
 async fn fragmented_firmware_events_reassemble() {
     let (host, mut firmware) = tokio::io::duplex(2048);
@@ -293,7 +280,6 @@ async fn fragmented_firmware_events_reassemble() {
             .await
             .unwrap();
 
-        // One RX event, dribbled out a byte at a time.
         for byte in [direct_phy::EVENT_RX, 3, 0, 0xd8, 0xff, 9, 0, 7, 8, 9] {
             firmware.write_all(&[byte]).await.unwrap();
             sleep(Duration::from_millis(2)).await;
@@ -400,7 +386,6 @@ async fn announce_cap_spaces_direct_phy_egress_from_the_modeled_airtime() {
                 .await
                 .unwrap();
         }
-        // Keep the device end open until the host's orderly shutdown.
         sleep(Duration::from_millis(200)).await;
         sent_at
     });

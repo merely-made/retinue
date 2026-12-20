@@ -1,13 +1,3 @@
-"""Pin the link key derivation by establishing a real link with a known-secret initiator.
-
-Black box: we run RNS, we never read its source. We DO call its documented static helpers
-(Link.link_id_from_lr_packet, mode_from_lr_packet, ...) to cross-check our own derivations,
-and we let RNS's packet callback be the oracle: if RNS decrypts data we encrypted with our
-derived key, the derivation is right.
-
-We are the link INITIATOR, so we know our ephemeral secret; RNS's ephemeral public arrives
-in the proof. That makes the ECDH computable and the whole thing verifiable.
-"""
 from __future__ import annotations
 
 import hashlib
@@ -33,11 +23,8 @@ SEED = bytes.fromhex("f0ecbba49e783dee14ffc6c9f1e1251efa7d7629e0fa32413c5c59ec2e
 PORT = 42690
 FLAG, ESC, ESC_MASK = 0x7E, 0x7D, 0x20
 
-# Our initiator's ephemeral keys, fixed for reproducibility.
 EPH_X_PRIV = X25519PrivateKey.from_private_bytes(bytes([0x33] * 32))
 EPH_X_PUB = EPH_X_PRIV.public_key().public_bytes_raw()
-# Ed25519 for the request blob. RNS wants 64 bytes of "public key"; the initiator's
-# signing half is not used to sign anything in establishment, but the blob carries it.
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 EPH_ED_PRIV = Ed25519PrivateKey.from_private_bytes(bytes([0x44] * 32))
 EPH_ED_PUB = EPH_ED_PRIV.public_key().public_bytes_raw()
@@ -105,8 +92,6 @@ def token_decrypt(sign_key, enc_key, token):
 def main() -> int:
     print(f"RNS {RNS.__version__}\n")
 
-    # We listen; RNS dials in as a TCP client. This is the pattern the earlier captures
-    # proved reliable (TCPServerInterface was racy to bind).
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(("127.0.0.1", PORT))
@@ -136,7 +121,6 @@ def main() -> int:
             print(f"  RNS: link packet received: {bytes(message)!r}")
             received["rns_got"] = bytes(message)
             got_data.set()
-            # Reply, to test the RNS -> initiator direction.
             RNS.Packet(link, b"hi-from-rns").send()
 
         link.set_packet_callback(on_packet)
@@ -181,12 +165,10 @@ def main() -> int:
 
     threading.Thread(target=reader, daemon=True).start()
 
-    # --- build and send the link request
-    req_payload = EPH_X_PUB + EPH_ED_PUB + bytes([0x20, 0x01, 0xf4])  # mode256, mtu500
-    req_flags = 0x02  # LinkRequest, single, header1, broadcast
+    req_payload = EPH_X_PUB + EPH_ED_PUB + bytes([0x20, 0x01, 0xf4])
+    req_flags = 0x02
     lr = bytes([req_flags, 0x00]) + dest.hash + bytes([0x00]) + req_payload
 
-    # Cross-check our link_id against RNS's own helper.
     my_link_id = link_id_formula(req_flags, dest.hash, 0x00, req_payload)
     rns_pkt = RNS.Packet(None, None)
     rns_pkt.raw = lr
@@ -203,13 +185,12 @@ def main() -> int:
     print("\nsending link request...")
     sock.sendall(frame(lr))
 
-    # --- wait for the proof
     proof = None
     deadline = time.time() + 6
     seen = 0
     while time.time() < deadline and proof is None:
         for f in deframe(bytes(rx)):
-            if len(f) >= 19 and f[0] & 0b11 == 3:  # Proof
+            if len(f) >= 19 and f[0] & 0b11 == 3:
                 proof = f
                 break
         time.sleep(0.05)
@@ -228,7 +209,6 @@ def main() -> int:
     print(f"    rns_eph_x   {rns_eph_x.hex()}")
     print(f"    trailer     {trailer.hex()}")
 
-    # --- verify the proof signature: signed = link_id || rns_eph_x || rns_ed_pub || trailer
     signed = my_link_id + rns_eph_x + rns_ed_pub + trailer
     try:
         Ed25519PublicKey.from_public_bytes(rns_ed_pub).verify(signature, signed)
@@ -242,7 +222,6 @@ def main() -> int:
         except Exception as e2:
             print(f"    proof signature FAILED without trailer too: {e2}")
 
-    # --- derive the session key: HKDF(salt=link_id, ikm=ECDH, info=empty)
     shared = EPH_X_PRIV.exchange(X25519PublicKey.from_public_bytes(rns_eph_x))
     print(f"\n  ecdh shared {shared.hex()}")
     derived = HKDF(algorithm=hashes.SHA256(), length=64, salt=my_link_id, info=None).derive(shared)
@@ -251,17 +230,15 @@ def main() -> int:
     print(f"    sign_key {sign_key.hex()}")
     print(f"    enc_key  {enc_key.hex()}")
 
-    # --- send RTT (RNS marks the link active once it processes this)
-    rtt_plain = b"\xca" + struct.pack(">f", 0.05)  # msgpack float32
+    rtt_plain = b"\xca" + struct.pack(">f", 0.05)
     rtt_token = token_encrypt(sign_key, enc_key, rtt_plain, bytes([0x55] * 16))
-    rtt_pkt = bytes([0x0c, 0x00]) + my_link_id + bytes([0xfe]) + rtt_token  # Data/Link, LRRTT
+    rtt_pkt = bytes([0x0c, 0x00]) + my_link_id + bytes([0xfe]) + rtt_token
     print("\nsending RTT packet...")
     sock.sendall(frame(rtt_pkt))
     time.sleep(0.5)
 
-    # --- send an encrypted data packet; RNS's callback is the oracle
     data_token = token_encrypt(sign_key, enc_key, b"hello-link", bytes([0x66] * 16))
-    data_pkt = bytes([0x0c, 0x00]) + my_link_id + bytes([0x00]) + data_token  # Data/Link, ctx 0
+    data_pkt = bytes([0x0c, 0x00]) + my_link_id + bytes([0x00]) + data_token
     print("sending encrypted data packet 'hello-link'...")
     sock.sendall(frame(data_pkt))
 
@@ -269,13 +246,12 @@ def main() -> int:
     got_data.wait(timeout=5)
     time.sleep(1.0)
 
-    # --- did RNS reply? decrypt it, testing the other direction.
     reply_ok = False
     for f in deframe(bytes(rx)):
         if len(f) >= 19 and (f[0] & 0b11) == 0 and f[2:18] == my_link_id and f[18] == 0x00:
             token = f[19:]
             if token == data_token:
-                continue  # our own echo in the buffer, skip
+                continue
             try:
                 pt = token_decrypt(sign_key, enc_key, token)
                 if pt:

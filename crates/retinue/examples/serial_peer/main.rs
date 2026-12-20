@@ -1,13 +1,3 @@
-//! Retinue's side of `oracle/interop_serial_hdlc.py` and `oracle/interop_kiss_tnc.py`.
-//!
-//! ```text
-//! serial_peer PORT [--kiss] [--speed N] [--ifac BITS] [--flow-control]
-//!                  [--id CALLSIGN:SECS] [--burst N] [--publish LEN]
-//! ```
-//!
-//! Without `--burst` it runs the shared serve script; with it, it announces N destinations
-//! back to back and idles, for the fake-TNC checks. It exits when stdin closes.
-
 mod script;
 
 use std::time::Duration;
@@ -65,7 +55,6 @@ async fn main() -> Result<(), String> {
     tokio::spawn(carrier.run);
     match burst {
         Some(count) => {
-            // Packets offered before the line is up are dropped, as RNS drops them.
             let _ = online.wait_for(|s| *s == CarrierStatus::Online).await;
             script::burst(endpoint.clone(), count).await
         }

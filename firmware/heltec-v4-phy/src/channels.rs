@@ -1,11 +1,3 @@
-//! Channel selection and the RNode serve loop, plus the text probes both loops share.
-//!
-//! The V4 keeps its bespoke modem loop in `main` because the low-power work needs its own
-//! sleep policy. The channel selector therefore lives beside it rather than replacing
-//! it: the persisted channel byte picks which loop the boot enters, switching is by reboot,
-//! and the probe vocabulary is the T114's exactly, because a bench should not have to
-//! remember which board it is talking to.
-
 use embassy_futures::select::{Either, select};
 use lora_phy::DelayNs;
 use lora_phy::mod_traits::RadioKind;
@@ -26,7 +18,6 @@ use crate::{power, radio_owner::V4RadioOwner, store, ui};
 
 mod name;
 
-/// What a `region` line asked for: report, or set-and-reboot.
 pub fn region_probe(packet: &[u8]) -> Option<Option<Region>> {
     let line = packet
         .strip_suffix(b"\r\n")
@@ -40,13 +31,9 @@ pub fn region_probe(packet: &[u8]) -> Option<Option<Region>> {
         .map(Some)
 }
 
-/// What a `channel` line asked for.
 pub enum ChannelProbe {
     Report,
     Set(BootChannel),
-    /// A channel the vocabulary knows but this image cannot serve (`channel node` needs the
-    /// allocator only the node build carries). Answered rather than ignored, so the line does
-    /// not fall through into whatever the active channel parses.
     #[cfg_attr(feature = "node", allow(dead_code))]
     Unavailable,
 }
@@ -67,40 +54,27 @@ pub fn channel_probe(packet: &[u8]) -> Option<ChannelProbe> {
     }
 }
 
-/// What a batch of host bytes turned out to be.
 pub enum Outcome {
     NotAProbe,
     Served,
 }
 
-/// Largest unescaped control frame the ordinary modem stream must reassemble.
-///
-/// The USB image carries signed outer commands beside the diagnostic request; the UART
-/// low-power image offers only the diagnostic, so its parser stays at that size.
 #[cfg(all(feature = "host-usb", not(feature = "host-uart-low-power")))]
 const MAX_CONTROL_FRAME_LEN: usize = MAX_CONTROL_COMMAND_FRAME_LEN;
 #[cfg(feature = "host-uart-low-power")]
 const MAX_CONTROL_FRAME_LEN: usize = CONTROL_STATUS_REQUEST_FRAME_LEN;
 const _: () = assert!(MAX_CONTROL_FRAME_LEN >= CONTROL_STATUS_REQUEST_FRAME_LEN);
 
-/// Persistent, bounded KISS frame parser for the normal-runtime control carrier.
-///
-/// This stays out of `RNodeChannel`: the modem's ordinary text/binary host
-/// stream is the only place that offers the unauthenticated diagnostic and, on
-/// the USB image, the signed control carrier.
 pub struct ControlFrameStream {
     deframer: selvage::kiss::Deframer<MAX_CONTROL_FRAME_LEN>,
     in_frame: bool,
 }
 
-/// One byte's ownership on the ordinary modem stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ControlDemux {
     Ordinary,
     Consumed,
     StatusRequest(ControlStatusRequestV1),
-    /// A complete, tagged, well-shaped signed command frame now sits in
-    /// [`ControlFrameStream::frame`]. Nothing about it is verified yet.
     #[cfg(all(feature = "host-usb", not(feature = "host-uart-low-power")))]
     Command,
 }
@@ -113,13 +87,10 @@ impl ControlFrameStream {
         }
     }
 
-    /// Whether a subsequent read belongs to a fragmented control frame.
     pub const fn in_frame(&self) -> bool {
         self.in_frame
     }
 
-    /// The most recently completed frame, valid immediately after
-    /// [`ControlDemux::Command`] and until the next byte is pushed.
     #[cfg(all(feature = "host-usb", not(feature = "host-uart-low-power")))]
     pub fn frame(&self) -> &[u8] {
         self.deframer.frame()
@@ -139,9 +110,6 @@ impl ControlFrameStream {
         None
     }
 
-    /// Feeds arbitrary read chunks and reports the last complete, well-formed
-    /// control frame they finished. Oversize, malformed, and foreign KISS
-    /// frames are discarded by the shared deframer and resynchronize at FEND.
     pub fn push(&mut self, bytes: &[u8]) -> Option<ControlDemux> {
         let mut completed = None;
         for &byte in bytes {
@@ -157,9 +125,6 @@ impl ControlFrameStream {
         completed
     }
 
-    /// Keeps KISS delimiters out of direct-PHY only when they begin at its
-    /// current command boundary. All other bytes, including FEND inside an
-    /// in-progress direct command, remain ordinary parser input.
     pub fn demux_byte(&mut self, command_boundary: bool, byte: u8) -> ControlDemux {
         if self.in_frame || (command_boundary && byte == selvage::kiss::FEND) {
             return self.push(&[byte]).unwrap_or(ControlDemux::Consumed);
@@ -168,8 +133,6 @@ impl ControlFrameStream {
     }
 }
 
-/// Writes one tagged KISS diagnostic response. It only serializes a snapshot
-/// captured at successful boot, so serving it neither rereads nor changes flash.
 pub async fn send_control_status<L: HostLink>(status: ControlStatusV1, host: &mut L) {
     let mut frame = [0_u8; CONTROL_STATUS_FRAME_LEN];
     let mut wire = [0_u8; 2 + CONTROL_STATUS_FRAME_LEN * 2];
@@ -238,14 +201,6 @@ fn decimal(mut value: u64, out: &mut [u8; 20]) -> usize {
     len
 }
 
-/// Answer the probes both channels share: `status`, `ui`, `region`, `channel`, and
-/// the V4's storage-only `timebase` report/reservation probe. A lease reserved here is an
-/// inspectable persistence artifact, never permission for the modem to emit announces; the
-/// node build reserves its own at boot before it arms receive.
-///
-/// `region` and `channel` persist and reset. The reply is a courtesy and the reboot is the
-/// contract, same as the T114: once the settings are committed the board must come back on
-/// them, whether or not the host read the reply.
 pub async fn probe<L: HostLink>(
     packet: &[u8],
     online: &[u8],
@@ -271,9 +226,6 @@ pub async fn probe<L: HostLink>(
         return Outcome::Served;
     }
     if packet == b"gnss\n" || packet == b"gnss\r\n" {
-        // PD3's on-metal observable: the latest parsed state, as integers, so a host
-        // can prove a fix arrived without any display work. Coordinates are degrees
-        // times ten million; `at` is board uptime seconds when the sentence landed.
         use core::fmt::Write as _;
         let mut reply = radio_face::Text::<96>::empty();
         let (accepted, dropped, bytes, errors) = crate::gnss::counters();
@@ -405,7 +357,6 @@ pub async fn probe<L: HostLink>(
             (_, ChannelProbe::Unavailable) => &b"channel node unavailable on this board\r\n"[..],
             (Some(current), ChannelProbe::Report) => match current.channel {
                 BootChannel::Modem => &b"channel=modem\r\n"[..],
-                // The node build serves both node bytes; see `main` on the legacy one.
                 BootChannel::LegacyNode | BootChannel::Node if cfg!(feature = "node") => {
                     &b"channel=node\r\n"[..]
                 }
@@ -435,13 +386,6 @@ pub async fn probe<L: HostLink>(
     Outcome::NotAProbe
 }
 
-/// The board as an RNode, forever.
-///
-/// Takes ownership of everything it needs because it never returns: switching is by reboot,
-/// and this board's transports cannot detect a departing host, so there is no session to
-/// end. No banner is written and no fault text goes to the host — a host that opened this
-/// port expects KISS frames from the first byte, and text in that stream is corruption.
-/// Faults still reach the screen.
 pub async fn serve_rnode<RK, DLY, L>(
     mut owner: V4RadioOwner<RK, DLY>,
     online: &[u8],
@@ -476,8 +420,6 @@ where
 
         let mut host_packet = [0_u8; 64];
         let mut radio_frame = [0_u8; selvage::MAX_RADIO_FRAME_LEN];
-        // The radio is already in continuous receive. Race only the interrupt wait. Once it
-        // wins, the frame remains in the chip until the un-raced collection below completes.
         let outcome = select(host.read(&mut host_packet), owner.wait_rx_irq());
         let outcome = if channel.at_boundary() {
             outcome.await
@@ -488,9 +430,6 @@ where
         let _awake = power::Awake::new();
         match outcome {
             Either::Second(Ok(())) => {
-                // Deliberately not raced: the IRQ has already been consumed and the frame is in
-                // the radio until it is read out. A preamble-only IRQ is reported as pending;
-                // continuous RX remains armed and the outer loop waits for the next IRQ.
                 let Some(frame) = (match owner.collect(&mut radio_frame).await {
                     Ok(frame) => frame,
                     Err(_) => {

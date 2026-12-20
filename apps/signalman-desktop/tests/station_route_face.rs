@@ -1,7 +1,3 @@
-//! The station route in the Network section: a request made through the route
-//! waits in the window, and the owner's approval there changes the cadence
-//! (station route plan, SR3).
-
 use cambium_genet_winit_host::Harness;
 use genet_probe::Selector;
 use signalman_desktop::state::{DesktopSection, DesktopState};
@@ -45,7 +41,6 @@ fn a_request_waits_in_the_window_and_approval_changes_the_cadence() {
     assert!(shows(&mut harness, "Every 5 minutes"));
     assert!(harness.resolve(&button("Approve request")).is_none());
 
-    // Two applications ask through the route; nothing changes yet.
     route.viewer("agent.one").ask(route.board(), cadence(60)).unwrap();
     route.viewer("agent.two").ask(route.board(), cadence(3600)).unwrap();
     harness.update(|state| state.apply_station_event(StationEvent::Route(RouteUpdate::Changed)));
@@ -54,7 +49,6 @@ fn a_request_waits_in_the_window_and_approval_changes_the_cadence() {
     assert!(shows(&mut harness, "agent.one asks for Board on COM7"));
     assert!(shows(&mut harness, "agent.two asks for Board on COM7"));
 
-    // Refusing one leaves the cadence alone; approving the other sets it.
     assert!(harness.click_on(&button("Refuse request 2")));
     assert_eq!(route.cadence(), Some(cadence(300)));
     assert_eq!(route.pending().len(), 1);
@@ -70,7 +64,6 @@ fn a_request_waits_in_the_window_and_approval_changes_the_cadence() {
             .as_deref()
             .is_some_and(|notice| notice.contains("every minute"))
     );
-    // The approval outlives this run.
     let again = Mounted::local("home", "COM7", root.path()).unwrap();
     assert_eq!(again.cadence(), Some(cadence(60)));
 }

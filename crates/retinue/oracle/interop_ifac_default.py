@@ -1,17 +1,3 @@
-"""IFAC default-size gate: a stock TCPServerInterface with no `ifac_size` line.
-
-Stock TCP interfaces default to 16-byte codes (TCPInterface.py 466, Reticulum.py
-1041-1042), so Retinue must join with `Ifac::for_stream`:
-  * `stream`: stock `RNS.Transport.has_path(retinue_dest)` turns true, and Retinue
-    validates both stock announces, one as large as stock sends: 484 logical bytes, 500 on
-    the wire with its 16-byte code. Stock 1.6.1 and later refuse to emit an announce that
-    would pass the MTU once a transport inserts its 16-byte id. That is 317 bytes of app
-    data unstamped, 299 when an 18-byte destination stamp rides along;
-  * `serial` (negative): Retinue attaches with 8-byte codes and stock receives its frames
-    (server rxb > 0), yet has_path stays false for 10 s and Retinue validates nothing.
-
-Run: python -u interop_ifac_default.py   (CARGO_TARGET_DIR as for the build)
-"""
 from __future__ import annotations
 
 import sys
@@ -21,9 +7,8 @@ from interop_ifac_resource import SEED, Example, free_port, start_stock_server, 
 from library_gate import payload, verdict
 
 TITLE = "IFAC DEFAULT SIZE INTEROP"
-RETINUE_SEED = bytes([0x4E] * 64)  # examples/ifac_resource.rs
+RETINUE_SEED = bytes([0x4E] * 64)
 RNS_SEED = bytes([0x5E] * 64)
-# The largest app data stock 1.6.1+ emits unstamped; a destination stamp takes 18 bytes of it.
 UNSTAMPED_LARGE_APP_DATA = 317
 STAMP_EXT = 18
 NEGATIVE_HOLD = 10.0
@@ -63,7 +48,6 @@ def peer(size: str) -> int:
                 break
             time.sleep(1.0)
         has_path = RNS.Transport.has_path(retinue_dest)
-        # Stock 1.6.1 and later count frames they drop, a bad IFAC among them, in `frxb`.
         received = server.rxb + getattr(server, "frxb", 0)
         process_code = retinue.finish(hold + 15)
 

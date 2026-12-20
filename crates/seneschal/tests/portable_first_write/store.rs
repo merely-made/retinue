@@ -1,5 +1,3 @@
-//! A fault-injecting in-memory first-write store.
-
 use seneschal::control::{FirstWriteScratch, FirstWriteStore, StageOutcome, stage_first_write};
 use seneschal::store::Slot;
 

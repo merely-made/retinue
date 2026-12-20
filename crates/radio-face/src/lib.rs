@@ -1,12 +1,6 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-//! Truthful, bounded on-device UI state for small radios.
-//!
-//! The crate combines firmware-owned [`LocalStatus`] with an optional,
-//! explicitly lossy [`HostSnapshot`]. It has no Retinue, Sennet, MeshCore, or
-//! transport domain types.
-
 #[cfg(feature = "text")]
 extern crate alloc;
 #[cfg(test)]

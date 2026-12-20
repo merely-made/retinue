@@ -1,38 +1,3 @@
-//! The encrypted token.
-//!
-//! Reticulum's token is derived from Fernet but is deliberately not Fernet: the version
-//! byte and the 8-byte timestamp are stripped, because they cost bytes and leak initiator
-//! metadata. What remains is:
-//!
-//! ```text
-//! token = IV(16) || AES-256-CBC(PKCS7(plaintext)) || HMAC-SHA256(32)
-//! ```
-//!
-//! with the HMAC covering `IV || ciphertext`.
-//!
-//! When encrypting *to an identity* (rather than over an established link) an ephemeral
-//! X25519 public key is prepended, giving the full on-wire form:
-//!
-//! ```text
-//! ephemeral_x25519_pub(32) || IV(16) || ciphertext || HMAC-SHA256(32)
-//! ```
-//!
-//! Note the ephemeral key is **not** covered by the HMAC.
-//!
-//! Keys come from:
-//!
-//! ```text
-//! derived  = HKDF-SHA256(ikm = x25519_shared, salt = identity_hash(16), info = <empty>, len = 64)
-//! sign_key = derived[0..32]     (HMAC-SHA256)
-//! enc_key  = derived[32..64]    (AES-256)
-//! ```
-//!
-//! Every line of this was settled by decrypting a real RNS 1.3.8 token: all four
-//! combinations of {AES-128, AES-256} x {sign-key-first, enc-key-first} were tried, and
-//! only AES-256 with the signing key first both authenticates and decrypts. The Beechat
-//! crate gets this right on one code path and wrong on another, so it could not be trusted
-//! here.
-
 use alloc::vec::Vec;
 
 use aes::Aes256;
@@ -51,22 +16,14 @@ type Aes256CbcEnc = cbc::Encryptor<Aes256>;
 type Aes256CbcDec = cbc::Decryptor<Aes256>;
 type HmacSha256 = Hmac<Sha256>;
 
-/// Length of the AES-CBC initialisation vector.
 pub const IV_LEN: usize = 16;
 
-/// Length of the HMAC-SHA256 tag.
 pub const MAC_LEN: usize = 32;
 
-/// Bytes a token adds on top of the padded plaintext: `IV + HMAC`.
-///
-/// RNS calls this `TOKEN_OVERHEAD` and reports 48, which agrees.
 pub const TOKEN_OVERHEAD: usize = IV_LEN + MAC_LEN;
 
-/// Total bytes the HKDF produces, split evenly into signing and encryption keys.
 pub const DERIVED_KEY_LEN: usize = 64;
 
-/// The two symmetric keys for a token, held pre-keyed: the AES key schedule and the HMAC
-/// pads are computed once, at derivation, not per packet.
 #[derive(Clone)]
 pub struct DerivedKeys {
     mac: HmacSha256,
@@ -74,9 +31,6 @@ pub struct DerivedKeys {
 }
 
 impl DerivedKeys {
-    /// Stretch an X25519 shared secret into the signing and encryption keys.
-    ///
-    /// The salt is the recipient's identity hash. The info string is empty.
     pub fn derive(shared_secret: &[u8; KEY_LEN], salt: AddressHash) -> Self {
         let hk = Hkdf::<Sha256>::new(Some(salt.as_slice()), shared_secret);
         let mut okm = [0u8; DERIVED_KEY_LEN];
@@ -91,10 +45,6 @@ impl DerivedKeys {
         }
     }
 
-    /// Encrypt, producing `IV || ciphertext || HMAC`.
-    ///
-    /// `iv` is supplied by the caller so this stays free of any RNG and reproducible in
-    /// tests. It must be fresh and unpredictable in production.
     pub fn encrypt(&self, plaintext: &[u8], iv: &[u8; IV_LEN]) -> Vec<u8> {
         let mut buf = Vec::with_capacity(IV_LEN + plaintext.len() + 16 + MAC_LEN);
         buf.extend_from_slice(iv);
@@ -102,18 +52,14 @@ impl DerivedKeys {
         self.seal_in_place(buf, iv)
     }
 
-    /// [`encrypt`](Self::encrypt), in place: the plaintext's own buffer becomes the token.
     pub fn encrypt_owned(&self, mut plaintext: Vec<u8>, iv: &[u8; IV_LEN]) -> Vec<u8> {
         plaintext.reserve_exact(IV_LEN + 16 + MAC_LEN);
         plaintext.splice(0..0, iv.iter().copied());
         self.seal_in_place(plaintext, iv)
     }
 
-    /// Encrypt `buf`, which holds `iv || plaintext`, behind its IV and append the HMAC,
-    /// using the cached key schedule and HMAC pads.
     fn seal_in_place(&self, mut buf: Vec<u8>, iv: &[u8; IV_LEN]) -> Vec<u8> {
         let len = buf.len() - IV_LEN;
-        // PKCS7 always pads, up to a whole block.
         buf.resize(IV_LEN + (len / 16 + 1) * 16, 0);
         let ct_len = Aes256CbcEnc::inner_iv_init(self.aes.clone(), iv.into())
             .encrypt_padded::<Pkcs7>(&mut buf[IV_LEN..], len)
@@ -126,9 +72,6 @@ impl DerivedKeys {
         buf
     }
 
-    /// Verify and decrypt `IV || ciphertext || HMAC`.
-    ///
-    /// The HMAC is checked before anything is decrypted, and in constant time.
     pub fn decrypt(&self, token: &[u8]) -> Result<Vec<u8>> {
         let ciphertext = self.authenticate(token)?;
         let mut buf = ciphertext.to_vec();
@@ -137,7 +80,6 @@ impl DerivedKeys {
         Ok(buf)
     }
 
-    /// [`decrypt`](Self::decrypt), in place: the token's own buffer becomes the plaintext.
     pub fn decrypt_owned(&self, mut token: Vec<u8>) -> Result<Vec<u8>> {
         let end = IV_LEN + self.authenticate(&token)?.len();
         let (iv, body) = token[..end].split_at_mut(IV_LEN);
@@ -147,7 +89,6 @@ impl DerivedKeys {
         Ok(token)
     }
 
-    /// Check the HMAC, returning the ciphertext it covers.
     fn authenticate<'a>(&self, token: &'a [u8]) -> Result<&'a [u8]> {
         if token.len() <= TOKEN_OVERHEAD {
             return Err(Error::Truncated);
@@ -165,8 +106,6 @@ impl DerivedKeys {
         Ok(ciphertext)
     }
 
-    /// Decrypt `buf` in place under `iv` with the cached key schedule, returning the
-    /// unpadded length.
     fn decrypt_block(&self, iv: &[u8], buf: &mut [u8]) -> Result<usize> {
         let iv: &[u8; IV_LEN] = iv.try_into().expect("an IV_LEN prefix");
         Aes256CbcDec::inner_iv_init(self.aes.clone(), iv.into())
@@ -176,10 +115,6 @@ impl DerivedKeys {
     }
 }
 
-/// Decrypt a token addressed to us: `ephemeral_pub(32) || IV || ciphertext || HMAC`.
-///
-/// The ephemeral public key is read off the front, ECDH'd against our X25519 secret, and
-/// the result stretched with our own identity hash as the salt.
 pub fn decrypt_to_identity(recipient: &PrivateIdentity, token: &[u8]) -> Result<Vec<u8>> {
     if token.len() < KEY_LEN + TOKEN_OVERHEAD {
         return Err(Error::Truncated);
@@ -190,24 +125,16 @@ pub fn decrypt_to_identity(recipient: &PrivateIdentity, token: &[u8]) -> Result<
     keys.decrypt(&token[KEY_LEN..])
 }
 
-/// Decrypt a token against retained ratchet secrets.
-///
-/// Ratcheted single packets carry no ratchet id. RNS therefore tries retained private
-/// ratchets until one authenticates the token. The identity hash, not the ratchet id,
-/// remains the HKDF salt. The returned id identifies the ratchet that succeeded.
 pub fn decrypt_with_ratchets<'a>(
     recipient: &PrivateIdentity,
     retained_secrets: impl IntoIterator<Item = &'a [u8; KEY_LEN]>,
     token: &[u8],
 ) -> Result<(Vec<u8>, NameHash)> {
     let (plaintext, _, secret) = trial_decrypt(recipient, retained_secrets, token)?;
-    // Only the winning epoch's public key is derived: a failed attempt costs one ECDH.
     let public = XPublicKey::from(&x25519_dalek::StaticSecret::from(*secret));
     Ok((plaintext, NameHash::of(public.as_bytes())))
 }
 
-/// Trial-decrypt `token` against `retained_secrets` in order, returning the plaintext with
-/// the index and secret of the epoch that authenticated it.
 pub(crate) fn trial_decrypt<'a>(
     recipient: &PrivateIdentity,
     retained_secrets: impl IntoIterator<Item = &'a [u8; KEY_LEN]>,
@@ -234,11 +161,6 @@ pub(crate) fn trial_decrypt<'a>(
     Err(Error::BadMac)
 }
 
-/// Encrypt a token to a peer identity, given a caller-supplied ephemeral secret and IV.
-///
-/// Both are parameters rather than generated here so this module needs no RNG and stays
-/// reproducible. In production the runtime layer must supply a fresh, unpredictable
-/// ephemeral secret for every single token: reuse destroys the security of the scheme.
 pub fn encrypt_to_identity(
     recipient: &Identity,
     ephemeral_secret: &[u8; KEY_LEN],
@@ -257,11 +179,6 @@ pub fn encrypt_to_identity(
     out
 }
 
-/// Encrypt a token to a destination's advertised ratchet public key.
-///
-/// This has the same wire layout as [`encrypt_to_identity`]. Only the X25519 peer changes:
-/// the ephemeral secret is combined with the ratchet public key, while the destination
-/// identity hash remains the HKDF salt.
 pub fn encrypt_to_ratchet(
     recipient: &Identity,
     ratchet_public: &[u8; KEY_LEN],
@@ -303,8 +220,6 @@ mod tests {
         assert_eq!(take(Probe::TokenKeying), 1);
     }
 
-    /// The cached schedules produce what keying the primitives afresh from the HKDF output
-    /// does, as the token was built before they were cached.
     #[test]
     fn cached_keys_match_freshly_keyed_primitives() {
         use aes::cipher::KeyIvInit;

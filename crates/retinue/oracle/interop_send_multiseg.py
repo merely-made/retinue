@@ -1,10 +1,3 @@
-"""R4 multi-segment SEND gate: retinue sends a 2.5 MB resource (3 segments) to RNS.
-
-The multi-megabyte done-condition, send direction. RNS receives it in RAM (ACCEPT_APP),
-reassembles all segments, and concludes COMPLETE; retinue verifies each segment's proof.
-
-Run from the oracle/ directory:  ./.venv/Scripts/python.exe -u interop_send_multiseg.py
-"""
 from __future__ import annotations
 import atexit, hashlib, re, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path

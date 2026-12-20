@@ -1,6 +1,3 @@
-//! Serial, KISS, AX.25 KISS and RNode sections (`SerialInterface.py` 76-103;
-//! `KISSInterface.py` 86-119; `AX25KISSInterface.py` 93-116; `RNodeInterface.py` 150-195).
-
 #[cfg(feature = "tulle-radio")]
 use alloc::string::String;
 use alloc::string::ToString;
@@ -53,8 +50,6 @@ pub(super) fn serial(kind: &str, keys: &Keys<'_>) -> Result<Carrier, RnsConfigEr
     }
     tnc.flow_control = keys.bool("flow_control")?.unwrap_or(false);
     if kind == "AX25KISSInterface" {
-        // RNS refuses a callsign outside 3-6 characters and its default SSID of -1
-        // (`AX25KISSInterface.py` 103-104, 136-140).
         let callsign = keys.str("callsign").unwrap_or("");
         let ssid = keys.int::<i64>("ssid")?.unwrap_or(-1);
         let ssid = u8::try_from(ssid).map_err(|_| keys.bad("ssid", &ssid.to_string()))?;
@@ -64,7 +59,6 @@ pub(super) fn serial(kind: &str, keys: &Keys<'_>) -> Result<Carrier, RnsConfigEr
         })?;
         return Ok(Carrier::Ax25Kiss { port, tnc, header });
     }
-    // KISS beacons whenever an interval is set, an unset callsign being empty.
     let beacon = keys.int::<u64>("id_interval")?.map(|secs| IdBeacon {
         callsign: keys.str("id_callsign").unwrap_or("").to_string(),
         interval: Duration::from_secs(secs),
@@ -100,7 +94,6 @@ pub(super) fn rnode(keys: &Keys<'_>) -> Result<Carrier, RnsConfigError> {
         crc: true,
     };
     let mut config = RNodeConfig::new(params);
-    // Airtime limits in percent, sent as hundredths (`RNodeInterface.py` 619-641).
     let alock = |key| {
         keys.parsed(key, |v: &str| {
             let pct = v.trim().parse::<f64>().ok()?;

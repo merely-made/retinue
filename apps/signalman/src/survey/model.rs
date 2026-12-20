@@ -1,5 +1,3 @@
-//! Survey evidence types and import limits.
-
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,14 +24,10 @@ pub enum ImportError {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TrackPoint {
-    /// Zero-based source `trkseg` identity. Coordinates are GPX WGS 84
-    /// latitude/longitude; `elevation_m` is GPX elevation in metres.
     pub track_segment: usize,
     pub latitude: f64,
     pub longitude: f64,
     pub elevation_m: Option<f64>,
-    /// The original UTC GPX text after structural validation. A later clock
-    /// join may map it to host time; it must retain this source value.
     pub source_time: Option<String>,
 }
 
@@ -44,7 +38,6 @@ pub struct SourceHash(pub [u8; 32]);
 pub struct ImportedTrack {
     pub schema_version: u8,
     pub source_hash: SourceHash,
-    /// Exact bounded GPX bytes retained as immutable source evidence.
     pub source_bytes: Vec<u8>,
     pub points: Vec<TrackPoint>,
 }
@@ -53,8 +46,6 @@ impl ImportedTrack {
     pub const SCHEMA_VERSION: u8 = 1;
 }
 
-/// Versioned, deliberately small JSON interchange for captures produced by
-/// tools outside Retinue. The `unknown` maps preserve unrecognised evidence.
 pub const CAPTURE_SCHEMA_VERSION: u8 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,7 +72,6 @@ pub struct CaptureRecord {
     pub session: Option<String>,
     pub source_uptime_ms: Option<u64>,
     pub sequence: Option<u64>,
-    /// Collection provenance only. It is never used as radio-event time.
     pub host_received_unix_ms: u64,
     pub rssi_dbm: Option<f64>,
     pub snr_db: Option<f64>,
@@ -114,7 +104,6 @@ pub struct ImportedCapture {
     pub schema_version: u8,
     pub source_format: CaptureSourceFormat,
     pub source_hash: SourceHash,
-    /// Exact bounded source bytes. Provenance, not an authentication claim.
     pub source_bytes: Vec<u8>,
     pub collector: Option<String>,
     pub records: Vec<CaptureRecord>,
@@ -142,8 +131,6 @@ pub struct ClockMapping {
 }
 
 impl ClockMapping {
-    /// Returns civil time and its configured uncertainty only for the same
-    /// observer and boot/session. A host receipt is intentionally excluded.
     pub fn map(&self, record: &CaptureRecord) -> Option<(u64, u64)> {
         if self.boot_id.is_none() && self.session.is_none()
             || self.observer != record.observer

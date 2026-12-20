@@ -1,13 +1,3 @@
-"""Pinned stock LXMF sends one opportunistic message to Outrider, then resends it.
-
-Passes only when stock itself records both sends as DELIVERED, which needs Outrider's
-proofs, and Outrider reports the resend as a duplicate rather than a second message.
-
-`OUTRIDER_SILENT_SENDER=1` keeps the sender from announcing, so its first copy arrives
-unverifiable and must stay unproved until a retry verifies. `OUTRIDER_NO_RATCHETS=1` has
-Outrider advertise no ratchet, so stock encrypts to its identity key.
-"""
-
 from __future__ import annotations
 
 import atexit
@@ -168,7 +158,6 @@ def main() -> int:
         if sent.wait(timeout=90):
             send(receiver_identity[0])
             first_delivered = delivered(messages[0])
-            # The same message again: stock re-encrypts it, so only its id repeats.
             send(receiver_identity[0])
             second_delivered = delivered(messages[1])
         try:

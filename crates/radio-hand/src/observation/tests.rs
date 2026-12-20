@@ -251,7 +251,7 @@ fn every_truncation_point_and_checksum_valid_payload_mutation_reject() {
     }
     let mut malformed = [0u8; MAX_RECORD_BYTES];
     malformed[..n].copy_from_slice(&bytes[..n]);
-    malformed[n - 4] = 0; // append one payload byte before the checksum
+    malformed[n - 4] = 0;
     malformed[4] += 1;
     let crc = crc32(&malformed[..n - 3]);
     malformed[n - 3..n + 1].copy_from_slice(&crc.to_be_bytes());
@@ -329,8 +329,6 @@ fn unknown_and_gap_roundtrip() {
 
 #[test]
 fn continuity_loss_has_an_independent_literal() {
-    // Python struct.pack big-endian fields and zlib.crc32, independent of
-    // this encoder. A loss marker asserts neither standby nor its time.
     let literal = [
         79, 1, 0, 0, 35, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 6,
         11, 3, 131, 140, 172, 49,

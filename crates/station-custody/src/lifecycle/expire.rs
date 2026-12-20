@@ -1,13 +1,3 @@
-//! `--then expire`: the evidence that the board rolled the candidate back by itself
-//! (wall_node_management D22, "Either refusal plus the restored radio").
-//!
-//! After the lifetime and margin, the tool sends the commit the board should no longer take.
-//! `InvalidCommit` means the board already rolled back; `TransactionExpired` means the
-//! candidate is past its deadline but the board has not run its expiry yet. Either way the
-//! board's `applied` line must show the profile from before the apply, and after
-//! `TransactionExpired` it is read again for a bounded time. A commit that succeeds there is
-//! a failed run: nothing expired.
-
 use std::fmt;
 use std::time::{Duration, Instant};
 
@@ -24,20 +14,15 @@ use super::{
     hex, read_applied, reserve_both, step,
 };
 
-/// How often the `applied` line is read again after `TransactionExpired`.
 const RECHECK_INTERVAL: Duration = Duration::from_millis(250);
 
-/// What showed the expiry.
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct ExpiryRecord {
-    /// The board's answer to the late commit: `InvalidCommit` or `TransactionExpired`.
     pub refusal: String,
-    /// How many times the `applied` line was read again before it showed the earlier profile.
     pub rechecks: u32,
     pub restored: bool,
 }
 
-/// What the expiry evidence needs from the run so far.
 pub(super) struct Late<'r, 'h, S, H> {
     pub state: &'r mut S,
     pub holder: &'h mut H,
@@ -46,7 +31,6 @@ pub(super) struct Late<'r, 'h, S, H> {
     pub earlier: AppliedRadio,
 }
 
-/// Wait out the candidate, send the late commit, and require the earlier radio back.
 pub(super) async fn evidence<C, S, H>(
     client: &mut ControlClient<'_, C>,
     late: Late<'_, '_, S, H>,
@@ -82,7 +66,6 @@ where
             late.receipt,
         )
         .await;
-    // Dropping the replaced token zeroes it.
     late.receipt.commit_token = CommitToken::default();
     let refusal = match answer {
         Ok(applied) => {

@@ -1,6 +1,3 @@
-//! The qualified Meshtastic T114 release: a tracked manifest pinning the vendor's file, which
-//! is downloaded on demand and is no longer in the repository (protocol_parity D5).
-
 use std::path::PathBuf;
 
 use linkboy::package::FlashPackageManifest;

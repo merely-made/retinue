@@ -1,5 +1,3 @@
-//! A small msgpack map codec, enough for the advertisement and HMU.
-
 use alloc::vec::Vec;
 
 use crate::{Error, Result};
@@ -15,7 +13,6 @@ impl MapWriter {
         out.push(0x80 | entries as u8);
         Self { out }
     }
-    /// A writer for a fixarray of `entries` values.
     pub(super) fn array(entries: usize) -> Self {
         assert!(entries < 16, "fits in a fixarray");
         Self {
@@ -23,7 +20,7 @@ impl MapWriter {
         }
     }
     pub(super) fn str_key(&mut self, k: u8) {
-        self.out.push(0xa1); // fixstr, len 1
+        self.out.push(0xa1);
         self.out.push(k);
     }
     pub(super) fn uint(&mut self, v: u64) {
@@ -43,12 +40,11 @@ impl MapWriter {
             self.out.extend_from_slice(&v.to_be_bytes());
         }
     }
-    /// The shortest form, as Python's msgpack packs: a non-negative value as an unsigned.
     pub(super) fn int(&mut self, v: i64) {
         if v >= 0 {
             self.uint(v as u64);
         } else if v >= -32 {
-            self.out.push(v as u8); // negative fixint
+            self.out.push(v as u8);
         } else if v >= i64::from(i8::MIN) {
             self.out.push(0xd0);
             self.out.push(v as u8);
@@ -120,7 +116,6 @@ impl<'a> MapReader<'a> {
     }
     pub(super) fn str_key(&mut self) -> Result<u8> {
         let t = self.byte()?;
-        // Only single-letter keys appear here.
         if (0xa1..=0xbf).contains(&t) {
             let len = (t & 0x1f) as usize;
             let s = self.take(len)?;
@@ -149,7 +144,6 @@ impl<'a> MapReader<'a> {
             _ => return Err(Error::BadRequest),
         })
     }
-    /// Any msgpack integer that fits an `i64`, in whatever width the peer chose.
     pub(super) fn int(&mut self) -> Result<i64> {
         let t = self.b.get(self.i).copied().ok_or(Error::BadRequest)?;
         if (0xcc..=0xcf).contains(&t) || t < 0x80 {
@@ -157,7 +151,7 @@ impl<'a> MapReader<'a> {
         }
         self.i += 1;
         Ok(match t {
-            0xe0..=0xff => i64::from(t as i8), // negative fixint
+            0xe0..=0xff => i64::from(t as i8),
             0xd0 => i64::from(self.byte()? as i8),
             0xd1 => i64::from(i16::from_be_bytes(self.take(2)?.try_into().expect("2"))),
             0xd2 => i64::from(i32::from_be_bytes(self.take(4)?.try_into().expect("4"))),
@@ -190,7 +184,6 @@ impl<'a> MapReader<'a> {
         self.take(len)
     }
     pub(super) fn skip_value(&mut self) -> Result<()> {
-        // Only needed if RNS adds keys we do not model; skip common scalar shapes.
         let t = self.byte()?;
         match t {
             0x00..=0x7f | 0xe0..=0xff | 0xc0 => Ok(()),

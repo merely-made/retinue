@@ -1,12 +1,6 @@
-//! Relaying announces and packets, the reverse table and the packet filter.
-
 use super::*;
 use crate::packet::MAX_HOPS;
 
-/// A transport node relays both sides of a link setup: the announce makes the route
-/// visible, the type-2 request reaches the destination, and the remembered link bridge
-/// returns its proof. This is the smallest real transport transaction, not a broadcast
-/// counter that could pass without carrying a packet.
 #[test]
 fn transport_relays_announce_request_and_proof() {
     let (mut source, mut destination) = pair();
@@ -55,9 +49,6 @@ fn transport_relays_announce_request_and_proof() {
     assert_eq!(counters.forwarded_announces, 1);
     assert_eq!(counters.forwarded_packets, 2);
 
-    // An explicit interruption reports the transit obligation without
-    // pretending to close either remote endpoint. Late link data loses its
-    // return path, while learned destination/freshness state is retained.
     let id = source.links[0].0.id();
     let late = sent(
         &source
@@ -78,9 +69,6 @@ fn transport_relays_announce_request_and_proof() {
     assert!(relay.peers().knows(destination.destination()));
 }
 
-/// A relay remembers the way back for every packet it carries, and carries the proof
-/// back once, only from the interface the packet left by, within `REVERSE_TIMEOUT`
-/// (RNS `Transport.py` 2104-2110, 863-870, 2733-2744).
 #[test]
 fn transport_carries_a_single_packet_proof_back_once() {
     const OUT: InterfaceId = IFACE + 1;
@@ -118,7 +106,6 @@ fn transport_carries_a_single_packet_proof_back_once() {
         crate::proof::proof_packet(&destination.identity, &packet.full_hash(), true)
     };
 
-    // Carried back from the egress interface, once.
     let proof = carry(&mut relay, 1, 1);
     let actions = relay.ingest(OUT, &proof, 2);
     let Some(Action::Send { interface, packet }) = actions.iter().next() else {
@@ -132,18 +119,15 @@ fn transport_carries_a_single_packet_proof_back_once() {
         "the entry was consumed"
     );
 
-    // A proof from any other interface consumes the entry without being carried.
     let proof = carry(&mut relay, 2, 4);
     assert!(relay.ingest(IFACE + 2, &proof, 5).is_empty());
     assert!(relay.ingest(OUT, &proof, 6).is_empty());
 
-    // The way back is forgotten after REVERSE_TIMEOUT.
     let proof = carry(&mut relay, 3, 10);
     assert!(relay.ingest(OUT, &proof, 10 + REVERSE_TIMEOUT).is_empty());
     assert_eq!(relay.transport_counters().forwarded_packets, 4);
 }
 
-/// The reverse table is bounded by `ROUTES`: the oldest way back gives way.
 #[test]
 fn reverse_table_is_bounded_by_routes() {
     let (_, destination) = pair();
@@ -185,8 +169,6 @@ fn reverse_table_is_bounded_by_routes() {
     assert!(sent(&relay.ingest(IFACE + 1, &proofs[2], 5)).is_some());
 }
 
-/// Two transit packets that are different are both new; the same one heard again is a
-/// loop. The window is its own two generations, not the route table's slots.
 #[test]
 fn the_transit_filter_outlasts_the_route_table() {
     let mut relay = node().with_transport_config(TransportConfig::transit());
@@ -217,8 +199,6 @@ fn the_transit_filter_outlasts_the_route_table() {
     );
 }
 
-/// A packet addressed through another transport is not this node's to handle, even when
-/// it names this node's destination: RNS filters it before dispatch.
 #[test]
 fn a_type_two_packet_for_another_transport_is_not_dispatched() {
     let (mut a, mut b) = pair();
@@ -232,8 +212,6 @@ fn a_type_two_packet_for_another_transport_is_not_dispatched() {
     assert!(sent(&b.ingest(IFACE, &request, 0)).is_some());
 }
 
-/// A leaf learns routes without relaying: it addresses its first relay and reaches a
-/// destination two relays away, yet carries nothing for anyone else.
 #[test]
 fn non_transit_sender_addresses_its_first_relay_and_forwards_nothing() {
     let (mut source, mut destination) = pair();
@@ -245,7 +223,6 @@ fn non_transit_sender_addresses_its_first_relay_and_forwards_nothing() {
         )
         .with_transport_config(TransportConfig::transit())
     };
-    // source - near - far - destination
     let mut near = transit(0x48, "near");
     let mut far = transit(0x49, "far");
 
@@ -282,7 +259,6 @@ fn non_transit_sender_addresses_its_first_relay_and_forwards_nothing() {
         )
     );
 
-    // A request naming the leaf as its transport, for a destination it has a route to.
     let mut through_source = request.clone();
     through_source.transport = Some(source.identity.hash());
     assert!(sent(&source.ingest(IFACE, &through_source, 12)).is_none());
@@ -342,9 +318,6 @@ fn transit_relay() -> Node<32, 8, 4, 4> {
     .with_transport_config(TransportConfig::transit())
 }
 
-/// RNS learns an announce heard with up to 127 wire hops (`Transport.py` 2211) but
-/// rebroadcasts only below `PATHFINDER_M` (`Transport.py` 1356): 126 goes on as 127, and 127
-/// is learned and kept.
 #[test]
 fn an_announce_is_relayed_only_below_the_hop_ceiling() {
     let (_, destination) = pair();
@@ -364,8 +337,6 @@ fn an_announce_is_relayed_only_below_the_hop_ceiling() {
     assert_eq!(relayed.hops, MAX_HOPS - 1);
 }
 
-/// A carried type-2 packet goes on only while its incremented hops stay below the ceiling,
-/// and one refused at it does not shadow a later copy in the transit filter.
 #[test]
 fn a_transport_packet_is_carried_only_below_the_hop_ceiling() {
     let (mut source, destination) = pair();

@@ -1,10 +1,3 @@
-"""Capture RESOURCE_REQ + RESOURCE_PRF: retinue sends a resource, RNS receives it.
-
-RNS is the receiver, so it emits the request and the proof, which retinue dumps. RNS's
-resource callback firing with the correct data proves retinue's sender interoperates.
-
-Run from the oracle/ directory:  ./.venv/Scripts/python.exe -u interop_resource_send.py
-"""
 from __future__ import annotations
 import atexit, re, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
@@ -61,9 +54,6 @@ def main() -> int:
         def accept_decision(resource):
             print("  RNS: resource advertised -> accepting (ACCEPT_APP = in-RAM)")
             return True
-        # ACCEPT_APP keeps the received resource in memory and delivers it to the callback,
-        # avoiding RNS's on-disk assembly path (which fought the ephemeral test config).
-        # set_resource_callback is the accept-decision hook (return True to accept).
         dest.set_link_established_callback(lambda l: (
             l.set_resource_strategy(RNS.Link.ACCEPT_APP),
             l.set_resource_callback(accept_decision),
@@ -76,7 +66,7 @@ def main() -> int:
         expected = bytes(((i * 7 + 3) & 0xff) for i in range(300))
         joined = "\n".join(lines)
         data_ok = got.get("data") == expected
-        rns_complete = got.get("status") == 6  # RNS.Resource.COMPLETE
+        rns_complete = got.get("status") == 6
         retinue_verified = "PROOF_VERIFIED" in joined
         print("\n" + "=" * 68)
         print(f"RNS received retinue's resource intact: {'PASS' if data_ok else 'FAIL'}")

@@ -1,15 +1,3 @@
-"""AX.25 gate: stock RNS AX25KISSInterface and Retinue's AX.25 carrier (`ax25_peer`) on ptys
-joined by a null-modem bridge, both as N0CALL-7.
-
-Each ignores the other's TNC parameter and READY frames, so packets flow end to end. Judged
-on stock's state: has_path, an ACTIVE link, a request answered and a Resource COMPLETE. The
-bridge records both directions: the 16 bytes after `FEND 00` in Retinue's DATA frames must
-equal stock's, which a 6-character callsign makes byte-identical despite stock's 0x20
-padding (`AX25KISSInterface.py` 286-298).
-
-    .venv/bin/python -u interop_ax25_kiss.py
-"""
-
 from __future__ import annotations
 
 import tempfile
@@ -37,7 +25,7 @@ def run() -> dict[str, bool]:
 
     stock_master, stock_port = open_pty()
     retinue_master, retinue_port = open_pty()
-    bridge = Bridge(stock_master, retinue_master)  # a2b: stock to Retinue
+    bridge = Bridge(stock_master, retinue_master)
     retinue = Retinue("ax25_peer", "serial", [
         retinue_port, "--callsign", CALLSIGN, "--ssid", str(SSID)])
     if retinue.wait_for(r"^ATTACHED", 300) is None:

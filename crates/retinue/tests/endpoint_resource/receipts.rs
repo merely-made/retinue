@@ -1,6 +1,3 @@
-//! Receipted link data: `deliver_payload` against a hand-driven responder that proves,
-//! answers, or ignores the packet.
-
 use super::*;
 
 use retinue::endpoint::{LinkDelivery, PayloadReceipt};
@@ -13,8 +10,6 @@ enum Reply {
     Ignore,
 }
 
-/// Run `deliver_payload` for `data` against a responder that accepts the link, reads the one
-/// data packet, and replies as told. Returns the receipt and the bytes the responder read.
 async fn deliver_against(data: &[u8], reply: Reply) -> (PayloadReceipt, Vec<u8>) {
     let server = PrivateIdentity::from_secret_bytes(&[0x71; 64]);
     let client = Endpoint::with_network_stamp_policy(

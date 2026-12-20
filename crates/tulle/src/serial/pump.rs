@@ -1,5 +1,3 @@
-//! The pump task that owns the serial handle and the RNode state machine.
-
 use std::io;
 use std::time::Duration;
 
@@ -12,11 +10,8 @@ use crate::link::{RadioLink, Received, SendOutcome};
 use crate::modem::ModemError;
 use crate::rnode::{RNode, Telemetry};
 
-/// How long the detach handshake may take before the port is abandoned.
 pub(super) const DETACH_GRACE: Duration = Duration::from_secs(1);
 
-/// How long one write may block (a TCP peer that stopped reading) before the port is failed
-/// for a reopen, so neither traffic nor shutdown waits on the OS to drop the socket.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub(super) struct TxRequest {
@@ -25,8 +20,6 @@ pub(super) struct TxRequest {
     pub(super) done: oneshot::Sender<Result<Duration, TransmitError>>,
 }
 
-/// The pump's ends of the channels it shares with its
-/// [`RNodeSerialLink`](super::RNodeSerialLink), kept across reopened ports.
 pub(super) struct PumpChannels {
     pub(super) tx_rx: mpsc::Receiver<TxRequest>,
     pub(super) rx_tx: mpsc::Sender<Received>,
@@ -34,12 +27,10 @@ pub(super) struct PumpChannels {
     pub(super) error_tx: mpsc::Sender<Vec<u8>>,
     pub(super) telemetry_tx: watch::Sender<Telemetry>,
     pub(super) shutdown: oneshot::Receiver<()>,
-    /// A frame taken from `tx_rx` and not yet answered.
     pub(super) pending: Option<TxRequest>,
 }
 
 impl PumpChannels {
-    /// Answer the frame in hand, if any, with `error`.
     pub(super) fn fail_pending(&mut self, error: TransmitError) {
         if let Some(request) = self.pending.take() {
             let _ = request.done.send(Err(error));
@@ -47,8 +38,6 @@ impl PumpChannels {
     }
 }
 
-/// Run one open port. `Ok` means stop for good: shutdown, or nobody left to deliver to.
-/// `Err` is a port or device failure that a supervisor may answer by reopening.
 pub(super) async fn run_pump<T>(
     mut io: T,
     link: &mut RadioLink<RNode>,
@@ -71,8 +60,6 @@ where
     let mut last_write = Instant::now();
     link.modem_mut().start();
     flush_modem(&mut io, link, &mut last_write).await?;
-    // The detect wait runs from the first probe on this port until any DETECT answer; a
-    // re-init clears the modem's flag but not the port's proof of a live device.
     let probed_at = Instant::now();
     let mut answered = false;
     let mut next_init = probed_at + config.init_retry;
@@ -90,8 +77,6 @@ where
             }
         }
 
-        // The device's own complaints. Dropped rather than blocking the pump
-        // if nobody is draining them: diagnostics must never stall traffic.
         if let Some(error) = link.modem_mut().take_last_error() {
             let _ = ch.error_tx.try_send(error);
         }
@@ -195,8 +180,6 @@ where
         } else if ch.pending.is_some() {
             next_tx
         } else {
-            // A bounded wake keeps status/event draining prompt even on serial drivers that
-            // do not produce a readiness edge for modem-control changes.
             Instant::now() + Duration::from_millis(250)
         };
         let wake = config
@@ -206,7 +189,6 @@ where
         tokio::select! {
             biased;
             _ = &mut ch.shutdown => {
-                // The detach handshake, best effort: the port may be gone or wedged.
                 link.modem_mut().leave();
                 let detach = flush_modem(&mut io, link, &mut last_write);
                 let _ = tokio::time::timeout(DETACH_GRACE, detach).await;

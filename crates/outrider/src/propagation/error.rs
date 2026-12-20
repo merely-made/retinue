@@ -1,5 +1,3 @@
-//! The propagation error vocabulary.
-
 use retinue::hash::AddressHash;
 
 use crate::codec::CodecError;

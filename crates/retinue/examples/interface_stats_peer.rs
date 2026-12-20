@@ -1,10 +1,3 @@
-//! Print per-interface statistics as JSON, for `oracle/interop_interface_stats.py`.
-//!
-//! Listens on 127.0.0.1 with IFAC from `RETINUE_IFAC=network_name,passphrase` and prints
-//! `LISTENING <port>` and `UP <identity>`. Commands on stdin, one per line:
-//! - `announce`: announce this peer's destination once, printing `ANNOUNCED <dest>`;
-//! - `stats`: one `STATS <id> <json>` line per attached interface, then `END`.
-
 #[path = "support/stock.rs"]
 mod stock;
 

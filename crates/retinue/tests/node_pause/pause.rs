@@ -213,8 +213,6 @@ fn dropped_final_proof_keeps_sender_busy_and_poll_retries() {
         Err(PauseBlocked::ActiveResources { outbound: 1, .. })
     ));
 
-    // Every part went out, so the retry asks the receiver's cache for the proof rather
-    // than re-offering the resource.
     let retry_at = a.resource_deadline().expect("the proof wait runs");
     let retry = a.poll(retry_at, IFACE, None);
     assert_eq!(retry.overflowed(), 0);

@@ -1,11 +1,3 @@
-//! The board-loop glue, pinned as a press-and-time sequence per board.
-//!
-//! `PreLift` transcribes the glue each firmware's `ui.rs` `screen_task` ran
-//! before Ruling 33 (heltec-v4-phy and t114-phy at retinue `5af9b44`; the two
-//! loops are identical apart from the panel). `embassy_time::Instant` becomes a
-//! millisecond clock; `Instant::elapsed().as_secs()` becomes `(now - at) / 1000`.
-//! The expected sequences below were printed from `PreLift` before the lift.
-
 use embedded_graphics::{
     Pixel,
     draw_target::DrawTarget,
@@ -25,7 +17,6 @@ enum Event {
     Tick,
 }
 
-/// What one loop iteration left behind: the frame it drew (if any) and the state.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Step {
     drawn: Option<Screen>,
@@ -59,7 +50,6 @@ fn on(value: bool) -> &'static str {
     if value { "on" } else { "off" }
 }
 
-/// The board's frame buffer reduced to a digest of lit pixels.
 struct Frame {
     size: Size,
     lit: Vec<bool>,
@@ -110,7 +100,6 @@ impl DrawTarget for Frame {
     }
 }
 
-/// Both boards' theme (V4 `ui.rs:336`, T114 `ui.rs:358`).
 const THEME: Theme<BinaryColor> = Theme::new(
     BinaryColor::Off,
     BinaryColor::On,
@@ -124,7 +113,6 @@ fn draw(surface: Surface, screen: Screen, local: &LocalStatus, host: Option<&Hos
     frame.digest()
 }
 
-/// The pre-lift glue, line for line from the firmware loop.
 struct PreLift {
     surface: Surface,
     controller: Controller,
@@ -244,7 +232,6 @@ impl PreLift {
     }
 }
 
-/// The firmware loops after the lift: the same branches over [`BoardState`].
 struct PostLift {
     surface: Surface,
     face: BoardState<u64>,
@@ -365,42 +352,40 @@ fn host(valid_for_secs: u16) -> HostSnapshot {
     }
 }
 
-/// Boot, a named host that expires mid-sequence, pages, the one-button menu,
-/// display off and wake, status while dark, and a fault that forces the panel on.
 fn script() -> Vec<(u64, Event)> {
     use InputEvent::{ALong, AShort};
     vec![
         (700, Event::Status(status())),
         (1_700, Event::Tick),
         (2_000, Event::Host(host(5))),
-        (2_500, Event::Press(AShort)), // power: WAKE BUTTON
-        (3_000, Event::Press(AShort)), // radio
-        (3_200, Event::Press(AShort)), // traffic
-        (3_400, Event::Press(AShort)), // identity (host named)
-        (3_600, Event::Press(AShort)), // links
+        (2_500, Event::Press(AShort)),
+        (3_000, Event::Press(AShort)),
+        (3_200, Event::Press(AShort)),
+        (3_400, Event::Press(AShort)),
+        (3_600, Event::Press(AShort)),
         (4_000, Event::Tick),
-        (6_999, Event::Tick),             // host 4.999 s old: still fresh
-        (7_000, Event::Tick),             // 5 s: expired, links falls back
-        (7_200, Event::Press(AShort)),    // four pages again
-        (7_400, Event::Press(ALong)),     // menu
-        (7_600, Event::Press(AShort)),    // detail
-        (7_800, Event::Press(AShort)),    // display off
-        (8_000, Event::Press(ALong)),     // select: display off
-        (8_500, Event::Status(status())), // dark: panel stays off
+        (6_999, Event::Tick),
+        (7_000, Event::Tick),
+        (7_200, Event::Press(AShort)),
+        (7_400, Event::Press(ALong)),
+        (7_600, Event::Press(AShort)),
+        (7_800, Event::Press(AShort)),
+        (8_000, Event::Press(ALong)),
+        (8_500, Event::Status(status())),
         (9_000, Event::Tick),
-        (9_500, Event::Host(host(15))), // dark: no frame
-        (10_000, Event::Press(AShort)), // wake, consumed
+        (9_500, Event::Host(host(15))),
+        (10_000, Event::Press(AShort)),
         (10_200, Event::Press(AShort)),
         (11_000, Event::Status(faulted())),
-        (11_200, Event::Press(AShort)), // fault preempts
+        (11_200, Event::Press(AShort)),
         (12_000, Event::Tick),
         (12_500, Event::Status(status())),
-        (13_000, Event::Press(ALong)), // menu
+        (13_000, Event::Press(ALong)),
         (13_200, Event::Press(AShort)),
-        (13_400, Event::Press(AShort)), // verify (host named)
+        (13_400, Event::Press(AShort)),
         (13_800, Event::Press(ALong)),
-        (14_000, Event::Press(AShort)), // any key leaves verify
-        (25_000, Event::Tick),          // host 15.5 s old: expired
+        (14_000, Event::Press(AShort)),
+        (25_000, Event::Tick),
     ]
 }
 
@@ -433,7 +418,6 @@ fn pinned(v4: &[Step], t114: &[Step]) {
     assert_eq!(digests, EXPECTED_DIGESTS, "frames (V4, T114)");
 }
 
-/// State and screen per step, the same on both boards.
 const EXPECTED: &[&str] = &[
     "drawn=Page(Status) action=- panel=on display_on=true wake=Radio host=none up=0",
     "drawn=Page(Status) action=- panel=on display_on=true wake=Radio host=none up=1",
@@ -468,7 +452,6 @@ const EXPECTED: &[&str] = &[
     "drawn=Page(Traffic) action=- panel=on display_on=true wake=Button host=none up=25",
 ];
 
-/// Frame digests per step: V4 OLED, then T114 TFT.
 const EXPECTED_DIGESTS: &[(Option<u64>, Option<u64>)] = &[
     (Some(18160049952021323517), Some(9124544534308506245)),
     (Some(13314275593380650464), Some(12613246436175619404)),

@@ -1,5 +1,3 @@
-//! Text messages and saved contacts.
-
 use signalman::message::{MessageEvent, MessageId, MessagePeer, QueuedReason};
 
 use crate::messages::MessageStore;
@@ -73,7 +71,6 @@ impl DesktopState {
         }
     }
 
-    /// A Comms view over the same journal and attended station handoff.
     pub fn comms(
         &self,
     ) -> Result<signalman::comms_adapter::comms::Comms, signalman::comms_adapter::comms::AdapterError>
@@ -217,8 +214,6 @@ impl DesktopState {
         })();
         match result {
             Ok(settings) => {
-                // Retire the previous inactive handle so the replacement can
-                // acquire the same journal's exclusive file lock on reconnect.
                 self.companion_comms
                     .retain(|(kind, _)| *kind != self.message_protocol);
                 self.companion_settings.push(settings.clone());
@@ -319,8 +314,6 @@ impl DesktopState {
         .diagnostics()
     }
 
-    /// Resume durable intents after station progress. Waiting-for-peer work
-    /// retries only after a matching peer observation (or a fresh connection).
     pub fn dispatch_queued_messages(&mut self, peer: Option<MessagePeer>) {
         let (Some(sender), Some(local)) = (&self.station_sender, self.message_local) else {
             return;

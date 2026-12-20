@@ -1,9 +1,3 @@
-"""Capture stock RNS 1.6 stamped announces, path requests and embedded-key values.
-
-Only an isolated, interface-free Reticulum instance is created. Retain public wire
-bytes and public ephemeral keys, never the generated private key material.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -14,6 +8,12 @@ import tempfile
 
 import RNS
 from RNS import Stamps
+
+CLI_DESCRIPTION = """Capture stock RNS 1.6 stamped announces, path requests and embedded-key values.
+
+Only an isolated, interface-free Reticulum instance is created. Retain public wire
+bytes and public ephemeral keys, never the generated private key material.
+"""
 
 
 def capture(root: Path) -> dict:
@@ -66,7 +66,7 @@ def capture(root: Path) -> dict:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)

@@ -1,5 +1,3 @@
-//! LXMF delivery destination and announce conventions.
-
 use std::io::Cursor;
 
 use crate::stamp::StampCost;
@@ -11,26 +9,12 @@ use rmpv::Value;
 
 pub const DEFAULT_MAX_ANNOUNCE_BYTES: usize = 1024;
 
-/// The application data carried by an `lxmf.delivery` announce.
-///
-/// The wire value is `[display_name, stamp_cost, supported_features]`, each of the first two
-/// nil when absent, with the name as MessagePack binary (`LXMRouter.py` 1042-1058). Stock
-/// emits it whenever it announces through its router. Older senders emitted only the first
-/// two, and before that a bare UTF-8 name, which still decodes, with no cost.
-///
-/// We always declare an empty feature list: stock reads an absent or nil list as compression
-/// (`SF_COMPRESSION`) supported, and outrider implements none. With neither a name nor a cost
-/// there is nothing to say, so the app data is empty.
-///
-/// Costs use stock's 1/256 grid and global cap of 100. A zero cost means none.
-/// LXMF 1.3 appends the exact cost after the rounded-up legacy integer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DeliveryAnnounce {
     pub display_name: Option<Vec<u8>>,
     pub stamp_cost: Option<StampCost>,
 }
 
-/// The largest finite cost stock can search for.
 pub const MAX_STAMP_COST: StampCost = StampCost::MAX;
 
 fn normalize_cost(cost: &Value) -> Option<StampCost> {
@@ -83,15 +67,6 @@ impl DeliveryAnnounce {
         Self::decode_bounded(encoded, DEFAULT_MAX_ANNOUNCE_BYTES)
     }
 
-    /// Decode as stock's `display_name_from_app_data` and `stamp_cost_from_app_data` do
-    /// (`LXMF.py` 152-186): an array marker selects the structured form, anything else is
-    /// a legacy UTF-8 name with no cost. A name that is not UTF-8 binary reads as absent;
-    /// NULs and surrounding whitespace are stripped from one that is. A cost that is not an
-    /// finite integer or float reads as absent. The fourth element, when numeric,
-    /// supersedes the second element as in LXMF 1.3.
-    ///
-    /// Any app data reads as some delivery announce, so decode only what an `lxmf.delivery`
-    /// destination announced, as stock's handler filters by aspect (`Handlers.py` 8-12).
     pub fn decode_bounded(encoded: &[u8], max_bytes: usize) -> Result<Self, AnnounceError> {
         if encoded.len() > max_bytes {
             return Err(AnnounceError::TooLarge);
@@ -122,8 +97,6 @@ impl DeliveryAnnounce {
                 .map(|name| name.replace('\0', "").trim().as_bytes().to_vec()),
             _ => None,
         };
-        // LXMF 1.3's transition announces append the exact fractional cost; the
-        // second element is its rounded-up legacy fallback.
         let cost = match parts.get(3) {
             Some(value @ (Value::Integer(_) | Value::F32(_) | Value::F64(_))) => Some(value),
             _ => parts.get(1),
@@ -154,41 +127,10 @@ pub fn delivery_destination(identity: &Identity) -> AddressHash {
     delivery_name().destination_hash(identity)
 }
 
-/// Resolve a message source's identity, asking the network for it when we do not have it.
-///
-/// A message is only verifiable if we hold the sender's keys, and we hold them only from an
-/// announce. Nothing obliges a sender to announce before it sends, so a first message from a
-/// stranger is unverifiable through no fault of theirs.
-///
-/// Refusing it is still right: an unverified message must not be delivered. Refusing
-/// *silently* is what was wrong, because it made the refusal permanent — every retry hit the
-/// same wall, and from the sender's side the recipient simply never answered. Found against
-/// MeshChatX 2.0.1 driving a board on the RNode channel: it sent three times, and all three
-/// arrived intact and were dropped.
-///
-/// So a refusal now asks. A path request for the source's delivery destination is answered
-/// with an announce, an announce carries the identity, and the sender's next retry verifies.
-/// The request is rate-limited per destination inside `retinue`, so a peer sending traffic we
-/// cannot verify cannot make us broadcast once per packet.
 pub fn resolve_source(endpoint: &Endpoint, source: AddressHash) -> Option<Identity> {
     resolve_source_with_link(endpoint, source, None)
 }
 
-/// Resolve a message source, accepting an identity the sender proved on the link it opened.
-///
-/// `identified` is what the peer signed as part of link setup, so it is *stronger* evidence
-/// than an announce: an announce says some destination exists somewhere, while this is the
-/// peer on the other end of this link saying who it is. It is still only accepted when it
-/// derives to the exact delivery destination the message names as its source, because
-/// IDENTIFY proves who the peer is and says nothing about who the payload claims to be from.
-///
-/// This is what closes the case the path request could not. A path request only helps if the
-/// sender answers it, and a client with transport disabled may simply not.
-///
-/// The accepted identity is deliberately NOT written into the address book: an IDENTIFY is
-/// not an announce — it carries no app_data, no stamp cost, and no claim of reachability —
-/// so it authenticates this session and nothing beyond it. The same sender on a new link
-/// without an IDENTIFY starts over.
 pub fn resolve_source_with_link(
     endpoint: &Endpoint,
     source: AddressHash,
@@ -223,8 +165,6 @@ mod tests {
 
     #[test]
     fn stock_1_1_1_three_element_announce_decodes() {
-        // Captured from stock LXMF 1.1.1: [b"Stock Receiver", 8, [0]]. The trailing [0]
-        // declares compression support; we read the name and cost and ignore it.
         let captured = hex::decode("93c40e53746f636b205265636569766572089100").unwrap();
         let announce = DeliveryAnnounce::decode(&captured).unwrap();
         assert_eq!(
@@ -236,7 +176,6 @@ mod tests {
 
     #[test]
     fn stock_1_1_1_nil_stamp_cost_announce_decodes() {
-        // [b"Stock Opportunistic Receiver", nil, [0]], captured from stock LXMF 1.1.1.
         let captured =
             hex::decode("93c41c53746f636b204f70706f7274756e6973746963205265636569766572c09100")
                 .unwrap();
@@ -244,9 +183,6 @@ mod tests {
         assert_eq!(announce.stamp_cost, None);
     }
 
-    /// The bug this guards against is the one that broke us: LXMF 1.1.1 appended a third
-    /// element and a `!= 2` length check refused every stock announce, so outrider never
-    /// learned any sender's keys. Stock parses a four-element announce happily; so do we.
     #[test]
     fn announces_longer_than_we_understand_are_accepted() {
         let future = hex::decode("94c4014e089100 63".replace(' ', "").as_str()).unwrap();
@@ -255,8 +191,6 @@ mod tests {
         assert_eq!(announce.stamp_cost, Some(StampCost::from_integer(99)));
     }
 
-    /// Outrider implements no compression. An empty feature list is the only encoding that
-    /// says so: stock reads both an absent list and a nil list as compression *supported*.
     #[test]
     fn we_declare_an_empty_feature_list() {
         let encoded = DeliveryAnnounce {
@@ -277,7 +211,6 @@ mod tests {
         );
     }
 
-    /// What we emit must survive our own decoder, feature list and all.
     #[test]
     fn our_own_announce_round_trips() {
         let announce = DeliveryAnnounce {
@@ -316,8 +249,6 @@ mod tests {
         );
     }
 
-    /// Stock reads a name it cannot decode as absent and still takes the cost; a peer whose
-    /// announce has an odd name stays reachable, and stamped.
     #[test]
     fn odd_names_and_costs_read_as_absent() {
         let decode = |bytes: &[u8]| DeliveryAnnounce::decode(bytes).unwrap();
@@ -331,8 +262,6 @@ mod tests {
         assert_eq!(decode(&[0xff, 0xfe]), DeliveryAnnounce::default());
     }
 
-    /// What stock's router announces for a destination registered without a name:
-    /// `[nil, 8, [0]]`. The cost must survive, or a stamped send goes out unstamped.
     #[test]
     fn a_nameless_stock_announce_keeps_its_cost() {
         let captured = hex::decode("93c0089100").unwrap();

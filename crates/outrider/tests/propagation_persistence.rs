@@ -82,7 +82,6 @@ fn sealed(
     .unwrap()
 }
 
-/// One message per fetch. Retaining keeps this test on the node's explicit `haves` path.
 fn policy(retain_on_node: bool) -> FetchPolicy {
     FetchPolicy {
         max_messages: 1,

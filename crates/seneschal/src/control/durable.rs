@@ -1,8 +1,3 @@
-//! WN1's bounded, board-independent durable configuration transaction journal.
-//!
-//! The public facade is deliberately small. `model` owns state transitions and
-//! `codec` owns bytes over the existing CRC-protected A/B records.
-
 mod model;
 
 pub use model::{

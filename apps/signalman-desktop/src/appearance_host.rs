@@ -1,5 +1,3 @@
-//! Native seams for the embedded shared editor, over Signalman's existing host.
-
 use crate::{
     DesktopState,
     views::{Child, Logic},
@@ -51,12 +49,8 @@ pub fn after_dispatch_with_exporter(
     ctx.runner.update(|state| {
         state.appearance.commit_requested();
         if state.appearance.editor_open {
-            // Protect the current application owners before the shared helper
-            // processes an explicit export and its destination/replacement.
             protect_owned_exports(state);
             sync_and_export(&mut state.appearance.workshop, &mut destination);
-            // Signalman decides whether a workshop exit closes this embedded
-            // surface or completes a pending application-close request.
             close = crate::appearance_view::sync_editor(state);
         }
     });

@@ -1,9 +1,3 @@
-//! Normal-runtime bench for the V4's public control-status diagnostic.
-//!
-//! The result is intentionally displayed as `auth=diagnostic-only`. It is not
-//! a controller authentication result and this binary has no first-owner,
-//! claim, or signing path.
-
 use postilion::control::status::{
     UsbControlStatusConfig, UsbControlStatusTransport, validate_diagnostic_status,
 };

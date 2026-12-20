@@ -1,6 +1,3 @@
-//! A propagation node's state and policy: the store, who may fetch, which stamps are
-//! admitted, and who is throttled.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
@@ -13,34 +10,18 @@ use super::{
     PropagationAnnounce, PropagationCosts, PropagationEntry, PropagationStore, ServedFetch,
 };
 
-/// How long an identified sender of a bad stamp is refused (`LXMRouter.py` 67, 2515-2523).
 pub const STAMP_THROTTLE: Duration = Duration::from_secs(180);
-/// How long a node keeps a silent client link (`LXMRouter.py` 40, 978).
 pub const LINK_MAX_INACTIVITY: Duration = Duration::from_secs(3 * 60);
 
-/// What a node admits and whom it serves.
 #[derive(Clone, Debug)]
 pub struct NodePolicy {
-    /// The announced costs. A stamp worth at least `propagation - flexibility` is
-    /// admitted (`LXMRouter.py` 2311, 2483).
     pub costs: PropagationCosts,
-    /// The largest submission, refused at its advertisement before any transfer
-    /// (`LXMRouter.py` 2289-2292). A [`PropagationNode`] lowers it to what its store
-    /// admits.
     pub max_transfer_bytes: usize,
-    /// When set, only these identity hashes may fetch; others get 0xf1
-    /// (`LXMRouter.py` 465-484, 1480-1492).
     pub allowed: Option<HashSet<[u8; 16]>>,
-    /// How long a client link may stay silent before the node drops it.
     pub link_idle: Duration,
 }
 
 impl NodePolicy {
-    /// The policy a node announcing `announce` enforces: its costs, and its sync limit
-    /// as the transfer ceiling, as stock checks a submission against what it announced.
-    /// Announce [`PropagationStoreLimits::announced_limit_kb`] so the two agree.
-    ///
-    /// [`PropagationStoreLimits::announced_limit_kb`]: super::PropagationStoreLimits::announced_limit_kb
     pub fn from_announce(announce: &PropagationAnnounce) -> Self {
         Self {
             costs: announce.costs.clone(),
@@ -51,7 +32,6 @@ impl NodePolicy {
     }
 
     pub fn stamp_floor(&self) -> StampCost {
-        // Stock subtracts raw flexibility before quantizing the resulting target.
         let floor = (self.costs.propagation.to_f64() - self.costs.flexibility.to_f64()).max(0.0);
         StampCost::from_f64(floor).unwrap_or(StampCost::MAX)
     }
@@ -63,7 +43,6 @@ impl NodePolicy {
     }
 }
 
-/// A propagation node shared by its link tasks. Locks are held only between awaits.
 #[derive(Debug)]
 pub struct PropagationNode {
     policy: NodePolicy,
@@ -72,8 +51,6 @@ pub struct PropagationNode {
 }
 
 impl PropagationNode {
-    /// A node whose transfer ceiling is at most what `store` admits, so a submission it
-    /// proves is one it stores.
     pub fn new(store: PropagationStore, mut policy: NodePolicy) -> Self {
         policy.max_transfer_bytes = policy
             .max_transfer_bytes
@@ -89,7 +66,6 @@ impl PropagationNode {
         &self.policy
     }
 
-    /// The store, for snapshots and inspection.
     pub fn store(&self) -> MutexGuard<'_, PropagationStore> {
         self.store
             .lock()
@@ -102,8 +78,6 @@ impl PropagationNode {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// Whether `identity_hash` sent a bad stamp within [`STAMP_THROTTLE`]. Stock refuses
-    /// a throttled peer's sync offers (`LXMRouter.py` 2354-2358), not client submissions.
     pub fn is_throttled(&self, identity_hash: &[u8; 16], now: f64) -> bool {
         let mut throttled = self.throttled.lock().unwrap_or_else(|p| p.into_inner());
         throttled.retain(|_, until| *until > now);
@@ -116,8 +90,6 @@ impl PropagationNode {
         throttled.insert(identity_hash, now + STAMP_THROTTLE.as_secs_f64());
     }
 
-    /// Answer one `/get` for `destination`, recording what was offered, acknowledged and
-    /// served. An acknowledgement-only request answers `[]`.
     pub(super) fn answer_get(
         &self,
         destination: [u8; 16],
@@ -155,8 +127,6 @@ impl PropagationNode {
     }
 }
 
-/// Score each entry's stamp and keep those at or above `floor`, with their values.
-/// Seconds of CPU for a large batch, so hosts run it off the executor.
 pub(super) fn score_stamps(
     entries: Vec<PropagationEntry>,
     floor: StampCost,

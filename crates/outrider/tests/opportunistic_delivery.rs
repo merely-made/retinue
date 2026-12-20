@@ -150,8 +150,6 @@ async fn opportunistic_delivery_crosses_a_transport_node() {
     assert_eq!(hub.routing_counters().forwarded_packets, 1);
 }
 
-/// Sign `payload` and send it as one single packet, keeping the receipt that learns of the
-/// proof.
 fn send_single(
     sender: &Endpoint,
     identity: &PrivateIdentity,
@@ -187,9 +185,6 @@ async fn receive(
     )
 }
 
-/// Stock proves what it receives, so its sender stops retrying, and drops the retries that
-/// still come (`LXMRouter.py` 1975-1996). A retry is re-encrypted, so only the message id
-/// can tell it is one.
 #[tokio::test]
 async fn a_verified_packet_is_proved_and_its_retry_is_a_proved_duplicate() {
     let sender_identity = PrivateIdentity::from_secret_bytes(&[0x71; 64]);
@@ -232,8 +227,6 @@ async fn a_verified_packet_is_proved_and_its_retry_is_a_proved_duplicate() {
     ));
 }
 
-/// A message from a sender we hold no keys for is handed over unverified and left unproved,
-/// so the sender retries while our path request fetches its announce. The retry verifies.
 #[tokio::test]
 async fn an_unknown_source_is_returned_unproved_until_it_verifies() {
     let sender_identity = PrivateIdentity::from_secret_bytes(&[0x73; 64]);
@@ -245,7 +238,6 @@ async fn an_unknown_source_is_returned_unproved_until_it_verifies() {
         PrivateIdentity::from_secret_bytes(&[0x74; 64]),
         retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
     );
-    // Registered before any interface, so its announce reaches nobody.
     register_opportunistic(&sender, &DeliveryAnnounce::named(b"Stranger"), ratchets()).unwrap();
     connect(&sender, &receiver, LossModel::new(73), LossModel::new(74));
     let receiver_destination =
@@ -266,7 +258,6 @@ async fn an_unknown_source_is_returned_unproved_until_it_verifies() {
         "an unverified message is not proved"
     );
 
-    // The path request is answered with the sender's announce; the held copy now verifies.
     let learned = tokio::time::timeout(Duration::from_secs(5), receiver.next_announcement())
         .await
         .expect("the path request was answered")
@@ -287,8 +278,6 @@ async fn an_unknown_source_is_returned_unproved_until_it_verifies() {
     ));
 }
 
-/// Stock enforces ratchets only when asked (`LXMRouter.py` 103, 370-371): a destination
-/// without them, or a sender that knew none, uses the identity key.
 #[tokio::test]
 async fn an_unratcheted_packet_is_accepted() {
     let sender_identity = PrivateIdentity::from_secret_bytes(&[0x75; 64]);

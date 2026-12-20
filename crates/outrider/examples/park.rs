@@ -1,17 +1,3 @@
-//! One person, one radio: LXMF chat over either board personality.
-//!
-//! ```text
-//! park PORT [NAME] [BW_KHZ] [phy|rnode]
-//! ```
-//!
-//! This was the first consumer of everything below it, and consumers are what reveal what a
-//! shared host library has to expose. That job is done: what it revealed now lives in
-//! [`postilion`], and the operator's side of it in `signalman`. What remains here is the
-//! example it always should have been — the shortest honest demonstration that outrider's
-//! delivery works over a real radio — and the bench harness that drives it by name.
-//!
-//! For the operator-facing tool, run `signalman` instead. It takes the same arguments.
-
 use std::io::{BufRead, Write};
 use std::time::Duration;
 
@@ -19,11 +5,8 @@ use postilion::{Event, Radio, Sent, Station, StationConfig};
 use retinue::identity::{IDENTITY_LEN, PrivateIdentity};
 use zeroize::Zeroize;
 
-/// How long a send waits for a recipient who has not announced yet.
 const PATIENCE: Duration = Duration::from_secs(75);
 
-/// The bench example receives its identity from the authority that invokes it.
-/// It intentionally does not mint or write a station account file.
 fn station_identity_from_env() -> Result<PrivateIdentity, Box<dyn std::error::Error>> {
     let encoded = std::env::var("SIGNALMAN_STATION_SECRET_HEX").map_err(|_| {
         std::io::Error::new(
@@ -144,8 +127,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    // Stdin ending is not the radio ending: a piped script should leave a node still
-    // announcing and still receiving. Only /quit and Ctrl-C stop it.
     println!("(no more input; still listening, Ctrl-C to stop)");
     let _ = tokio::signal::ctrl_c().await;
     Ok(())

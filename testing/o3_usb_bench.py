@@ -1,9 +1,3 @@
-"""Bounded observation and synthetic RF bench for two already-flashed boards.
-
-This runner copies the T114's exact PHY definition into the V4's runtime
-configuration, then uses observation and synthetic TX commands. It does not
-change persisted settings or the region selection.
-"""
 from __future__ import annotations
 
 import argparse
@@ -16,6 +10,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import serial
+
+CLI_DESCRIPTION = """Bounded observation and synthetic RF bench for two already-flashed boards.
+
+This runner copies the T114's exact PHY definition into the V4's runtime
+configuration, then uses observation and synthetic TX commands. It does not
+change persisted settings or the region selection.
+"""
 
 CMD_TX = 0x01
 EVENT_RX = 0x81
@@ -270,7 +271,7 @@ def discovery(port: Port, request_id: int) -> tuple[dict, int]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("--t114", default="COM10")
     parser.add_argument("--v4", default="COM6")
     parser.add_argument("--baud", type=int, default=115200)
@@ -308,7 +309,6 @@ def main() -> int:
         if not any(event == {"kind": "config", "status": 0} for event in events):
             raise RuntimeError("V4 did not accept the exact T114 runtime PHY")
         report["scenarios"].append({"name": "v4_runtime_phy", "config": config.hex()})
-        # Send six baseline packets while the T114 handle is closed, then reconnect and drain.
         t114.close(); t114 = None
         baseline = [tx(v4, i, f"o3-baseline-{i}".encode()) for i in range(6)]
         t114 = Port(args.t114, args.baud, transcript)
@@ -334,7 +334,6 @@ def main() -> int:
                 cursor_after = records[-1]["next"]
             report["parsed_records"].extend(records)
             report["scenarios"].append({"name": "normal_packet", "index": i, "tx": normal[-1], "records": len(records)})
-        # Pressure is deliberately bounded and records bytes without interpreting the result as a backpressure proof.
         sent_pressure = 0
         pressure_deadline = time.monotonic() + 5.0
         for i in range(256):

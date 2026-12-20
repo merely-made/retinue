@@ -1,16 +1,8 @@
-//! Allocation-free, overwrite-on-full observation recording.
-//!
-//! This recorder is deliberately a radio-free primitive.  The radio owner calls
-//! [`ObservationRecorder::record`] at its own transitions; diagnostic callers
-//! borrow a read-only [`ObservationDrain`].  Draining does not acknowledge,
-//! erase, or otherwise alter retained observations.
-
 use super::{
     EncodeError, MAX_RECORD_BYTES, ObservationEvent, ObservationGap, ObservationKind,
     ObservationRecord,
 };
 
-/// Fixed diagnostics retained by one recorder instance.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct RecorderStats {
     pub recorded: u64,
@@ -18,7 +10,6 @@ pub struct RecorderStats {
     pub encode_failed: u64,
 }
 
-/// Bounds captured when a drain begins.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SnapshotBounds {
     pub boot_id: u64,
@@ -26,7 +17,6 @@ pub struct SnapshotBounds {
     pub newest_available: Option<u64>,
 }
 
-/// A read-only request for observations after one event sequence number.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CursorRequest {
     pub boot_id: u64,
@@ -59,10 +49,6 @@ pub enum CursorError {
     },
 }
 
-/// A const-capacity, RAM-only event ring.
-///
-/// A full ring overwrites its oldest event.  The loss is made visible by a
-/// synthetic [`ObservationGap`] on a later drain from an older cursor.
 pub struct ObservationRecorder<const CAPACITY: usize> {
     boot_id: u64,
     next_sequence: Option<u64>,
@@ -125,7 +111,6 @@ impl<const CAPACITY: usize> ObservationRecorder<CAPACITY> {
         }
     }
 
-    /// Records a source event and returns its per-boot sequence number.
     pub fn record(&mut self, uptime_ms: u64, kind: ObservationKind) -> Result<u64, RecordError> {
         if CAPACITY == 0 {
             return Err(RecordError::CapacityZero);
@@ -166,7 +151,6 @@ impl<const CAPACITY: usize> ObservationRecorder<CAPACITY> {
         Ok(sequence)
     }
 
-    /// Borrows a bounded snapshot-style drain without mutating the ring.
     pub fn drain(
         &self,
         request: CursorRequest,
@@ -222,7 +206,6 @@ impl<const CAPACITY: usize> ObservationRecorder<CAPACITY> {
     }
 }
 
-/// A bounded read-only cursor. A synthetic gap, when present, is its first item.
 pub struct ObservationDrain<'a, const CAPACITY: usize> {
     recorder: &'a ObservationRecorder<CAPACITY>,
     snapshot: SnapshotBounds,
@@ -237,7 +220,6 @@ impl<const CAPACITY: usize> ObservationDrain<'_, CAPACITY> {
         self.snapshot
     }
 
-    /// The cursor to use for the next request after items already yielded.
     pub const fn next_cursor(&self) -> u64 {
         self.next_cursor
     }

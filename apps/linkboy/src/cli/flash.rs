@@ -1,5 +1,3 @@
-//! Device helpers and the expert raw-image flash route.
-
 use linkboy::{
     Board, DeviceObservation, Error, enter_bootloader, have_tool, identify, ports, require_image,
     run,
@@ -58,10 +56,7 @@ pub(super) fn ensure_post_write_recovery_matches(
 }
 
 pub(super) fn flash(port: &str, image: &str, declared: Option<Board>) -> Result<(), Error> {
-    // Everything that can be checked before something irreversible starts, is.
     require_image(image)?;
-    // A declared board wins over the probe: a board running foreign firmware, or none, answers
-    // nothing, and recovering such a board is the job.
     let board = match declared {
         Some(board) => {
             println!("{port}: taking your word for it, {board:?}");
@@ -97,8 +92,6 @@ pub(super) fn flash(port: &str, image: &str, declared: Option<Board>) -> Result<
                 });
             }
             println!("{port}: T114, sending it to its bootloader");
-            // The board re-enumerates as a different port, so the one to flash is discovered
-            // rather than assumed.
             let dfu = enter_bootloader(port, BOOTLOADER_PATIENCE)?;
             println!("{port}: bootloader is on {dfu}, writing {image}");
             let output = run(

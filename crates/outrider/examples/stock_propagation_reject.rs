@@ -1,9 +1,3 @@
-//! Outrider submits to stock lxmd twice: once under a stamp below the node's floor, which
-//! lxmd answers with `ERROR_INVALID_STAMP`, then properly, which lxmd proves.
-//!
-//! The first submission works from a stale copy of the node's announce whose cost reads 0,
-//! as a client holding an announce from before the node raised its cost would.
-
 #[path = "support/stamp_policy.rs"]
 mod stamp_policy;
 
@@ -25,8 +19,6 @@ const SENDER_SEED: [u8; 64] = [0x61; 64];
 const RECEIVER_SEED: [u8; 64] = [0x62; 64];
 const TIMESTAMP: f64 = 1_753_603_230.5;
 
-/// Prepare and submit one message. With `under` set, seeds are walked until the stamp
-/// scores below it.
 async fn submit(
     endpoint: &Endpoint,
     sender: &PrivateIdentity,
@@ -149,7 +141,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     announcer.abort();
 
-    // Keep the routing endpoint up while the stock recipient fetches from lxmd.
     tokio::time::sleep(Duration::from_secs(60)).await;
     endpoint.shutdown(Duration::from_secs(2)).await;
     Ok(())

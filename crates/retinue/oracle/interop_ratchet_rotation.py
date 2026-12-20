@@ -1,22 +1,3 @@
-"""Ratchet rotation live gate: stock RNS encrypts to a Retinue ratchet that has rotated.
-
-A LOCAL gate, not a CI test: it needs the Python oracle and runs the
-`ratchet_rotation_oracle` example over TCP. It uses only public RNS APIs.
-
-What it proves:
-
-  1. A Retinue announce rotates its ratchet once the interval has passed, and stock RNS
-     adopts the new ratchet from that announce.
-  2. A packet stock RNS encrypted to the previous ratchet, sent after the rotation,
-     still decrypts against Retinue's retained epoch and reports that epoch's id.
-  3. A packet encrypted to the new ratchet decrypts against the current epoch.
-  4. Retinue persisted the new ratchet before it advertised it.
-
-Run from the repository root:
-
-    python -u crates/retinue/oracle/interop_ratchet_rotation.py
-"""
-
 from __future__ import annotations
 
 import atexit
@@ -38,7 +19,6 @@ APP = "retinue"
 ASPECTS = ("ratchet", "rotation")
 OLDER = b"OLDER-EPOCH"
 CURRENT = b"CURRENT-EPOCH"
-# The example rotates when its current epoch is older than 2 s, on whole host seconds.
 ROTATION_WAIT = 3.5
 
 
@@ -125,7 +105,6 @@ def main() -> int:
     RNS.Reticulum(configdir=str(config))
     try:
         def learn(previous: bytes | None) -> bytes | None:
-            # Ask Retinue to announce until stock RNS holds a ratchet other than `previous`.
             for _ in range(5):
                 command_retinue("ANNOUNCE")
                 if wait_for(
@@ -142,7 +121,6 @@ def main() -> int:
             return 1
         print(f"stock learned ratchet {first.hex()}")
         outgoing = RNS.Destination(identity, RNS.Destination.OUT, RNS.Destination.SINGLE, APP, *ASPECTS)
-        # Packing encrypts now, to the first ratchet; sending happens after the rotation.
         held = RNS.Packet(outgoing, OLDER, create_receipt=False)
         held.pack()
 

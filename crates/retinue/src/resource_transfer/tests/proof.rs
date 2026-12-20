@@ -5,9 +5,6 @@ use super::*;
 use crate::link::CTX_CACHE_REQUEST;
 use crate::resource::parse_proof;
 
-/// A publisher that has sent every part and heard no proof asks for it with a cache
-/// request naming the expected proof packet's full hash, at most three times; the
-/// receiver's kept proof is exactly that packet.
 #[test]
 fn a_lost_proof_is_asked_for_by_hash() {
     let mut ivg = iv_gen();
@@ -25,8 +22,6 @@ fn a_lost_proof_is_asked_for_by_hash() {
     assert!(!sender.awaiting_proof());
 }
 
-/// A receiver that already proved a resource answers a re-sent offer of it with the
-/// proof again: the sender lost it.
 #[test]
 fn a_re_advertisement_of_a_proved_resource_is_answered_with_the_proof() {
     let mut ivg = iv_gen();
@@ -35,7 +30,6 @@ fn a_re_advertisement_of_a_proved_resource_is_answered_with_the_proof() {
     assert_eq!(answer, vec![proof]);
 }
 
-/// A proof that names another resource does not complete the publisher.
 #[test]
 fn a_proof_for_another_resource_does_not_complete() {
     let mut ivg = iv_gen();
@@ -48,9 +42,6 @@ fn a_proof_for_another_resource_does_not_complete() {
     assert!(sender.is_done());
 }
 
-/// RNS concludes a resource only on a PROOF-type packet (`Link.receive` dispatches
-/// RESOURCE_PRF under `PacketType::Proof`), so the receipt and its retransmissions must
-/// be one, unencrypted, carrying `resource_hash || proof`.
 #[test]
 fn the_resource_proof_is_a_proof_type_packet() {
     let mut ivg = iv_gen();
@@ -72,7 +63,6 @@ fn the_resource_proof_is_a_proof_type_packet() {
     );
 }
 
-/// For one release a sender still accepts the DATA-type proof older retinue sent.
 #[test]
 fn a_sender_still_accepts_the_legacy_data_type_proof() {
     let mut ivg = iv_gen();

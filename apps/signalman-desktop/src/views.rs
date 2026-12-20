@@ -1,11 +1,3 @@
-//! The application root, its sections, and the six owner pages.
-//!
-//! Everything a page shows comes from the flow's own projection; the review
-//! page renders `FirmwareReview` field by field so the owner can check it.
-//!
-//! Refusals and warnings are visible states. No control is disabled without an
-//! explanation: a step that cannot proceed says why, in Linkboy's words.
-
 mod device;
 mod firmware;
 mod messages;
@@ -29,7 +21,6 @@ use route::station_route;
 pub type Child = Box<dyn AnyView<DesktopState, (), GenetCtx, GenetElement>>;
 pub type Logic = fn(&DesktopState) -> Child;
 
-/// A labelled row of static text — the review page's unit.
 fn field(label: &str, value: impl Into<String>) -> Child {
     Box::new(
         el(
@@ -56,8 +47,6 @@ fn heading(title: &str, subtitle: &str) -> Child {
     )
 }
 
-/// The refusal panel. Present whenever there is something to say, absent
-/// otherwise — never a disabled button with no explanation.
 fn refusal(state: &DesktopState) -> Child {
     if state.refusal.is_empty() {
         return Box::new(el("div", ()).attr("class", "refusal-empty"));
@@ -82,9 +71,6 @@ fn refusal(state: &DesktopState) -> Child {
     )
 }
 
-/// The six-step trail, so an owner always knows where they are. Read-only: the
-/// flow owns page transitions, and a stepper that let you jump would be a
-/// second flow.
 fn trail(stage: OwnerStage) -> Child {
     let steps = [
         (OwnerStage::ChooseDevice, "Choose device"),
@@ -104,8 +90,6 @@ fn trail(stage: OwnerStage) -> Child {
                 std::cmp::Ordering::Equal => "trail-step here",
                 std::cmp::Ordering::Greater => "trail-step ahead",
             };
-            // The `<ol>` supplies the number; repeating it here would read
-            // "1. 1. Choose device" to eye and screen reader alike.
             Box::new(
                 el("li", text((*label).to_string()))
                     .attr("class", class)
@@ -138,7 +122,6 @@ fn section_tab(label: &'static str, section: DesktopSection, selected: bool) -> 
     )
 }
 
-/// The application root: stable sections and the selected face.
 pub fn root(state: &DesktopState) -> Child {
     let body = if state.appearance.editor_open {
         crate::appearance_view::editor(state)

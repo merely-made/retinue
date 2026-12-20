@@ -9,7 +9,6 @@ fn hash_mismatched_grant_journal_poisons_before_any_apply() {
     let mut s = FakeStore::blank(&t);
     let mut body = [0; MAX_DURABLE_BODY];
     let len = encode_durable(&state(), &mut body).unwrap();
-    // RHD1 header: magic(4), version(1), node(16), watermark(8), grant_count(1).
     body[30] ^= 1;
     let page_len = crate::store::encode(0, &body[..len], &mut s.a).unwrap();
     s.a[page_len..].fill(0xFF);

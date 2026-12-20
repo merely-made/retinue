@@ -1,5 +1,3 @@
-//! Capture one stock LXMF propagation fetch request through Retinue.
-
 #[path = "support/stamp_policy.rs"]
 mod stamp_policy;
 

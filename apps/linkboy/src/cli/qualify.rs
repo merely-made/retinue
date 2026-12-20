@@ -1,14 +1,9 @@
-//! `linkboy qualify URL [--file PATH] [--out DRAFT]`.
-
 use linkboy::package::sha256_hex;
 use linkboy::qualify::{draft, today};
 use linkboy::{Error, FirmwareCache};
 
 use super::bad_usage;
 
-/// Draft an entry for a vendor release: fetch `URL` once (or read `--file`, a copy the person
-/// downloaded), record the URL, length, sha256 and detected layout, and keep the bytes in the
-/// cache so the finished entry can be inspected and flashed without a second download.
 pub(super) fn run(
     mut args: impl Iterator<Item = String>,
     cache: &FirmwareCache,
@@ -32,7 +27,6 @@ pub(super) fn run(
             "qualify needs an https URL ending in a plain file name",
         ));
     }
-    // Without --file this is the one network step a person runs by hand: one capped GET.
     let bytes = match file {
         Some(path) => std::fs::read(path)?,
         None => {

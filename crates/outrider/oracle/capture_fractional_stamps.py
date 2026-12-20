@@ -1,10 +1,3 @@
-"""Compare fractional stamp math and delivery announces with stock RNS 1.6/LXMF 1.3.
-
-The digest cases inject an exact SHA-256 result into stock's public stamp functions
-to exercise both sides of every target boundary. Other cases use actual hashes.
-No Reticulum instance, network interface or radio is opened. Output must be new.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -19,6 +12,13 @@ import LXMF
 import RNS
 from RNS import Stamps
 from RNS.vendor import umsgpack
+
+CLI_DESCRIPTION = """Compare fractional stamp math and delivery announces with stock RNS 1.6/LXMF 1.3.
+
+The digest cases inject an exact SHA-256 result into stock's public stamp functions
+to exercise both sides of every target boundary. Other cases use actual hashes.
+No Reticulum instance, network interface or radio is opened. Output must be new.
+"""
 
 
 COSTS = (-1.0, 0.0, 0.001, 0.5, 1.0, 1.001953124, 1.001953125,
@@ -55,7 +55,6 @@ def stock_vectors() -> dict:
         decoded = LXMF.stamp_cost_from_app_data(raw)
         announces.append(dict(input=cost, raw=raw.hex(),
                               fp=None if decoded is None else Stamps.cost_to_fp(decoded)))
-    # A numeric fourth field takes precedence; an invalid field falls back to legacy.
     for fractional in (None, "bad", True, 8.00390625):
         raw = umsgpack.packb([b"Fractional stock", 12, [], fractional])
         decoded = LXMF.stamp_cost_from_app_data(raw)
@@ -139,7 +138,7 @@ def compare(example: Path, vectors: dict) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--example", type=Path)
     args = parser.parse_args()

@@ -1,11 +1,3 @@
-"""Capture the response wire format: retinue sends a real request to an RNS handler.
-
-RNS is the responder with a request handler at /echo; retinue (reqresp_init_probe) links to
-it, sends a request, and prints the decrypted response. We decode both with RNS's umsgpack.
-
-Run from the oracle/ directory:  ./.venv/Scripts/python.exe -u capture_reqresp_response.py
-"""
-
 from __future__ import annotations
 
 import re
@@ -21,7 +13,7 @@ import RNS
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-SEED = bytes([0x11] * 64)  # matches DEST_SEED in the Rust probe
+SEED = bytes([0x11] * 64)
 
 RESPONSE_DATA = b"pong-response-42"
 

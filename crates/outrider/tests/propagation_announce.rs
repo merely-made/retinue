@@ -1,6 +1,3 @@
-//! The node announce carries the node's clock at each announce and path response
-//! (`LXMRouter.py` 193, 332-346), and a re-announce becomes what path responses carry.
-
 use outrider::PropagationCost;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -59,7 +56,6 @@ async fn announces_and_path_responses_carry_a_current_timebase() {
     let heard = next(&client).await;
     assert!(!heard.active && heard.unix_time >= started);
 
-    // Cross a second boundary, so only a response built now can carry a later clock.
     tokio::time::sleep(Duration::from_millis(1100)).await;
     client.request_path(destination);
     let answered = next(&client).await;

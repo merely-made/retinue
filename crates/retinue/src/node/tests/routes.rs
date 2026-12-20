@@ -1,9 +1,5 @@
-//! Route lifetime, eviction, interface modes and next-hop addressing.
-
 use super::*;
 
-/// The transport table is a fixed board resource: expired paths go first, then the
-/// never-used route soonest to expire makes room. A flood cannot turn it into a lifetime allocation.
 #[test]
 fn transport_routes_expire_then_evict_at_their_bound() {
     let mut relay = Node::<8, 8, 4, 2>::new(
@@ -46,8 +42,6 @@ fn transport_routes_expire_then_evict_at_their_bound() {
     assert_eq!(relay.transport_counters().expired_routes, 2);
 }
 
-/// A transit source addresses its own request to the relay that taught it the route, and
-/// reports that relay as the next hop until the route's TTL passes.
 #[test]
 fn open_link_addresses_the_first_relay() {
     let (_, mut destination) = pair();
@@ -85,7 +79,6 @@ fn open_link_addresses_the_first_relay() {
     let back = sent(&relay.ingest(IFACE, &proof, 4)).unwrap();
     assert!(link_up(&source.ingest(IFACE, &back, 5)).is_some());
 
-    // The link proved the destination alive at 5, which started the route's life over.
     let expired = 5 + DEFAULT_ROUTE_TTL;
     assert_eq!(source.next_hop(destination.destination(), expired), None);
     assert_eq!(
@@ -95,9 +88,6 @@ fn open_link_addresses_the_first_relay() {
     );
 }
 
-/// `open_link` reads the route's TTL at its own `now`: one tick before expiry the route
-/// names the relay, and at expiry the request is not addressed through it, though nothing
-/// has evicted the route yet.
 #[test]
 fn open_link_does_not_address_via_an_expired_unevicted_route() {
     let (mut source, destination) = pair();
@@ -133,7 +123,6 @@ fn open_link_does_not_address_via_an_expired_unevicted_route() {
     assert_eq!(stale.transport, None);
 }
 
-/// A transit relay and a source that learned `destination` through it, at tick 0.
 fn source_via_relay() -> (Node<32, 8, 4>, Node<32, 8, 4, 4>, Node<32, 8, 4>) {
     let (mut source, destination) = pair();
     let mut relay = Node::<32, 8, 4, 4>::new(
@@ -146,7 +135,6 @@ fn source_via_relay() -> (Node<32, 8, 4>, Node<32, 8, 4, 4>, Node<32, 8, 4>) {
     (source, relay, destination)
 }
 
-/// RNS keeps a path for a week (`PATHFINDER_E`), so a route outlives a day of quiet.
 #[test]
 fn routes_live_for_a_week_by_default() {
     assert_eq!(DEFAULT_ROUTE_TTL, 7 * 24 * 60 * 60 * 1_000);
@@ -162,8 +150,6 @@ fn routes_live_for_a_week_by_default() {
     );
 }
 
-/// Access-point and roaming interfaces bound their routes to a day and six hours, and
-/// never lengthen a shorter configured lifetime.
 #[test]
 fn interface_modes_shorten_route_lifetimes() {
     assert_eq!(
@@ -208,7 +194,6 @@ fn interface_modes_shorten_route_lifetimes() {
             .is_none()
     );
 
-    // Clearing a mode frees its slot; a fifth distinct mode does not fit.
     n.set_interface_mode(2, InterfaceMode::Full).unwrap();
     for interface in 10..14 {
         n.set_interface_mode(interface, InterfaceMode::Roaming)
@@ -220,7 +205,6 @@ fn interface_modes_shorten_route_lifetimes() {
     );
 }
 
-/// The used mark of `destination`'s route on `node`, if it has one.
 pub(super) fn used<const P: usize, const A: usize, const L: usize, const R: usize>(
     node: &Node<P, A, L, R>,
     destination: AddressHash,
@@ -231,9 +215,6 @@ pub(super) fn used<const P: usize, const A: usize, const L: usize, const R: usiz
         .map(|route| route.entry.used)
 }
 
-/// Sending or carrying by a route marks it used and moves nothing else (RNS `Transport.py`
-/// 1618, 2387): a source addressing its relay, a direct send and a relay carrying transit
-/// each leave the route to expire when it was due.
 #[test]
 fn a_route_in_use_is_marked_not_extended() {
     let (mut source, mut relay, destination) = source_via_relay();
@@ -278,8 +259,6 @@ fn a_route_in_use_is_marked_not_extended() {
     );
 }
 
-/// Detaching an interface takes its routes and bridges with it, so a request goes out
-/// without a route rather than naming a relay on an interface that is gone.
 #[test]
 fn forgetting_an_interface_culls_its_routes_and_bridges() {
     let (mut source, mut relay, destination) = source_via_relay();
@@ -322,9 +301,6 @@ fn forgetting_an_interface_culls_its_routes_and_bridges() {
     assert_eq!(request.header_type, HeaderType::Type1);
 }
 
-/// This is the desk half of the T114 flood: enough distinct signed announces to turn the
-/// route table over many times, while every retained table stays at its declared ceiling.
-/// The board's allocator probe supplies the separate live-byte high-water receipt.
 #[test]
 fn transport_flood_keeps_retained_state_bounded() {
     let mut relay = Node::<128, 8, 4, 4>::new(
@@ -361,8 +337,6 @@ fn transport_flood_keeps_retained_state_bounded() {
     assert_eq!(relay.route_count(), 4);
 }
 
-/// The modes RNS gives no route lifetime of their own expire routes as full mode does
-/// (`Transport.py` 964-969).
 #[test]
 fn other_modes_keep_the_full_route_lifetime() {
     for mode in [
@@ -375,8 +349,6 @@ fn other_modes_keep_the_full_route_lifetime() {
     }
 }
 
-/// A relay leaves where it was heard, so an access-point or roaming interface keeps it, and
-/// a boundary one passes it on (`Transport.py` 1458-1516).
 #[test]
 fn interface_modes_gate_relayed_announces() {
     for (mode, relays) in [

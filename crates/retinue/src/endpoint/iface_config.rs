@@ -1,12 +1,3 @@
-//! RNS config text mapped onto retinue's interface settings (`Reticulum.py` 478-500,
-//! 843-1160).
-//!
-//! [`RnsConfig::parse`] reads the `[reticulum]` shared-instance keys and each `[[name]]`
-//! section of `[interfaces]` into an [`RnsInterface`]: its [`InterfaceSettings`] and the
-//! [`Carrier`] with retinue's own config types. Two upstream parsing defects are not
-//! ported: `interface_mode = gateway` or `internal` without a `mode` key raises KeyError
-//! (859-862), and a configured 0 reverting to the default (1271-1314).
-
 mod carriers;
 #[cfg(any(feature = "serial", feature = "tulle-radio"))]
 mod radio;
@@ -30,44 +21,31 @@ pub use carriers::{Carrier, IdBeacon, RnsAttached, UdpCarrier};
 pub use carriers::{I2pAttached, I2pCarrier};
 pub use settings::InterfaceSettings;
 
-/// A parsed RNS config: the shared instance and each interface section, in file order.
 #[derive(Clone, Debug)]
 pub struct RnsConfig {
-    /// `[reticulum]` `instance_name`, `shared_instance_port` and `shared_instance_type`.
     pub shared_instance: SharedInstance,
-    /// Each `[[name]]` section, or why it cannot be mapped.
     pub interfaces: Vec<Result<RnsInterface, RnsConfigError>>,
 }
 
-/// One `[[name]]` section of `[interfaces]`.
 #[derive(Clone, Debug)]
 pub struct RnsInterface {
     pub name: String,
-    /// `enabled` or `interface_enabled`; RNS attaches only enabled interfaces.
     pub enabled: bool,
     pub settings: InterfaceSettings,
     pub carrier: Carrier,
 }
 
-/// Why config text, or one of its sections, cannot be mapped.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RnsConfigError {
-    /// A line that is not a section header, `key = value`, comment or blank, or a
-    /// duplicate section or key.
     Syntax { line: usize },
-    /// A value RNS would refuse or fail on.
     Value {
         interface: String,
         key: String,
         value: String,
     },
-    /// A key the carrier cannot start without.
     Missing { interface: String, key: String },
-    /// An interface type retinue has no carrier for: I2P, Weave, RNodeMulti, or one gated
-    /// behind a feature this build lacks.
     UnsupportedType { interface: String, kind: String },
-    /// IFAC credentials that cannot be derived.
     Ifac {
         interface: String,
         error: ConfigError,
@@ -95,8 +73,6 @@ impl fmt::Display for RnsConfigError {
 impl std::error::Error for RnsConfigError {}
 
 impl RnsConfig {
-    /// Parse RNS config text. Only syntax fails the whole config; a section that cannot be
-    /// mapped is an error in its place.
     pub fn parse(text: &str) -> Result<Self, RnsConfigError> {
         let doc = syntax::parse(text)?;
         let reticulum = Keys {
@@ -149,7 +125,6 @@ impl RnsInterface {
     }
 }
 
-/// Typed reads of one section's values, as ConfigObj's `as_*` accessors.
 pub(super) struct Keys<'a> {
     name: &'a str,
     section: &'a syntax::Section,
@@ -197,8 +172,6 @@ impl<'a> Keys<'a> {
         self.parsed(key, |v| v.trim().parse::<i64>().ok()?.try_into().ok())
     }
 
-    /// An integer RNS keeps only inside `keep`: anything else is ignored, not refused
-    /// (`Reticulum.py` 930-943).
     fn ranged<T: TryFrom<i64>>(
         &self,
         key: &str,
@@ -214,7 +187,6 @@ impl<'a> Keys<'a> {
         })
     }
 
-    /// Non-negative seconds, scaled by `unit` (60 for minutes).
     fn duration(&self, key: &str, unit: f64) -> Result<Option<Duration>, RnsConfigError> {
         self.parsed(key, |v| {
             let secs = v.trim().parse::<f64>().ok()? * unit;
@@ -222,7 +194,6 @@ impl<'a> Keys<'a> {
         })
     }
 
-    /// A non-negative rate, rounded to whole hertz.
     fn hz(&self, key: &str) -> Result<Option<u64>, RnsConfigError> {
         self.parsed(key, |v| {
             let hz = v.trim().parse::<f64>().ok()?;

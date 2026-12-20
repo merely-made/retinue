@@ -1,8 +1,3 @@
-//! `station-claim lifecycle`: apply a candidate built from arguments, read Status and the
-//! board's `applied` line as evidence, then commit, revert, or wait out the board's deadline
-//! and probe it with a late commit, all in this one invocation (D17, D18, D20, D22). The
-//! commit token never leaves this process's memory; the run record carries no secret.
-
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fs::OpenOptions;
@@ -47,8 +42,6 @@ pub fn parse(values: &mut BTreeMap<String, String>) -> Result<LifecycleArgs, Box
     let port = take("--port")?;
     let node: NodeId = super::parse_node(&take("--node")?)?;
     let region = super::parse_region(&take("--region")?)?;
-    // Explicit header, CRC on, IQ not inverted (postilion's profile); every other radio field
-    // is an argument.
     let frequency_hz: u32 = take("--frequency-hz")?.parse()?;
     let mut phy = postilion::profile(take("--bandwidth-hz")?.parse()?);
     phy.frequency_hz = frequency_hz;
@@ -79,7 +72,6 @@ pub fn parse(values: &mut BTreeMap<String, String>) -> Result<LifecycleArgs, Box
     }
     let transport = ReticulumTransportPolicy::new(relay_announces, relay_packets, max_hops)
         .map_err(|error| format!("relay flags and max hops: {error:?}"))?;
-    // The V4 accepts only its literal USB management carrier.
     let carriers = ManagementCarrierSet::from_mask(1).map_err(|error| format!("{error:?}"))?;
     let candidate = PublicConfigurationV1::new(region, phy, transport, carriers)
         .map_err(|error| format!("candidate configuration: {error:?}"))?;
@@ -98,7 +90,6 @@ pub fn parse(values: &mut BTreeMap<String, String>) -> Result<LifecycleArgs, Box
 }
 
 pub async fn run(args: LifecycleArgs) -> Result<(), Box<dyn Error>> {
-    // Refuse to overwrite an earlier record before anything touches the board.
     let mut record_file = OpenOptions::new()
         .write(true)
         .create_new(true)

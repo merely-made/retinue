@@ -1,5 +1,3 @@
-//! Authorization, durable-state invariants, and replay admission for [`DurableState`].
-
 use heapless::Vec;
 use sha2::{Digest, Sha256};
 
@@ -45,8 +43,6 @@ impl DurableState {
         })
     }
 
-    /// The invariant shared by construction, durable decoding, and commit.
-    /// Treat every violation as corrupt durable state rather than repairing it.
     pub(super) fn validate_semantics(&self) -> Result<(), DurableError> {
         if self.recovery_policy.validate_structure().is_err()
             || !self

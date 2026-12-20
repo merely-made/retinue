@@ -1,5 +1,3 @@
-//! Bootloader entry, application rediscovery, and application verification.
-
 use std::time::Duration;
 
 use thiserror::Error;
@@ -52,8 +50,6 @@ impl DeviceRunner for LiveDeviceRunner {
     ) -> Result<String, DeviceFailure> {
         let deadline = std::time::Instant::now() + patience;
 
-        // A port can enumerate before its application answers. Probing then asserts DTR against
-        // a half-started T114 and can strand its first CDC session, so wait one bounded window.
         std::thread::sleep(APPLICATION_STARTUP_GRACE.min(patience));
         while std::time::Instant::now() < deadline {
             let Ok(ports) = crate::ports() else {
@@ -127,13 +123,10 @@ pub(super) fn select_application_port(
     expected: &ExpectedApplication,
     mut identifies: impl FnMut(&str, &ExpectedApplication) -> bool,
 ) -> Result<Option<String>, DeviceFailure> {
-    // Every path remains only a location candidate. Re-identify it before accepting it,
-    // because a cable reset or reconnect may have put another device there.
     if ports.iter().any(|port| port == original_port) && identifies(original_port, expected) {
         return Ok(Some(original_port.to_string()));
     }
 
-    // A T114 can leave its bootloader and return as the application on the same COM number.
     if bootloader_port != original_port
         && ports.iter().any(|port| port == bootloader_port)
         && identifies(bootloader_port, expected)
@@ -141,9 +134,6 @@ pub(super) fn select_application_port(
         return Ok(Some(bootloader_port.to_string()));
     }
 
-    // Some boards return on an entirely new application port. Accept exactly one responsive
-    // board of the family the immutable package expects. A COM number is never carried over as
-    // identity, and an unrelated Retinue board must not turn a transfer into false success.
     let responsive: Vec<_> = ports
         .iter()
         .filter(|port| port.as_str() != bootloader_port && port.as_str() != original_port)

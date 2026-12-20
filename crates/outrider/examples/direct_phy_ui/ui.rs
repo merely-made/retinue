@@ -1,5 +1,3 @@
-//! Host snapshots projected onto each radio's on-device UI.
-
 use std::io;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};

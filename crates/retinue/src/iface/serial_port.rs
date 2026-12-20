@@ -1,10 +1,3 @@
-//! Opening a serial line: serial2 for a real port, with RNS's line settings, and a fallback
-//! for a pty.
-//!
-//! macOS sets the line speed with an ioctl a pty refuses with ENOTTY, so serial2 cannot open
-//! one. A pty is then used as its other end configured it, speed, parity and stop bits
-//! included, which is what a pty pair wants. Elsewhere the fallback is absent.
-
 use alloc::boxed::Box;
 
 use std::io;
@@ -16,21 +9,18 @@ use tokio::io::{AsyncRead, AsyncWrite};
 
 use super::{Parity, SerialConfig};
 
-/// An open line.
 pub(super) trait Port: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Port for T {}
 
 const EINVAL: i32 = 22;
 const ENOTTY: i32 = 25;
 
-/// Open `config`'s line with best-effort modem lines.
 pub(super) fn open(config: &SerialConfig) -> io::Result<Box<dyn Port>> {
     let port = match SerialPort::open(&config.path, |settings| config.apply(settings)) {
         Ok(port) => port,
         Err(error) if error.raw_os_error() == Some(ENOTTY) => return open_unconfigured(config),
         Err(error) => return Err(error),
     };
-    // pyserial asserts DTR and RTS but tolerates a line that has neither, as a pty has not.
     for line in [port.set_dtr(true), port.set_rts(true)] {
         line.or_else(|error| match error.raw_os_error() {
             Some(ENOTTY | EINVAL) => Ok(()),
@@ -85,7 +75,6 @@ fn open_unconfigured(config: &SerialConfig) -> io::Result<Box<dyn Port>> {
         return Err(io::Error::from_raw_os_error(ENOTTY));
     }
     use tokio::net::unix::pipe;
-    // <sys/fcntl.h> on Darwin.
     const O_NONBLOCK: i32 = 0x0004;
     const O_NOCTTY: i32 = 0x0002_0000;
     let file = std::fs::OpenOptions::new()
@@ -103,8 +92,6 @@ fn open_unconfigured(_: &SerialConfig) -> io::Result<Box<dyn Port>> {
     Err(io::Error::from_raw_os_error(ENOTTY))
 }
 
-/// Whether `path` is a pty slave, which macOS names `/dev/ttysNNN`. Only a pty skips the line
-/// settings; any other line that refuses them is an error.
 #[cfg(target_os = "macos")]
 fn is_pty(path: &Path) -> bool {
     let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());

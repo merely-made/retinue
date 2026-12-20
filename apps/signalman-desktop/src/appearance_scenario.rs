@@ -1,5 +1,3 @@
-//! Device-free appearance acceptance through the shared native scenario lane.
-
 use cambium::{Key, KeyEvent, NamedKey};
 use genet_probe::ProbeSnapshot;
 use layout_dom_api::{LayoutDom, LocalName, Namespace};

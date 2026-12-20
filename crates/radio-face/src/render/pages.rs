@@ -1,5 +1,3 @@
-//! The pages the user cycles through.
-
 use core::fmt::Write as _;
 
 use embedded_graphics::prelude::*;

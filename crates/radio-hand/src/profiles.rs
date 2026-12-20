@@ -1,41 +1,18 @@
-//! The radio shapes a resident listener schedules.
-//!
-//! A LoRa CAD observation says that a configured frequency, spreading factor,
-//! and bandwidth saw preamble activity. It does not identify a sync word or
-//! make one packet configuration able to decode another. This module keeps
-//! that distinction in the types the future radio executive will schedule:
-//! one [`DetectionProfile`] may be shared, while every [`ReceiveProfile`] gets
-//! its own capture dwell.
-//!
-//! This is deliberately a radio-free model. It can be proven on the host and
-//! provides the exact schedule inputs for the firmware executive without
-//! pretending a host test is an RF capture receipt.
-
 use heapless::Vec;
 use selvage::PhyProfile;
 
-/// Stable identifier for one CAD configuration in a listener registry.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct DetectionProfileId(pub u8);
 
-/// Stable identifier for one exact packet-capture configuration.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct ReceiveProfileId(pub u8);
 
-/// CAD settings that do not form part of a packet capture configuration.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CadParameters {
-    /// Number of LoRa symbols the chip observes during CAD.
     pub symbols: u8,
-    /// Measured or configured duration consumed by that observation.
     pub dwell_ms: u32,
 }
 
-/// A radio configuration able to detect LoRa preamble activity.
-///
-/// CAD identifies this modulation shape only. In particular it does not carry
-/// a sync word: two protocols can share a detection observation and still need
-/// separate exact capture slots.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DetectionProfile {
     pub id: DetectionProfileId,
@@ -46,7 +23,6 @@ pub struct DetectionProfile {
 }
 
 impl DetectionProfile {
-    /// Take the CAD-relevant fields from an otherwise complete PHY profile.
     pub const fn from_phy(id: DetectionProfileId, phy: PhyProfile, cad: CadParameters) -> Self {
         Self {
             id,
@@ -58,11 +34,6 @@ impl DetectionProfile {
     }
 }
 
-/// One exact packet configuration a receiver can capture after detection.
-///
-/// The referenced [`DetectionProfile`] supplies frequency, SF, and bandwidth.
-/// Every remaining receive-side packet setting remains here so hardware cannot
-/// quietly use one sync word or packet format to claim coverage of another.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ReceiveProfile {
     pub id: ReceiveProfileId,
@@ -73,12 +44,10 @@ pub struct ReceiveProfile {
     pub explicit_header: bool,
     pub crc: bool,
     pub invert_iq: bool,
-    /// The capture window this exact configuration gets after its CAD group.
     pub capture_dwell_ms: u32,
 }
 
 impl ReceiveProfile {
-    /// Take the exact receive-side packet fields from a complete PHY profile.
     pub const fn from_phy(
         id: ReceiveProfileId,
         detection: DetectionProfileId,
@@ -99,7 +68,6 @@ impl ReceiveProfile {
     }
 }
 
-/// One non-overlapping operation the listener must run on its single radio.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ScanStep {
     Detect(DetectionProfile),
@@ -107,7 +75,6 @@ pub enum ScanStep {
 }
 
 impl ScanStep {
-    /// The time budget the operation consumes from the listener schedule.
     pub const fn dwell_ms(self) -> u32 {
         match self {
             Self::Detect(profile) => profile.cad.dwell_ms,
@@ -116,7 +83,6 @@ impl ScanStep {
     }
 }
 
-/// A malformed or overfull listener registry.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProfileError {
     DuplicateDetection(DetectionProfileId),
@@ -129,12 +95,6 @@ pub enum ProfileError {
     OverfullCycle { required_ms: u64, budget_ms: u64 },
 }
 
-/// Round-robin detection and exact-capture schedule for one radio.
-///
-/// A detection step is emitted once for each detection group. All receive
-/// profiles in that group then get separate capture steps, even if their only
-/// difference is sync word. A board with no matching capture step cannot claim
-/// it was listening for that profile.
 pub struct ScanPlan<const DETECTIONS: usize, const RECEIVES: usize> {
     detections: Vec<DetectionProfile, DETECTIONS>,
     receives: Vec<ReceiveProfile, RECEIVES>,
@@ -189,9 +149,6 @@ impl<const DETECTIONS: usize, const RECEIVES: usize> ScanPlan<DETECTIONS, RECEIV
             .map_err(|_| ProfileError::ReceiveCapacity)
     }
 
-    /// The next CAD or exact capture operation for the single radio.
-    ///
-    /// An empty registry has no schedule rather than a synthetic idle profile.
     pub fn next_step(&mut self) -> Option<ScanStep> {
         loop {
             if self.detections.is_empty() {
@@ -220,12 +177,10 @@ impl<const DETECTIONS: usize, const RECEIVES: usize> ScanPlan<DETECTIONS, RECEIV
         }
     }
 
-    /// Count actual operations in one complete scan cycle, not just CAD groups.
     pub fn cycle_steps(&self) -> usize {
         self.detections.len() + self.receives.len()
     }
 
-    /// Time a complete scan cycle allocates to CAD and exact capture dwell.
     pub fn cycle_dwell_ms(&self) -> u64 {
         self.detections
             .iter()
@@ -238,11 +193,6 @@ impl<const DETECTIONS: usize, const RECEIVES: usize> ScanPlan<DETECTIONS, RECEIV
                 .sum::<u64>()
     }
 
-    /// Refuse a registry whose advertised dwell cannot fit in one scan cycle.
-    ///
-    /// This is deliberately separate from registration. A caller may assemble a
-    /// registry before it knows the governing cycle, but it may not schedule that
-    /// registry without proving the complete dwell fits.
     pub fn require_cycle_budget(&self, budget_ms: u64) -> Result<(), ProfileError> {
         let required_ms = self.cycle_dwell_ms();
         if required_ms > budget_ms {
@@ -255,7 +205,6 @@ impl<const DETECTIONS: usize, const RECEIVES: usize> ScanPlan<DETECTIONS, RECEIV
         }
     }
 
-    /// Resolve the CAD group referenced by an exact receive profile.
     pub fn detection(&self, id: DetectionProfileId) -> Option<DetectionProfile> {
         self.detections
             .iter()
@@ -263,7 +212,6 @@ impl<const DETECTIONS: usize, const RECEIVES: usize> ScanPlan<DETECTIONS, RECEIV
             .copied()
     }
 
-    /// Resolve one exact capture profile by its stable id.
     pub fn receive(&self, id: ReceiveProfileId) -> Option<ReceiveProfile> {
         self.receives
             .iter()
@@ -279,7 +227,6 @@ impl<const DETECTIONS: usize, const RECEIVES: usize> ScanPlan<DETECTIONS, RECEIV
         self.receives.len()
     }
 
-    /// Build the complete hardware profile for one exact capture slot.
     pub fn receive_phy(&self, receive: ReceiveProfile, tx_power_dbm: i8) -> Option<PhyProfile> {
         let detection = self.detection(receive.detection)?;
         Some(PhyProfile {

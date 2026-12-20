@@ -1,9 +1,3 @@
-//! A KISS-framed TCP listener for `oracle/interop_tcp_kiss.py`, the server a stock
-//! `TCPClientInterface` with `kiss_framing = yes` dials (`TCPInterface.py` 55-67, 322-388).
-//!
-//! Prints `LISTENING <port>`, `DEST <hash>`, `LEARNED <hash>` per announce heard, `LINK <id>`
-//! and `DATA <len>` per proved link packet. Announces `retinue.kiss-peer` every 3 s.
-
 #[path = "support/stock.rs"]
 mod stock;
 

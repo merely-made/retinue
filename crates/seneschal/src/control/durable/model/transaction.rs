@@ -3,8 +3,6 @@ use heapless::Vec;
 use super::*;
 
 impl DurableState {
-    /// Arms and returns a provisional result. Persist `self` before applying `candidate`; a
-    /// power cut at any later point rolls back to known-good.
     #[allow(clippy::too_many_arguments)]
     #[cfg(test)]
     pub fn arm(
@@ -35,8 +33,6 @@ impl DurableState {
         )
     }
 
-    /// Runtime admission variant. Firmware supplies immutable board facts before a
-    /// candidate can be journaled or applied.
     #[allow(clippy::too_many_arguments)]
     pub fn arm_with_facts(
         &mut self,
@@ -131,8 +127,6 @@ impl DurableState {
         Ok(Transition::changed(self.provisional_response()))
     }
 
-    /// Commits the exact armed transaction. Firmware has applied the candidate only after
-    /// journaling `arm`; this method changes the durable state alone.
     #[allow(clippy::too_many_arguments)]
     pub fn commit(
         &mut self,

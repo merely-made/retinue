@@ -12,7 +12,6 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$Destination,
 
-    # Forwarded to stage-firmware.ps1.
     [switch]$AllowDirty,
     [switch]$IgnoreRustVersion
 )
@@ -40,7 +39,6 @@ $firmwareRoot = Join-Path $stageRoot.FullName 'firmware'
 Copy-Item -LiteralPath $binaryPath -Destination (Join-Path $stageRoot.FullName 'signalman-desktop.exe')
 Copy-Item -LiteralPath $linkboyPath -Destination (Join-Path $stageRoot.FullName 'linkboy.exe')
 Copy-Item -LiteralPath $espflashPath -Destination (Join-Path $helperRoot.FullName 'espflash.exe')
-# Builds the V4 image from HEAD and stages a catalog that verifies (protocol_parity D4).
 & (Join-Path $PSScriptRoot 'stage-firmware.ps1') -Index (Join-Path $repoRoot 'firmware\packages\windows-v4-staging-index.toml') `
     -Destination $firmwareRoot -LinkboyBinary $linkboyPath -Espflash $espflashPath `
     -AllowDirty:$AllowDirty -IgnoreRustVersion:$IgnoreRustVersion

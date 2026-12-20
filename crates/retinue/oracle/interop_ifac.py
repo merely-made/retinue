@@ -1,5 +1,3 @@
-"""Live IFAC gate: Retinue and pinned RNS authenticate each other over TCP."""
-
 from __future__ import annotations
 
 import atexit

@@ -1,14 +1,10 @@
-//! Link idle expiry, RTT reporting, keepalives and stale teardown.
-
 use super::*;
 
-/// A peer that vanishes sends no close; its slot still comes back after the idle timeout.
 #[test]
 fn a_silent_peer_releases_its_link_slot() {
     let (mut a, _b, _id) = linked();
     assert_eq!(a.link_count(), 1, "the link is up");
 
-    // Nobody says anything for longer than the timeout, then the node's clock ticks.
     let later = LINK_IDLE_TIMEOUT + 1;
     let _ = a.poll(later, IFACE, Some(&blob([0x11; RAND_HASH_LEN])));
 
@@ -20,7 +16,6 @@ fn a_silent_peer_releases_its_link_slot() {
     );
 }
 
-/// The other half: a link being used must not be reclaimed underneath it.
 #[test]
 fn a_link_that_keeps_talking_keeps_its_slot() {
     let (mut a, b, id) = linked();
@@ -55,8 +50,6 @@ fn sends(actions: Actions<8>) -> Vec<Packet> {
         .collect()
 }
 
-/// The initiator reports the RTT it measured from request to proof, and that is what
-/// moves an RNS responder out of its handshake.
 #[test]
 fn the_initiator_reports_its_measured_rtt_on_link_up() {
     let (mut a, mut b) = pair();
@@ -86,8 +79,6 @@ fn the_initiator_reports_its_measured_rtt_on_link_up() {
     );
 }
 
-/// An idle link stays up: the initiator's keepalive requests are answered by the
-/// responder, and each side hears the other often enough never to go stale.
 #[test]
 fn an_idle_link_is_kept_alive_by_keepalives() {
     let (mut a, mut b, id) = linked();
@@ -112,8 +103,6 @@ fn an_idle_link_is_kept_alive_by_keepalives() {
     assert_eq!(responses, 120);
 }
 
-/// A peer that vanishes is detected and torn down with a LINKCLOSE after two silent
-/// keepalive intervals and the grace, instead of holding the slot for the idle timeout.
 #[test]
 fn a_vanished_peer_goes_stale_and_is_closed() {
     let (mut a, mut b, id) = linked();
@@ -128,7 +117,6 @@ fn a_vanished_peer_goes_stale_and_is_closed() {
     assert_eq!(close.context, link::CTX_LINKCLOSE);
     assert!(!a.has_link(id));
     assert_eq!(a.expired_links(), 1);
-    // The far end, if it is still there, closes on it.
     let closed = b.ingest(IFACE, &close, 15_000);
     assert!(
         closed
@@ -137,8 +125,6 @@ fn a_vanished_peer_goes_stale_and_is_closed() {
     );
 }
 
-/// A responder whose initiator never reports an RTT drops the link at its handshake
-/// deadline, silently, as RNS does.
 #[test]
 fn a_responder_without_an_rtt_drops_the_link_at_the_handshake_deadline() {
     let (mut a, mut b) = pair();
@@ -161,8 +147,6 @@ fn a_responder_without_an_rtt_drops_the_link_at_the_handshake_deadline() {
     );
 }
 
-/// A shell that wakes at `next_deadline` keeps every timer: it is no later than a link's
-/// keepalive or a transfer's watchdog, and polling at it always moves it on.
 #[test]
 fn next_deadline_covers_links_and_resources_and_moves_on() {
     let (mut a, _b, id) = linked();

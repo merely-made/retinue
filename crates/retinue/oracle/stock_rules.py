@@ -1,15 +1,3 @@
-"""Environment for a gate process that runs stock RNS under a named release's stamp rules.
-
-The gate runners run stock on the pinned release's own rules, 1.6.2, unless
-RETINUE_STOCK_RULES names 1.6.0 or 1.6.1 to reproduce an earlier campaign. The same release
-goes to Rust examples as RETINUE_STOCK_RNS, so both sides follow one set of rules.
-
-Stamp costs are not what these gates test, and stock mines a 25-bit destination stamp in
-Python, so the runners set every network stamp cost on both sides to RETINUE_STOCK_COST,
-8 by default. Stamping and enforcement stay on. RETINUE_STOCK_COST=stock keeps stock's own
-costs; the stamp matrix always does.
-"""
-
 from __future__ import annotations
 
 import os

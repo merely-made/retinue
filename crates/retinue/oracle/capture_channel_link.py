@@ -1,24 +1,3 @@
-"""Capture RNS 1.3.8 Channel behaviour over a real link: the envelope on the wire,
-and the acknowledgement mechanism.
-
-Black-box discipline: we run RNS, never read its source. We are the link initiator with
-a fixed ephemeral seed (so the derivation is reproducible), RNS is the responder. Once
-the link is up we ask the RNS side to send a Channel message, and we observe the raw
-context-14 (CHANNEL) packets it puts on the wire, decrypting them with the derived link
-key. Then we deliberately do NOT respond, and watch whether RNS retransmits the same
-envelope -- which tells us the ack mechanism:
-
-  * If RNS retransmits the channel packet when we stay silent, its reliability is the
-    link packet PROOF (each channel packet is proof-requesting; unproven => resend),
-    not an explicit ack envelope. That is the hypothesis to confirm.
-
-Writes ../tests/fixtures/channel_link.json.
-
-Run from the oracle/ directory:
-
-    ./.venv/Scripts/python.exe -u capture_channel_link.py
-"""
-
 from __future__ import annotations
 
 import json
@@ -140,7 +119,6 @@ def main() -> int:
 
     def on_link(link):
         def push():
-            # Wait until the channel is ready (needs an RTT), then send one message.
             for _ in range(60):
                 try:
                     ch = link.get_channel()
@@ -187,7 +165,6 @@ def main() -> int:
                 break
     threading.Thread(target=reader, daemon=True).start()
 
-    # Link handshake (we are the initiator, fixed ephemeral seed).
     req_payload = EPH_X_PUB + EPH_ED_PUB + bytes([0x20, 0x01, 0xf4])
     lr = bytes([0x02, 0x00]) + dest.hash + bytes([0x00]) + req_payload
     link_id = hashlib.sha256(bytes([0x02]) + dest.hash + bytes([0x00]) + req_payload[:64]).digest()[:16]
@@ -209,11 +186,9 @@ def main() -> int:
     derived = HKDF(algorithm=hashes.SHA256(), length=64, salt=link_id, info=None).derive(shared)
     sk, ek = derived[:32], derived[32:]
 
-    # RTT so RNS marks the link active and the channel becomes ready.
     rtt = token_encrypt(sk, ek, b"\xca" + struct.pack(">f", 0.05), bytes([0x55] * 16))
     sock.sendall(frame(bytes([0x0c, 0x00]) + link_id + bytes([0xfe]) + rtt))
 
-    # Collect context-14 packets for a few seconds WITHOUT acking, to see retransmits.
     deadline = time.time() + 6.0
     channel_pkts: list[bytes] = []
     seen = set()
@@ -228,14 +203,11 @@ def main() -> int:
     if not channel_pkts:
         print("no channel packet captured"); stop.set(); RNS.exit(); return 1
 
-    # Decrypt each captured channel packet's token -> the plaintext envelope.
     envelopes = []
     for pkt in channel_pkts:
         env = token_decrypt(sk, ek, pkt[19:])
         if env is not None:
             envelopes.append(env)
-    # A retransmit shows up as the same envelope seen more than once (fresh IV each
-    # time makes the ciphertext differ, so count on the decrypted plaintext).
     env_counts = Counter(e.hex() for e in envelopes)
     retransmits = {h: c for h, c in env_counts.items() if c > 1}
 

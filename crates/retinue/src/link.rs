@@ -1,24 +1,3 @@
-//! Links: the handshake, the established link, and link-data proofs.
-//!
-//! An RNS 1.x link request carries 67 bytes (two ephemeral keys and a 3-byte trailer); a
-//! link proof carries 99 (signature, public key, trailer). The trailer is 24-bit big-endian:
-//!
-//! ```text
-//! bits 23..21  the AES mode   (0 = AES-128-CBC, 1 = AES-256-CBC)
-//! bits 20..0   the MTU
-//! ```
-//!
-//! Observed: an initiator sends `20 20 00` (mode 1, MTU 8192); the responder answers
-//! `20 01 f4` (mode 1, MTU 500 = `Reticulum.MTU`). Beechat sends a bare 64-byte request.
-//!
-//! ```text
-//! link_id = trunc16(SHA256( (flags & 0x0F) || destination(16) || context(1) || payload[..64] ))
-//! ```
-//!
-//! `hops` is excluded because it mutates in transit, and the negotiable trailer is excluded
-//! by truncating to the keys. Solved against two captured (request, link id) pairs; see
-//! `oracle/capture_link.py`.
-
 mod established;
 mod handshake;
 mod proof;

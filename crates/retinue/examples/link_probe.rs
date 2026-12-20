@@ -1,26 +1,3 @@
-//! Probe the link handshake. This implements no link logic: it provokes RNS into
-//! showing us one, and prints every packet it sees.
-//!
-//! Two unknowns block R3, and a wrong guess on either means no link ever completes, with
-//! no useful error:
-//!
-//!   1. Does a link request carry 64 bytes (two public keys) or 67 (plus a 3-byte
-//!      mode/MTU trailer)? `Link.LINK_MTU_SIZE = 3` and `MODE_AES128_CBC`/`MODE_AES256_CBC`
-//!      exist, so the AES mode is evidently negotiated rather than fixed.
-//!   2. Is the link id the truncated hash of the *whole* request payload, or only of the
-//!      64 bytes of keys? Beechat truncates to 64 before hashing, which would silently
-//!      discard any trailer.
-//!
-//! Method, both halves without implementing links:
-//!
-//!   - retinue announces, so RNS learns the destination and links *to* us. That shows us
-//!     the request.
-//!   - retinue fires a raw link request *at* RNS's destination. RNS answers with a proof.
-//!     That shows us the proof, and the address it puts on the proof is the link id, which
-//!     lets us test the two link-id hypotheses directly.
-//!
-//! Driven by `oracle/capture_link.py`.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -34,12 +11,8 @@ use retinue::iface::tcp::{RecvError, TcpInterfaceListener};
 use retinue::packet::{DestinationType, HeaderType, Packet, PacketType, Propagation};
 
 const RETINUE_SEED: [u8; 64] = [0x11; 64];
-/// The ephemeral keypair for our outbound link request. Fixed, so the capture is
-/// reproducible. A real link would generate this per attempt.
 const EPHEMERAL_SEED: [u8; 64] = [0x22; 64];
 
-/// The oracle's destination, `retinue.test` under the fixture identity. It is what we aim
-/// our link request at.
 const ORACLE_DEST: &str = "a8725a7e212dace39e9f99a8ac5da28c";
 
 fn announce_blob(generator: &mut TimebaseGenerator) -> AnnounceBlob {
@@ -57,7 +30,6 @@ fn parse_hash(hex: &str) -> AddressHash {
     AddressHash::from_bytes(b)
 }
 
-/// Both candidate link-id derivations, so we can see which one RNS actually used.
 fn link_id_candidates(request_payload: &[u8]) -> (AddressHash, AddressHash) {
     let over_all = AddressHash::of(request_payload);
     let over_keys = AddressHash::of(&request_payload[..request_payload.len().min(64)]);
@@ -77,7 +49,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let our_dest = name.destination_hash(identity.public());
     let mut timebase = TimebaseGenerator::host(0).expect("valid host timebase");
 
-    // 1. Announce, so RNS learns us and can link to us.
     let ann = stock::build(
         &identity,
         name.name_hash(),
@@ -88,7 +59,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     iface.send(&ann).await?;
     println!("SENT_ANNOUNCE {our_dest}");
 
-    // 2. Fire a raw link request at the oracle's destination, so it proves back to us.
     let ephemeral = PrivateIdentity::from_secret_bytes(&EPHEMERAL_SEED);
     let request_payload = ephemeral.public().to_public_bytes().to_vec();
     let oracle_dest = parse_hash(ORACLE_DEST);
@@ -108,8 +78,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let (id_over_all, id_over_keys) = link_id_candidates(&request_payload);
-    // Our request is exactly 64 bytes, so both candidates coincide for it. They will not
-    // for RNS's request if it carries a trailer, which is the interesting case.
     println!("SENT_LINKREQUEST payload={} bytes", request_payload.len());
     println!("  payload    {}", hex::encode(&request_payload));
     println!("  link_id? over-all-data  {id_over_all}");
@@ -122,7 +90,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tokio::time::sleep(Duration::from_millis(300)).await;
     iface.send(&request).await?;
 
-    // 3. Print everything that comes back.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -157,7 +124,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
                 match p.packet_type {
                     PacketType::LinkRequest => {
-                        // RNS linking to US. This is the request format we need.
                         let (all, keys) = link_id_candidates(&p.payload);
                         println!("  >> RNS LINK REQUEST to {}", p.destination);
                         println!(
@@ -177,8 +143,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         println!("     (watch which one RNS addresses its next packet to)");
                     }
                     PacketType::Proof => {
-                        // RNS proving OUR link request. The address it proves to IS the
-                        // link id, so this settles the derivation.
                         println!("  >> RNS PROOF, addressed to {}", p.destination);
                         println!(
                             "     our link_id over-all-data : {id_over_all}  match={}",
@@ -216,7 +180,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 }
 
-// The probe needs NameHash in scope only for documentation of the announce path.
 const _: fn() = || {
     let _ = NameHash::of(b"");
 };

@@ -1,10 +1,6 @@
-//! I2P's two text encodings: base64 with the `-~` alphabet, and lowercase unpadded base32
-//! for `.b32.i2p` names.
-
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-~";
 const B32: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
 
-/// Encode with I2P's base64 alphabet, padded with `=`.
 pub fn base64_encode(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
@@ -25,8 +21,6 @@ pub fn base64_encode(bytes: &[u8]) -> String {
     out
 }
 
-/// Decode I2P base64, padded or not. `None` on a character outside the alphabet, padding
-/// anywhere but the end, or an impossible length.
 pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
     let body = text.trim_end_matches('=');
     if text.len() - body.len() > 2 || body.len() % 4 == 1 {
@@ -44,11 +38,9 @@ pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
             acc &= (1 << bits) - 1;
         }
     }
-    // Leftover bits must be zero, or the text was not produced by an encoder.
     (acc == 0).then_some(out)
 }
 
-/// Encode as RFC 4648 base32, lowercase and unpadded, as `.b32.i2p` names are.
 pub fn base32_encode(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len().div_ceil(5) * 8);
     let (mut acc, mut bits) = (0u64, 0u32);
@@ -89,7 +81,6 @@ mod tests {
                 plain.as_bytes()
             );
         }
-        // 0xfb 0xff encodes to the two characters that differ from the standard alphabet.
         assert_eq!(base64_encode(&[0xfb, 0xff, 0xbf]), "-~-~");
         assert_eq!(base64_decode("-~-~").unwrap(), [0xfb, 0xff, 0xbf]);
     }
@@ -101,7 +92,6 @@ mod tests {
         assert!(base64_decode("Zg=a").is_none());
         assert!(base64_decode("Zg===").is_none());
         assert!(base64_decode("Z").is_none());
-        // Non-zero trailing bits.
         assert!(base64_decode("Zh==").is_none());
     }
 

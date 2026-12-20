@@ -1,10 +1,3 @@
-"""Three stock submissions arrive at a stock receiver in one sync from Outrider's node.
-
-Judged by stock state: each sender message reaches SENT, the receiver is offered and
-delivered all three in one sync, the node's store empties on the acknowledgement, and a
-second sync on the same link is offered nothing.
-"""
-
 from __future__ import annotations
 
 import LXMF

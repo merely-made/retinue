@@ -1,26 +1,14 @@
-//! The node channel's loopback service, as a per-board setting (wall node D5: "Off on V4,
-//! per-board setting"). What arrives whole goes back whole on the same link when the board
-//! chose [`Echo::On`]; with [`Echo::Off`] a completed resource is only a report. Beside it,
-//! the per-board limit on resources addressed to the node (D8: "Refuse all, per-board limit"):
-//! [`limit_inbound`] at 0 refuses every offer at its advertisement, before any reassembly.
-//!
-//! Radio-free, so the decision is tested on the desk under `replay`; the boards reach it
-//! through `node`, which implies `replay`.
-
 use retinue::hash::AddressHash;
 use retinue::node::{Actions, InterfaceId, Node};
 use retinue::resource::RANDOM_HASH_LEN;
 use retinue::token::IV_LEN;
 
-/// Whether a board echoes completed inbound resources. Chosen by each firmware.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Echo {
     On,
     Off,
 }
 
-/// Refuse inbound resources larger than `max_size` bytes, metadata included; 0 refuses all.
-/// The sender gets a cancel and the node counts a refused offer.
 pub fn limit_inbound<const PEERS: usize, const ACTIONS: usize, const LINKS: usize>(
     node: &mut Node<PEERS, ACTIONS, LINKS>,
     max_size: usize,
@@ -28,20 +16,14 @@ pub fn limit_inbound<const PEERS: usize, const ACTIONS: usize, const LINKS: usiz
     node.set_max_inbound_resource(max_size);
 }
 
-/// What became of one completed inbound resource.
 #[derive(Debug)]
 pub enum EchoOutcome<const ACTIONS: usize> {
-    /// The board does not echo: no entropy drawn, no transfer started.
     Off,
-    /// The board could not produce the transfer's random hash and IV.
     Unseeded,
-    /// The link vanished or a transfer still holds it.
     Refused,
-    /// The echo's transfer started; these are its first sends.
     Started(Actions<ACTIONS>),
 }
 
-/// Answer one completed resource. `entropy` is asked only when the board echoes.
 #[allow(clippy::too_many_arguments)]
 pub fn echo_resource<const PEERS: usize, const ACTIONS: usize, const LINKS: usize>(
     echo: Echo,
@@ -112,7 +94,6 @@ mod tests {
     #[test]
     fn echo_on_draws_entropy_and_tries_to_publish_on_the_link() {
         let asked = Cell::new(0);
-        // No such link on a fresh node: the publish is attempted and refused.
         assert!(matches!(answer(Echo::On, &asked), EchoOutcome::Refused));
         assert_eq!(asked.get(), 1);
     }
@@ -132,7 +113,6 @@ mod tests {
         assert!(matches!(outcome, EchoOutcome::<8>::Unseeded));
     }
 
-    /// Two nodes with a link from `a` to `b`, built through Retinue's public API only.
     fn linked() -> (Node<32, 8, 4>, Node<32, 8, 4>, AddressHash) {
         use retinue::announce::{AnnounceBlob, RAND_HASH_LEN};
         use retinue::node::Action;
@@ -167,7 +147,6 @@ mod tests {
         (a, b, id)
     }
 
-    /// `a` offers `b` a resource; what `b` says back.
     fn offer(limit: Option<usize>) -> (Node<32, 8, 4>, AddressHash, Actions<8>) {
         let (mut a, mut b, id) = linked();
         if let Some(limit) = limit {

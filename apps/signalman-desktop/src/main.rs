@@ -1,11 +1,5 @@
 #![forbid(unsafe_code)]
 
-//! The window.
-//!
-//! Wiring only. `cambium-desktop` owns the winit lifecycle, the
-//! surface, layout, paint, hit testing, input routing, and the accessibility
-//! tree; this supplies the state, the views, the sheet, and four small hooks.
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -160,8 +154,6 @@ fn perform_observation_request(
 }
 
 fn main() {
-    // The worker lives beside the host, not inside it: the host knows nothing
-    // about threads, and this is application code.
     let worker = Rc::new(RefCell::new(None::<Worker>));
     let wake_worker = worker.clone();
     let dispatch_worker = worker.clone();
@@ -201,9 +193,6 @@ fn main() {
     let offline_appearance_receipt = appearance_lane.is_some();
     let hooks: HostHooks<DesktopState, Logic, Child> = HostHooks {
         prepare_presentation: Box::new(|_, _| None),
-        // Installation progress is event-driven: a Signalman worker calls the
-        // host's Armillary-shaped wake callback, and the host grants this UI
-        // thread a drain turn. Idle apps therefore stay asleep.
         frame: Box::new(move |ctx| {
             appearance_previews.frame(ctx);
             let swatch = ctx.runner.state().network_swatch();
@@ -386,9 +375,6 @@ fn main() {
                 );
             }
         }),
-        // A page asked for something that touches hardware or the flow. It runs
-        // here rather than in the handler because a device survey opens serial
-        // ports, and a view must stay a pure function of state.
         after_dispatch: Box::new(move |ctx: &mut Ctx<'_>| {
             signalman_desktop::appearance_host::after_dispatch(ctx);
             let mut worker = dispatch_worker.borrow_mut();
@@ -435,9 +421,6 @@ fn main() {
                 });
             }
         }),
-        // A running firmware transfer needs its process, device, and recovery
-        // observation to reach a terminal receipt. The native close button and
-        // any future app close command therefore share this refusal.
         close_request: Box::new(|ctx: &mut Ctx<'_>, _| {
             let mut disposition = None;
             ctx.runner.update(|state| {
@@ -469,7 +452,6 @@ fn main() {
         move |_window, commands, wake| {
             let mut state = DesktopState::new(&default_catalog_path());
             state.window_commands = commands.clone();
-            // The installed application fetches qualified releases when the owner reviews one.
             state.catalog = state
                 .catalog
                 .take()
@@ -522,9 +504,6 @@ fn main() {
                     None => fixture_notice.into(),
                 });
             }
-            // The live station is a bench activation for now: it starts only
-            // when SIGNALMAN_STATION_PORT names a running Retinue board. The
-            // actor's events land in after_wake like every other worker's.
             if let Some(settings) = (!offline_appearance_receipt)
                 .then(station::settings_from_env)
                 .flatten()
@@ -591,9 +570,6 @@ fn main() {
                     }
                 }
             }
-            // The first survey happens before the first frame, so the device
-            // page opens with what is actually plugged in rather than with a
-            // spinner that resolves a moment later.
             state.adopt_survey(if offline_appearance_receipt {
                 Vec::new()
             } else {

@@ -1,5 +1,3 @@
-//! Carrying out a node's actions: transmissions, deliveries and expired requests.
-
 use retinue::hash::AddressHash;
 use retinue::node::{Action, Actions};
 use retinue::packet::{Packet, PacketType};
@@ -9,7 +7,6 @@ use super::{RADIO, SimError};
 use crate::trace::{Delivery, Effect, Event, FaceEventKind, Origin};
 
 impl<'a, const P: usize, const A: usize, const L: usize, const R: usize> Sim<'a, P, A, L, R> {
-    /// One call's actions, refused if its `ACTIONS` bound overflowed.
     pub(super) fn checked(
         &self,
         t: u64,
@@ -25,7 +22,6 @@ impl<'a, const P: usize, const A: usize, const L: usize, const R: usize> Sim<'a,
         Ok(actions.into_iter().collect())
     }
 
-    /// Carry out one call's actions. `heard` is the frame that produced them, if any.
     pub(super) fn perform(
         &mut self,
         t: u64,
@@ -102,7 +98,6 @@ impl<'a, const P: usize, const A: usize, const L: usize, const R: usize> Sim<'a,
         }
         for packet in sends {
             let (origin, cause) = match heard {
-                // A relayed announce leaves from a later poll; its cause is the frame heard.
                 None if packet.packet_type == PacketType::Announce
                     && packet.destination != self.nodes[n].destination =>
                 {
@@ -135,9 +130,6 @@ impl<'a, const P: usize, const A: usize, const L: usize, const R: usize> Sim<'a,
         Ok(())
     }
 
-    /// Record a link request node `n` dropped unanswered, with the node's state at expiry.
-    /// `added` counts requests the same call added after the drop: `open_link` drops overdue
-    /// requests and then adds its own in one call, so they are taken back out (Ruling 76).
     pub(super) fn link_request_expired(
         &mut self,
         t: u64,
@@ -145,7 +137,6 @@ impl<'a, const P: usize, const A: usize, const L: usize, const R: usize> Sim<'a,
         link_id: AddressHash,
         added: u32,
     ) {
-        // As the channel node notes it (`radio_hand::channel::node::LINK_UNANSWERED`).
         self.note(n, FaceEventKind::Failed, "link unanswered");
         let mut state = self.state(t, n);
         state.pending_links = state
@@ -161,7 +152,6 @@ impl<'a, const P: usize, const A: usize, const L: usize, const R: usize> Sim<'a,
         });
     }
 
-    /// The application half: once a send's link is up at its sender, carry the payload.
     fn send_payload(&mut self, t: u64, n: usize, link_id: AddressHash) -> Result<(), SimError> {
         let Some(m) = self.message_on(link_id) else {
             return Ok(());
@@ -227,7 +217,6 @@ impl<'a, const P: usize, const A: usize, const L: usize, const R: usize> Sim<'a,
         }
     }
 
-    /// The forwarding chain that carried `frame` to node `n`, sender first.
     fn path(&self, frame: u32, n: usize) -> Vec<String> {
         let mut path = vec![self.nodes[n].name.clone()];
         let mut at = Some(frame);

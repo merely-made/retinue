@@ -1,6 +1,3 @@
-//! Outbound receipts: what a send learns about its delivery, and stamping that costs no
-//! more than it must.
-
 use outrider::StampCost;
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,8 +19,6 @@ struct Pair {
     receiver_announce: PeerAnnounce,
 }
 
-/// Two connected endpoints, the receiver announcing `announce` for opportunistic delivery
-/// (and, being registered for Resources, for direct delivery too).
 async fn pair(announce: DeliveryAnnounce) -> Pair {
     let sender_identity = PrivateIdentity::from_secret_bytes(&[0x51; 64]);
     let sender = Arc::new(Endpoint::with_network_stamp_policy(
@@ -81,7 +76,6 @@ async fn an_oversized_stamped_message_is_refused_before_minting() {
         stamp_cost: Some(StampCost::from_integer(250)),
     })
     .await;
-    // Content that fits one packet bare, but not with the 34 bytes a stamp adds.
     let source = *outrider::delivery_destination(pair.sender_identity.public()).as_bytes();
     let destination = *pair.receiver_announce.destination.as_bytes();
     let single_len = |content_len: usize| {
@@ -93,7 +87,6 @@ async fn an_oversized_stamped_message_is_refused_before_minting() {
     let content_len = (0..mdu).rev().find(|&len| single_len(len) <= mdu).unwrap();
     let payload = LxmfPayload::text(1.5, b"", vec![0; content_len]);
 
-    // Had minting started, this budget at cost 250 would end in StampBudgetExhausted.
     let refused = send_opportunistic_stamped(
         &pair.sender,
         &pair.sender_identity,

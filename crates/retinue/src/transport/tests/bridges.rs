@@ -1,5 +1,3 @@
-//! Link bridges and return paths, against both containers as in the route tests.
-
 use super::*;
 
 both!(bridges_follow_a_retransmitted_request, LinkBridge<u64>);
@@ -38,8 +36,6 @@ both!(
     DESKTOP_LINK_TRANSPORT_CAPACITY
 );
 fn bridges_make_room_from_unproved_then_idle<S: TestStore<LinkBridge<u64>>>(cap: usize) {
-    // Validated 1 and 2, unproved 3 (seen 30) and 4 (seen 20). Any further slots hold
-    // validated bridges heard at 40, as 5 and 6 will be.
     let mut store: S = filled(cap, |n| match n {
         1..=4 => {
             let deadline = (n > 2).then_some(1000);
@@ -65,7 +61,6 @@ fn bridges_make_room_from_unproved_then_idle<S: TestStore<LinkBridge<u64>>>(cap:
     for n in [five, six] {
         refresh_bridge(&mut store, &n, 40, true);
     }
-    // Every slot validated; 1 and 2 were last heard at 10 and 20.
     let busy = record_bridge(&mut store, seven, bridge(59, Some(1000)), cap, IDLE);
     assert_eq!(
         busy,
@@ -109,7 +104,6 @@ fn bridges_lapse_at_deadline_or_ttl<S: TestStore<LinkBridge<u64>>>(cap: usize) {
     assert_eq!(store.len(), 0);
 }
 
-/// Record into `store`, then undo, and check nothing moved.
 fn record_then_restore<S: TestStore<ReverseEntry<u64>>>(
     mut store: S,
     key: AddressHash,
@@ -138,7 +132,6 @@ fn reverse_paths_restore_exactly<S: TestStore<ReverseEntry<u64>>>(cap: usize) {
     let full = || filled::<_, S>(cap, |n| reverse(n as u64));
     record_then_restore(full(), key(2), 10, cap);
     record_then_restore(full(), new, 10, cap);
-    // Two expired (1 and 2 at 82), then still room: nothing live is evicted.
     record_then_restore(full(), new, 82, cap);
     record_then_restore(full(), new, 1000, cap);
 }
@@ -192,7 +185,6 @@ fn reverse_paths_are_consumed_by_their_proof<S: TestStore<ReverseEntry<u64>>>(ca
         None,
         "expired"
     );
-    // At 84 the path recorded at 4 has expired; any recorded later have not.
     sweep_reverse(&mut store, 84, TIMEOUT);
     assert_eq!(store.len(), cap - 4);
     let _ = store.insert(nth(cap + 1), reverse(0));

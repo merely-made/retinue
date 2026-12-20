@@ -1,5 +1,3 @@
-//! The reliable-stream modes: respond to an RNS initiator, and open to an RNS responder.
-
 use std::sync::Arc;
 use std::time::Duration;
 

@@ -1,5 +1,3 @@
-//! The run's state: nodes, the medium's frames, the event queue and message records.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use retinue::destination::DestinationName;
@@ -11,7 +9,6 @@ use super::SimError;
 use crate::scenario::Scenario;
 use crate::trace::{Delivery, Event, FaceEvent, Origin};
 
-/// What the face shows that `Node` does not hold: radio counters and the event line.
 #[derive(Default)]
 pub(super) struct Face {
     pub(super) tx_frames: u32,
@@ -28,11 +25,8 @@ pub(super) struct SimNode<const P: usize, const A: usize, const L: usize, const 
     pub(super) identity: AddressHash,
     pub(super) transit: bool,
     pub(super) face: Face,
-    /// Counters feeding derived announce nonces, link seeds and IVs.
     pub(super) draws: u32,
-    /// The first frame that brought each announce, by packet hash: the cause of its relay.
     pub(super) heard_announces: BTreeMap<AddressHash, u32>,
-    /// When a wake is armed for this node's next rebroadcast.
     pub(super) wake: Option<u64>,
 }
 
@@ -40,7 +34,6 @@ pub(super) enum Scheduled {
     Cut(usize),
     Send(usize),
     Poll(usize),
-    /// A poll at a node's next rebroadcast, between its regular polls.
     Wake(usize),
     Deliver {
         frame: u32,
@@ -72,7 +65,6 @@ pub(super) struct Sim<'a, const P: usize, const A: usize, const L: usize, const 
     pub(super) events: Vec<Event>,
 }
 
-/// 64 deterministic bytes from a tag, a node name and a counter.
 pub(super) fn derive64(tag: &[u8], name: &str, counter: u32) -> [u8; 64] {
     let half = |part: u8| {
         let mut input = Vec::with_capacity(tag.len() + name.len() + 6);

@@ -1,5 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
 use signalman::survey::{
     AnalysisSettings, CaptureLimits, ImportLimits, Survey, import_capture_json, import_gpx,
 };
@@ -40,8 +38,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             vec![]
         };
-        // Join settings are not used by this presentation. No clock mapping,
-        // event/track association or coverage estimate is performed.
         (
             Survey {
                 schema_version: 1,

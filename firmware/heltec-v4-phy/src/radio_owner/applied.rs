@@ -1,10 +1,3 @@
-//! What the radio is running, not what was asked for (wall node D20).
-//!
-//! The `applied` line and the `sync` probe, both unsigned and served at a loop's boundary
-//! like `air`, in the modem, RNode and node loops alike. They read the owner's confirmed
-//! profile, so they follow boot recovery, provisional apply, commit, revert, expiry and
-//! excursions without a path of their own.
-
 use core::fmt::Write as _;
 
 use lora_phy::DelayNs;
@@ -15,7 +8,6 @@ use radio_hand::link::HostLink;
 use super::V4RadioOwner;
 
 impl<RK: RadioKind, DLY: DelayNs> V4RadioOwner<RK, DLY> {
-    /// The profile in force with its clamped power, and in the node build the relay flags.
     pub fn applied(&self) -> AppliedRadio {
         #[cfg(feature = "node")]
         let relay = match self.relay_in_force() {
@@ -33,7 +25,6 @@ impl<RK: RadioKind, DLY: DelayNs> V4RadioOwner<RK, DLY> {
         AppliedRadio::new(self.region, &self.radio.profile, relay)
     }
 
-    /// Serve `applied` or `sync`; `false` for any other packet.
     pub(super) async fn probe_applied<L: HostLink>(&self, packet: &[u8], host: &mut L) -> bool {
         let applied = self.applied();
         if radio_hand::applied::is_query(packet) {

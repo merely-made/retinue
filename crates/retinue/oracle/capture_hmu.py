@@ -1,4 +1,3 @@
-"""Capture RESOURCE_HMU + windowing: RNS sends retinue a large (many-part) resource."""
 from __future__ import annotations
 import re, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
@@ -7,7 +6,6 @@ import RNS
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 done = threading.Event()
-# ~40 KB incompressible-ish so it stays many parts (auto_compress off).
 PAYLOAD = bytes(((i * 131 + 7) & 0xff) for i in range(40000))
 
 

@@ -1,13 +1,3 @@
-//! A routing retinue node with one TCP listener per mode, for `oracle/interop_listener_mode.py`
-//! and `oracle/interop_egress_stall.py`.
-//!
-//! RETINUE_LISTENERS is a comma list of `full` and `access_point`. Prints, one per line:
-//! `DEST <hash>`, `LISTENING <mode> <port>`, `SPAWNED <mode> <id>` per accepted connection,
-//! and `GONE <id>` when an interface is forgotten. Commands on stdin: `ANNOUNCE`;
-//! `FLOOD <count> <interval ms>`, our own announce repeated with bulky app data; and
-//! `ANNOUNCER <port>`, a second endpoint that dials that port and announces, printing
-//! `ANNOUNCER_DEST <hash>`.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -99,7 +89,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .await?;
                 let relayed = DestinationName::new("retinue", ["relayed"]);
                 println!("ANNOUNCER_DEST {}", relayed.destination_hash(id.public()));
-                // At once: a fresh interface sends what is queued before its carrier starts.
                 announcer.announce(&relayed, b"relayed");
                 announcers.push(announcer);
             }
@@ -109,7 +98,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Stdin lines, read on a thread: the crate's tokio has no stdin.
 fn stdin_lines() -> mpsc::UnboundedReceiver<String> {
     let (tx, rx) = mpsc::unbounded_channel();
     std::thread::spawn(move || {

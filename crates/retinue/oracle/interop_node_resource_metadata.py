@@ -1,14 +1,3 @@
-"""Node resource-metadata gate: stock RNS sends a Node-backed peer `Resource(data, metadata=...)`.
-
-A retinue `Node`, behind a small TCP shell (examples/node_resource_oracle.rs), announces
-until RNS links to it. RNS then sends a Resource with metadata. The Node must deliver the
-exact data with the exact packed metadata (`Resource.py` 261-272, 707-749) and prove the
-transfer, so the RNS sender concludes COMPLETE. Before review item 24, a Node dropped the
-metadata and only counted the drop.
-
-Build: cargo build -p retinue --examples --all-features --locked
-Run:   python -u interop_node_resource_metadata.py   (CARGO_TARGET_DIR as for the build)
-"""
 from __future__ import annotations
 
 import hashlib
@@ -22,8 +11,6 @@ from library_gate import REPO, RESOURCE_STATUS, Retinue, payload, start_rns, sup
 
 TITLE = "NODE RESOURCE METADATA INTEROP"
 RUN_SECONDS = 90
-# A few parts: RNS sizes an advertisement's hashmap by its static Link.MDU, not the link's
-# 255-byte MTU, so a many-part offer would not fit the Node's link (`Resource.py` 1256-1257).
 LENGTH = 1_500
 SEED = 0x4E0D
 PAYLOAD = payload(LENGTH, SEED)
@@ -31,7 +18,6 @@ METADATA = {"name": "rns.bin", "size": LENGTH}
 
 
 class NodeOracle(Retinue):
-    """The running node_resource_oracle example and its captured output."""
 
     def __init__(self) -> None:
         default_target = str(REPO.parent.parent / "target")

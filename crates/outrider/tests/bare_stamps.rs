@@ -1,7 +1,3 @@
-//! LXMF 1.3.1 accepts a stamp over the bare material as well as the expanded workblock.
-//! Every vector here was mined by stock LXMF 1.3.1 (`LXStamper.generate_stamp`, cost 8),
-//! and each bare stamp fails the expanded check, so a pass proves the bare path.
-
 use outrider::stamp::{
     MESSAGE_WORKBLOCK_ROUNDS, PROPAGATION_WORKBLOCK_ROUNDS, STAMP_LEN, StampCost, bare_cost,
     valid_streamed_cost,

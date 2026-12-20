@@ -1,43 +1,13 @@
-//! Link liveness: the measured RTT, keepalives, staleness and the responder's handshake
-//! deadline.
-//!
-//! Adapted from RNS 1.5.7 `Link.py` (80-106, 204, 419-438, 516-538, 722-802 and 1130-1135).
-//! The initiator measures the request-to-proof time and reports it in the RTT packet; the
-//! responder takes the larger of that and its own proof-to-RTT time. Both derive a
-//! keepalive interval from the RTT: `rtt × 360 / 1.75`, held to 5..360 s. While either
-//! direction has been quiet for an interval, the initiator sends a keepalive request at
-//! most once per interval; the responder answers one only when it has itself sent nothing
-//! for an interval. With nothing heard for two intervals the link goes stale, and
-//! `rtt × 4 + 5 s` later it is torn down with a LINKCLOSE unless the peer was heard in the
-//! meantime. A responder that never receives the RTT packet drops the link silently at
-//! `6 s × (hops + 1) + 360 s`, as RNS does.
-//!
-//! [`Liveness`] keeps no clock: every call takes the caller's monotonic `now` in
-//! milliseconds, so [`Node`](crate::node::Node) drives it from `poll` and the endpoint from
-//! a timer. Two choices are retinue's own. Keepalive bytes are matched to the role, so an
-//! initiator ignores a request and a responder ignores a response: each can only be our own
-//! keepalive heard back from a relay (RNS ignores the first; retinue's own-echo rule covers
-//! the second). And neither the endpoint nor `Node` tracks outbound data, only keepalives, so
-//! either may send or answer one while data is flowing: never fewer than RNS would.
-
 use crate::link::{KEEPALIVE_REQUEST, KEEPALIVE_RESPONSE, Link};
 use crate::packet::Packet;
 
-/// The shortest keepalive interval, in milliseconds (RNS `Link.KEEPALIVE_MIN`).
 pub const KEEPALIVE_MIN: u64 = 5_000;
-/// The longest keepalive interval, in milliseconds, and the interval before an RTT is known
-/// (RNS `Link.KEEPALIVE_MAX`).
 pub const KEEPALIVE_MAX: u64 = 360_000;
-/// The RTT, in milliseconds, at which the keepalive interval reaches its maximum.
 const KEEPALIVE_MAX_RTT: u64 = 1_750;
-/// Intervals without inbound traffic before a link is stale.
 const STALE_FACTOR: u64 = 2;
-/// RTTs a stale link waits for the peer, on top of [`STALE_GRACE`].
 const KEEPALIVE_TIMEOUT_FACTOR: u64 = 4;
-/// The fixed part of a stale link's wait before teardown, in milliseconds.
 pub const STALE_GRACE: u64 = 5_000;
 
-/// The keepalive interval for an RTT, both in milliseconds.
 pub const fn keepalive_interval(rtt: u64) -> u64 {
     let interval = rtt.saturating_mul(KEEPALIVE_MAX) / KEEPALIVE_MAX_RTT;
     if interval < KEEPALIVE_MIN {
@@ -49,26 +19,19 @@ pub const fn keepalive_interval(rtt: u64) -> u64 {
     }
 }
 
-/// How long a responder waits for the initiator's RTT packet, in milliseconds, for a request
-/// that arrived over `hops` relays.
 pub const fn handshake_timeout(hops: u8) -> u64 {
     crate::node::LINK_ESTABLISHMENT_TIMEOUT_PER_HOP * (hops as u64 + 1) + KEEPALIVE_MAX
 }
 
-/// What [`Liveness::poll`] wants done.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Due {
-    /// Send a keepalive request ([`KEEPALIVE_REQUEST`]).
     Keepalive,
-    /// The link went stale and its grace ran out: send a LINKCLOSE and drop it.
     Teardown,
-    /// The initiator never sent its RTT packet: drop the link without a LINKCLOSE.
     HandshakeTimeout,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
-    /// A responder waiting for the RTT packet of a request that arrived at `since`.
     Handshake {
         since: u64,
         deadline: u64,
@@ -79,7 +42,6 @@ enum State {
     },
 }
 
-/// One established link's liveness timers. See the module documentation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Liveness {
     initiator: bool,
@@ -92,8 +54,6 @@ pub struct Liveness {
 }
 
 impl Liveness {
-    /// An initiator's link, active from `now` with the RTT it measured. The RTT packet is
-    /// taken as sent at `now`.
     pub fn initiator(rtt: u64, now: u64) -> Self {
         Self {
             initiator: true,
@@ -106,8 +66,6 @@ impl Liveness {
         }
     }
 
-    /// A responder's link, proved at `now` for a request that arrived over `hops` relays. It
-    /// waits for the initiator's RTT packet ([`Self::on_rtt`]).
     pub fn responder(now: u64, hops: u8) -> Self {
         Self {
             initiator: false,
@@ -123,29 +81,22 @@ impl Liveness {
         }
     }
 
-    /// The link RTT in milliseconds, once known: the initiator's measurement, or the larger
-    /// of both sides' on a responder.
     pub fn rtt(&self) -> Option<u64> {
         self.rtt
     }
 
-    /// The current keepalive interval, in milliseconds.
     pub fn keepalive(&self) -> u64 {
         self.keepalive
     }
 
-    /// When the peer was last heard from.
     pub fn last_inbound(&self) -> u64 {
         self.last_inbound
     }
 
-    /// Whether the link is stale: quiet for two intervals and awaiting teardown.
     pub fn is_stale(&self) -> bool {
         matches!(self.state, State::Stale { .. })
     }
 
-    /// The time at which [`Self::poll`] drops the link if nothing more is heard, when that
-    /// is already fixed: a responder's handshake deadline, or a stale link's teardown.
     pub fn teardown_at(&self) -> Option<u64> {
         match self.state {
             State::Handshake { deadline, .. } => Some(deadline),
@@ -154,8 +105,6 @@ impl Liveness {
         }
     }
 
-    /// The peer was heard from: any packet on the link other than a keepalive or the RTT
-    /// packet, which have their own entry points.
     pub fn on_inbound(&mut self, now: u64) {
         self.last_inbound = self.last_inbound.max(now);
         if self.is_stale() {
@@ -163,14 +112,10 @@ impl Liveness {
         }
     }
 
-    /// Something was sent on the link.
     pub fn on_outbound(&mut self, now: u64) {
         self.last_outbound = self.last_outbound.max(now);
     }
 
-    /// The initiator's RTT packet, carrying its measurement `reported` in milliseconds.
-    /// A responder takes the larger of that and its own measurement, and becomes active.
-    /// An initiator ignores it: it can only be its own, heard back.
     pub fn on_rtt(&mut self, reported: u64, now: u64) {
         if self.initiator {
             return;
@@ -186,8 +131,6 @@ impl Liveness {
         self.last_inbound = self.last_inbound.max(now);
     }
 
-    /// A keepalive packet with this payload arrived. Returns whether to answer it with a
-    /// [`KEEPALIVE_RESPONSE`]; when it does, the answer is recorded as sent at `now`.
     pub fn on_keepalive(&mut self, payload: &[u8], now: u64) -> bool {
         match (self.initiator, payload) {
             (true, [KEEPALIVE_RESPONSE]) => {
@@ -208,10 +151,6 @@ impl Liveness {
         }
     }
 
-    /// When [`Self::poll`] next has something to do if nothing is heard or sent meanwhile:
-    /// the handshake deadline, a stale link's teardown, or for an active link the earlier of
-    /// its going stale and (on the initiator) its next keepalive. Polling at it always moves
-    /// the link on, so a shell can sleep until it.
     pub fn next_due(&self) -> u64 {
         match self.state {
             State::Handshake { deadline, .. } => deadline,
@@ -234,7 +173,6 @@ impl Liveness {
         }
     }
 
-    /// Advance the timers to `now`. A [`Due::Keepalive`] is recorded as sent at `now`.
     pub fn poll(&mut self, now: u64) -> Option<Due> {
         match self.state {
             State::Handshake { deadline, .. } => (now >= deadline).then_some(Due::HandshakeTimeout),
@@ -268,9 +206,6 @@ impl Liveness {
     }
 }
 
-/// The RTT an RTT packet reports, in milliseconds, or `None` if it does not decrypt to a
-/// MessagePack number of seconds. RNS packs a float64; float32 and unsigned integers are
-/// accepted too.
 pub fn read_rtt(link: &Link, packet: &Packet) -> Option<u64> {
     let plain = link.decrypt(packet).ok()?;
     let seconds = match plain.as_slice() {
@@ -284,7 +219,6 @@ pub fn read_rtt(link: &Link, packet: &Packet) -> Option<u64> {
     (seconds.is_finite() && seconds >= 0.0).then_some((seconds * 1_000.0) as u64)
 }
 
-/// An RTT in milliseconds as the seconds an RTT packet carries.
 pub fn rtt_seconds(rtt: u64) -> f32 {
     rtt as f32 / 1_000.0
 }
@@ -309,7 +243,6 @@ mod tests {
         assert_eq!(l.poll(5_999), None);
         assert_eq!(l.poll(6_000), Some(Due::Keepalive));
         assert_eq!(l.poll(6_500), None);
-        // The answer keeps the link fresh; the next request waits a whole interval.
         assert!(!l.on_keepalive(&[KEEPALIVE_RESPONSE], 6_010));
         assert_eq!(l.poll(10_999), None);
         assert_eq!(l.poll(11_000), Some(Due::Keepalive));
@@ -323,7 +256,6 @@ mod tests {
         assert_eq!(l.poll(k), Some(Due::Keepalive));
         assert_eq!(l.poll(2 * k), Some(Due::Keepalive));
         assert!(l.is_stale());
-        // rtt × 4 + 5 s.
         assert_eq!(l.teardown_at(), Some(2 * k + 5_400));
         assert_eq!(l.poll(2 * k + 5_399), None);
         assert_eq!(l.poll(2 * k + 5_400), Some(Due::Teardown));
@@ -377,7 +309,6 @@ mod tests {
         assert!(l.on_keepalive(&[KEEPALIVE_REQUEST], 5_000));
         assert!(!l.on_keepalive(&[KEEPALIVE_REQUEST], 9_000));
         assert!(l.on_keepalive(&[KEEPALIVE_REQUEST], 10_000));
-        // A responder never volunteers one.
         assert_eq!(l.poll(15_000), None);
     }
 

@@ -18,7 +18,6 @@ impl RadioJournal for Journal {
         Ok(())
     }
 }
-// Independent peer framing, not the production encoder/deframer.
 async fn read_command(peer: &mut DuplexStream, mc: bool) -> Vec<u8> {
     let length = if mc {
         assert_eq!(peer.read_u8().await.unwrap(), b'<');
@@ -65,7 +64,6 @@ async fn mt_handshake(peer: &mut DuplexStream, node: u8, channel: bool) {
     if channel {
         batch.extend_from_slice(&wire(&[0x52, 2, 0x18, 1], false));
     }
-    // Wrong nonce cannot finish the configuration transaction.
     batch.extend_from_slice(&wire(&var_field(7, nonce ^ 1), false));
     batch.extend_from_slice(&wire(&var_field(7, nonce), false));
     peer.write_all(&batch).await.unwrap();

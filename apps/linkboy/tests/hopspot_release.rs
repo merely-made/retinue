@@ -1,8 +1,3 @@
-//! Retained publisher evidence for the first upstream V4 package.
-//!
-//! This does not make the Prns key a Linkboy trust root. It proves only that the release source
-//! recorded beside the package was signed by the key named in the package evidence.
-
 use std::fs;
 use std::path::PathBuf;
 

@@ -1,10 +1,3 @@
-//! A retinue endpoint that links to another retinue endpoint, possibly through a transport
-//! node. Role from RETINUE_ROLE (initiator|responder), target from RETINUE_ADDR.
-//!
-//! responder: register a destination, announce it, echo on any inbound stream.
-//! initiator: learn the responder's destination from an announce, open a link, send a probe,
-//!            and check the echo. Prints LINKED / ECHO_OK so a harness can verify.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -30,7 +23,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ep.attach_tcp_client(addr).await?;
         println!("RESPONDER_DEST {}", name.destination_hash(id.public()));
         ep.register(name.clone(), b"peer");
-        // Re-announce so a transport node propagates it, then echo inbound streams.
         for _ in 0..6 {
             ep.announce(&name, b"peer");
             tokio::time::sleep(Duration::from_millis(400)).await;
@@ -55,11 +47,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     } else {
-        // Initiator: distinct identity; learn the responder's destination via announce.
         let id = PrivateIdentity::from_secret_bytes(&[0x24; 64]);
         let ep = Endpoint::with_network_stamp_policy(id, stock::stock_policy());
         ep.attach_tcp_client(addr).await?;
-        // Announce ourselves too so the transport node has a reverse path to us.
         let me = DestinationName::new("retinue", ["init"]);
         for _ in 0..3 {
             ep.announce(&me, b"init");
@@ -68,7 +58,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         let responder_dest =
             name.destination_hash(PrivateIdentity::from_secret_bytes(&RESPONDER_SEED).public());
-        // Wait until we have learned the responder's identity from an announce.
         let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
         while ep.resolve(responder_dest).is_none() && tokio::time::Instant::now() < deadline {
             let _ = tokio::time::timeout(Duration::from_millis(500), ep.next_announcement()).await;

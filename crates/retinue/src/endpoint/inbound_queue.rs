@@ -1,12 +1,3 @@
-//! The router's inbound queue: four bounded lanes drained in strict priority (`Transport.py`
-//! 46-95, 111-114, 1796-1912).
-//!
-//! Each packet is classified as it is queued, cheaply: announces take the announce lane, a path
-//! request the path-request lane, or the ingress-limited lane while its interface is in a
-//! path-request burst, and everything else the data lane. A full lane drops only its own
-//! class, so an announce flood cannot crowd out link traffic. The router keeps the costly
-//! checks (signatures, tag dedup) that RNS runs before queueing.
-
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -19,7 +10,6 @@ use super::iface_stats::{InterfaceStats, is_path_request};
 use super::interface::InterfaceId;
 use super::shared::Shared;
 
-/// A traffic class, in drain order (`Transport.py` 111-114).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Lane {
     Data,
@@ -37,8 +27,6 @@ impl Lane {
         Self::IngressLimited,
     ];
 
-    /// RNS's default depths (`Transport.py` 91-94). A stream reader awaits room in the data
-    /// lane, back-pressuring its peer; every other full lane drops.
     const fn depth(self) -> usize {
         match self {
             Self::Data => 1024,
@@ -58,50 +46,37 @@ impl Lane {
     }
 }
 
-/// Why [`InboundTx::try_send`] did not queue a packet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TrySendError {
-    /// Its lane is full; the packet was dropped.
     Full,
-    /// The router has stopped.
     Closed,
 }
 
 #[derive(Default)]
 struct Lanes {
     queues: [VecDeque<(InterfaceId, Packet)>; Lane::COUNT],
-    /// The router is gone.
     closed: bool,
 }
 
 struct Inner {
     lanes: Mutex<Lanes>,
-    /// Wakes the router: one consumer, so a stored permit is never lost.
     ready: Notify,
-    /// Wakes stream readers waiting for room in the data lane.
     room: Notify,
     senders: AtomicUsize,
-    /// The endpoint, for the lane drop counters and each interface's stats.
     shared: OnceLock<Weak<Shared>>,
-    /// Interface stats by id, resolved on first use: ids are never reused.
     stats: Mutex<HashMap<InterfaceId, Weak<InterfaceStats>>>,
 }
 
-/// The sending half, cloned into every interface.
 pub(super) struct InboundTx {
     inner: Arc<Inner>,
 }
 
-/// A received packet, as the router takes it.
 pub(super) struct Inbound {
     pub(super) iface: InterfaceId,
     pub(super) packet: Packet,
-    /// Taken from the ingress-limited lane: a path request from an interface in a path-request
-    /// burst, which must not start a recursive search (`Transport.py` 1859-1860, 3422, 3542).
     pub(super) ingress_limited: bool,
 }
 
-/// The router's receiving half.
 pub(super) struct InboundRx {
     inner: Arc<Inner>,
 }
@@ -139,14 +114,10 @@ impl Drop for InboundTx {
 }
 
 impl InboundTx {
-    /// Give the queue its endpoint, once, for drop counters and interface stats.
     pub(super) fn bind(&self, shared: &Arc<Shared>) {
         let _ = self.inner.shared.set(Arc::downgrade(shared));
     }
 
-    /// Queue a packet. A data-lane packet waits for room, which back-pressures a stream
-    /// reader; any other full lane drops, as RNS's `put(block=False)` does. False once the
-    /// router has stopped.
     pub(super) async fn send(&self, iface: InterfaceId, pkt: Packet) -> bool {
         let lane = self.classify(iface, &pkt);
         if lane != Lane::Data {
@@ -166,7 +137,6 @@ impl InboundTx {
         }
     }
 
-    /// Queue a packet without waiting; a full lane drops it.
     pub(super) fn try_send(&self, iface: InterfaceId, pkt: Packet) -> Result<(), TrySendError> {
         let lane = self.classify(iface, &pkt);
         self.offer(lane, iface, pkt)
@@ -203,9 +173,6 @@ impl InboundTx {
         Ok(())
     }
 
-    /// The packet's lane, counting announce and path-request receptions on the way
-    /// (`Transport.py` 1803-1863; `Interface.py` 303-319). A flagged frame is left to the router,
-    /// which refuses it.
     fn classify(&self, iface: InterfaceId, pkt: &Packet) -> Lane {
         if pkt.ifac {
             return Lane::Data;
@@ -240,7 +207,6 @@ impl InboundTx {
         {
             return Some(stats);
         }
-        // Resolved outside the registry lock: the interface table has its own.
         let stats = self
             .shared()?
             .with_iface(iface, |record| Arc::clone(&record.stats))?;
@@ -252,11 +218,7 @@ impl InboundTx {
 }
 
 impl InboundRx {
-    /// The next packet to route, highest lane first (`Transport.py` 70-80); `None` once every
-    /// sender is gone.
     pub(super) async fn recv(&mut self) -> Option<Inbound> {
-        // A busy router must still yield, as an mpsc receiver's budget makes it: the tasks it
-        // wakes (interface writers, link sessions) wait in this worker's unstealable LIFO slot.
         tokio::task::coop::consume_budget().await;
         let mut yielded = false;
         loop {
@@ -265,8 +227,6 @@ impl InboundRx {
             ready.as_mut().enable();
             match self.head() {
                 Some(lane) if lane == Lane::Data || yielded => return self.pop(),
-                // A control packet costs a signature check or a search: first let what the
-                // router woke run, and re-check for data that arrived meanwhile.
                 Some(_) => {
                     yielded = true;
                     tokio::task::yield_now().await;
@@ -304,7 +264,6 @@ impl InboundRx {
         })
     }
 
-    /// Packets waiting in each lane, in drain order.
     #[cfg(test)]
     pub(super) fn heights(&self) -> [usize; Lane::COUNT] {
         let lanes = self.inner.lanes.lock().unwrap();

@@ -1,17 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Signed low-bandwidth control frames for a sited station.
-//!
-//! The carrier is ordinary authenticated LXMF. This module owns only the
-//! application frame that rides inside it: an expiring station grant, a
-//! permanent revoke instruction, and the station-signed acknowledgement. It
-//! does not teach Retinue about Personae or decide how a headless device seals
-//! its delegated identity and this receiver snapshot at rest.
-
 use std::fmt;
 use std::sync::Arc;
 
@@ -27,21 +13,12 @@ use personae::{
 use retinue::identity::{Identity, PrivateIdentity};
 use serde::{Deserialize, Serialize};
 
-/// LXMF title identifying a version-one station-control frame.
 pub const SITED_STATION_CONTROL_TITLE: &[u8] = b"mere.sited-station-control/v1";
-/// LXMF title identifying a version-one station-control acknowledgement.
 pub const SITED_STATION_CONTROL_ACK_TITLE: &[u8] = b"mere.sited-station-control-ack/v1";
 
 const CONTROL_SCHEMA_VERSION: u16 = 1;
 const MAX_CONTROL_FRAME_BYTES: usize = 4096;
 
-/// The host-only signing authority for one station's control frames.
-///
-/// It is a per-device Personae child. The frame includes the master's
-/// attestation of that child, allowing a headless station to validate commands
-/// from the Persona that signed its current grant without holding the master
-/// secret.
-/// The key stays where `keys` holds it, in djinn for a real station (D106).
 #[derive(Clone)]
 pub struct SitedStationControlSigner {
     device_id: DeviceId,
@@ -77,7 +54,6 @@ impl SitedStationControlSigner {
         self.device_id
     }
 
-    /// Sign a grant-delivery or renewal frame for this station.
     pub fn grant(
         &self,
         grant: &SitedStationGrant,
@@ -88,8 +64,6 @@ impl SitedStationControlSigner {
                 actual: grant.device_id(),
             });
         }
-        // The set is what travels now, not a single envelope. A station's set
-        // is one device certificate, so this stays one record on the wire.
         let bytes = encode_device_grant_set(grant.signed())
             .map_err(|_| SitedStationControlError::Encode)?;
         self.sign(
@@ -98,7 +72,6 @@ impl SitedStationControlSigner {
         )
     }
 
-    /// Sign a permanent revoke instruction for this station.
     pub fn revoke(
         &self,
         revoked_at_ms: u64,
@@ -134,7 +107,6 @@ impl SitedStationControlSigner {
     }
 }
 
-/// A signed command delivered to a particular sited station.
 #[derive(Clone, Debug)]
 pub struct SitedStationControl {
     body: SitedStationControlBody,
@@ -142,7 +114,6 @@ pub struct SitedStationControl {
 }
 
 impl SitedStationControl {
-    /// Decode a bounded control frame from an LXMF body.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, SitedStationControlError> {
         if bytes.len() > MAX_CONTROL_FRAME_BYTES {
             return Err(SitedStationControlError::FrameTooLarge {
@@ -166,7 +137,6 @@ impl SitedStationControl {
         })
     }
 
-    /// Encode this frame for an LXMF body.
     pub fn to_bytes(&self) -> Result<Vec<u8>, SitedStationControlError> {
         let bytes = encode(&SitedStationControlWire {
             schema_version: self.body.schema_version,
@@ -183,7 +153,6 @@ impl SitedStationControl {
         Ok(bytes)
     }
 
-    /// Decode this frame only when the accompanying LXMF title is ours.
     pub fn from_delivery(
         title: &[u8],
         body: &[u8],
@@ -193,12 +162,10 @@ impl SitedStationControl {
             .transpose()
     }
 
-    /// Stable correlation id for its acknowledgement and any retransmission.
     pub fn id(&self) -> Result<[u8; 32], SitedStationControlError> {
         Ok(*blake3::hash(&self.to_bytes()?).as_bytes())
     }
 
-    /// The station device this command targets.
     pub fn device_id(&self) -> Result<DeviceId, SitedStationControlError> {
         match &self.body.command {
             SitedStationControlCommand::Grant { grant } => {
@@ -266,16 +233,12 @@ enum SitedStationControlCommand {
     },
 }
 
-/// The receiver's result, signed into an acknowledgement by the station key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SitedStationControlResult {
-    /// A first grant or a pre-expiry renewal was durably accepted.
     GrantInstalled { expires_at_ms: u64 },
-    /// The receiver became permanently revoked.
     Revoked,
 }
 
-/// A station-signed receipt for one accepted control frame.
 #[derive(Clone, Debug)]
 pub struct SitedStationControlAck {
     body: SitedStationControlAckBody,
@@ -303,7 +266,6 @@ impl SitedStationControlAck {
         })
     }
 
-    /// Decode a bounded acknowledgement frame from an LXMF body.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, SitedStationControlError> {
         if bytes.len() > MAX_CONTROL_FRAME_BYTES {
             return Err(SitedStationControlError::FrameTooLarge {
@@ -328,7 +290,6 @@ impl SitedStationControlAck {
         })
     }
 
-    /// Encode this acknowledgement for an LXMF body.
     pub fn to_bytes(&self) -> Result<Vec<u8>, SitedStationControlError> {
         let bytes = encode(&SitedStationControlAckWire {
             schema_version: self.body.schema_version,
@@ -346,7 +307,6 @@ impl SitedStationControlAck {
         Ok(bytes)
     }
 
-    /// Decode this acknowledgement only when the accompanying LXMF title is ours.
     pub fn from_delivery(
         title: &[u8],
         body: &[u8],
@@ -356,7 +316,6 @@ impl SitedStationControlAck {
             .transpose()
     }
 
-    /// Verify that the target station signed this acknowledgement.
     pub fn verify(
         &self,
         expected_station: &Identity,
@@ -379,7 +338,6 @@ impl SitedStationControlAck {
         Ok(&self.body.result)
     }
 
-    /// The device that accepted the frame.
     pub fn device_id(&self) -> DeviceId {
         self.body.device_id
     }
@@ -404,12 +362,6 @@ struct SitedStationControlAckWire {
     signature: Vec<u8>,
 }
 
-/// The durable, non-secret state a headless station must retain with its
-/// delegated Reticulum identity.
-///
-/// This type intentionally leaves the at-rest implementation to the board
-/// host. Call [`Self::snapshot`] after accepting a frame and place its bytes in
-/// the board's secure storage boundary.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SitedStationControlReceiver {
     device_id: DeviceId,
@@ -420,7 +372,6 @@ pub struct SitedStationControlReceiver {
 }
 
 impl SitedStationControlReceiver {
-    /// Start an uncommissioned receiver for one station key.
     pub fn new(device_id: DeviceId, station_ed25519_public_key: [u8; 32]) -> Self {
         Self {
             device_id,
@@ -431,12 +382,10 @@ impl SitedStationControlReceiver {
         }
     }
 
-    /// The durable device this receiver is bound to.
     pub fn device_id(&self) -> DeviceId {
         self.device_id
     }
 
-    /// Restore a persisted receiver snapshot without granting any new authority.
     pub fn from_snapshot(
         bytes: &[u8],
         device_id: DeviceId,
@@ -470,7 +419,6 @@ impl SitedStationControlReceiver {
         Ok(receiver)
     }
 
-    /// Produce the non-secret state a headless station must atomically persist.
     pub fn snapshot(&self) -> Result<Vec<u8>, SitedStationControlError> {
         encode(&SitedStationControlState {
             schema_version: CONTROL_SCHEMA_VERSION,
@@ -482,11 +430,6 @@ impl SitedStationControlReceiver {
         })
     }
 
-    /// Process one control frame and return a station-signed acknowledgement.
-    ///
-    /// The caller must persist [`Self::snapshot`] before sending the returned
-    /// acknowledgement. A power loss may then cause a harmless retransmission,
-    /// rather than an acknowledgement for authority that was never retained.
     pub fn receive(
         &mut self,
         frame: &SitedStationControl,
@@ -510,11 +453,6 @@ impl SitedStationControlReceiver {
         SitedStationControlAck::sign(frame, self.device_id, now_ms, result, station_identity)
     }
 
-    /// Interpret one LXMF delivery as station control when, and only when, it
-    /// bears this protocol's title.
-    ///
-    /// An unrelated chat delivery returns `Ok(None)`. The caller must persist
-    /// [`Self::snapshot`] before it transmits the returned acknowledgement.
     pub fn receive_delivery(
         &mut self,
         title: &[u8],
@@ -528,11 +466,6 @@ impl SitedStationControlReceiver {
         self.receive(&frame, now_ms, station_identity).map(Some)
     }
 
-    /// Authorize the current delegated station identity at one instant.
-    ///
-    /// Reaching expiry closes this receiver permanently. A later control grant
-    /// cannot restart it; a physical/operator recovery flow must create a new
-    /// runtime from a freshly commissioned state.
     pub fn authorize_at(&mut self, now_ms: u64) -> Result<u64, SitedStationControlError> {
         if self.revoked {
             return Err(SitedStationControlError::Revoked {
@@ -561,7 +494,6 @@ impl SitedStationControlReceiver {
         Ok(grant.expires_at_ms())
     }
 
-    /// Whether this receiver has permanently stopped accepting new authority.
     pub fn is_closed(&self) -> bool {
         self.closed || self.revoked
     }
@@ -686,62 +618,39 @@ struct SitedStationControlState {
     revoked: bool,
 }
 
-/// Why a station-control frame, acknowledgement, or receiver transition failed.
 #[derive(Debug)]
 pub enum SitedStationControlError {
-    /// Canonical control encoding or signing preimage construction failed.
     Encode,
-    /// A control frame or snapshot could not be decoded.
     Decode,
-    /// The schema version is not understood.
     UnsupportedSchema { actual: u16 },
-    /// A bounded low-bandwidth frame exceeded the control-carrier limit.
     FrameTooLarge { actual: usize },
-    /// A Personae attestation could not expose one of its public keys.
     Identity(IdentityError),
-    /// The control child was not attested for this station id; the fault
-    /// says which step of the check failed.
     InvalidControlAttestation(CheckFault),
-    /// The attested control child was not authorized by the current grant issuer.
     ControlIssuerMismatch,
-    /// The command signature did not have the required Ed25519 length.
     InvalidControlSignatureLength,
-    /// The command signature was invalid.
     InvalidControlSignature,
-    /// The acknowledgement signature did not have the required Ed25519 length.
     InvalidAckSignatureLength,
-    /// The acknowledgement was not signed by the expected station identity.
     InvalidAckSignature,
-    /// The acknowledgement describes a different command than the one sent.
     AckControlMismatch,
-    /// The acknowledgement describes a different device than the command sent.
     AckDeviceMismatch,
-    /// A frame named a different station.
     WrongDevice {
         expected: DeviceId,
         actual: DeviceId,
     },
-    /// A grant bound a different Reticulum signing key.
     StationKeyMismatch { device_id: DeviceId },
-    /// The station has no currently stored control grant.
     MissingGrant { device_id: DeviceId },
-    /// The station was permanently stopped by expiry or operator action.
     Closed { device_id: DeviceId },
-    /// The station was permanently revoked.
     Revoked { device_id: DeviceId },
-    /// The previous accepted deadline passed before a renewal landed.
     DeadlineElapsed {
         device_id: DeviceId,
         expires_at_ms: u64,
         now_ms: u64,
     },
-    /// A renewal failed to extend the current live deadline.
     NonExtendingGrant {
         device_id: DeviceId,
         existing_expires_at_ms: u64,
         incoming_expires_at_ms: u64,
     },
-    /// The carried station grant was invalid.
     Grant(SitedStationGrantError),
 }
 
@@ -854,7 +763,6 @@ fn decode<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T, SitedStationC
     decode_cbor_strict(bytes).map_err(|_| SitedStationControlError::Decode)
 }
 
-// A local snapshot this receiver wrote; peers never supply it.
 fn decode_snapshot<T: for<'de> Deserialize<'de>>(
     bytes: &[u8],
 ) -> Result<T, SitedStationControlError> {
@@ -868,7 +776,6 @@ mod tests {
 
     use crate::authority::test_support::TestWallet;
 
-    /// The test wallet and the directory it writes in, kept alive together.
     struct Commissioned {
         _dir: tempfile::TempDir,
         wallet: std::sync::Arc<TestWallet>,

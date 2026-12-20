@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
 import SwiftUI
 import CoreNFC
 
@@ -27,8 +21,6 @@ struct ScanReceipt: Codable {
     let events: [ScanEvent]
 }
 
-// Both reader delegate queues are explicitly main. There is no background
-// service, network client, controller credential, or device mutation here.
 final class Probe: NSObject, ObservableObject, NFCNDEFReaderSessionDelegate,
                    NFCTagReaderSessionDelegate {
     @Published private(set) var events: [ScanEvent] = []
@@ -69,7 +61,6 @@ final class Probe: NSObject, ObservableObject, NFCNDEFReaderSessionDelegate,
                 }
                 events = Array(prior.events.suffix(128))
             } catch {
-                // Preserve unreadable evidence for examination; the new log is separate.
                 let backup = receiptURL.deletingLastPathComponent()
                     .appendingPathComponent("unreadable-\(UUID().uuidString).json")
                 do { try FileManager.default.copyItem(at: receiptURL, to: backup) }
@@ -154,8 +145,6 @@ final class Probe: NSObject, ObservableObject, NFCNDEFReaderSessionDelegate,
         record(reason, "Reader invalidation requested")
         ndef?.invalidate()
         tags?.invalidate()
-        // Keep the session until its invalidation callback, so a late callback
-        // cannot be attributed to the next scan.
     }
 
     func becameInactive() {
@@ -190,7 +179,6 @@ final class Probe: NSObject, ObservableObject, NFCNDEFReaderSessionDelegate,
         guard ndef === session else { return }
         let records = messages.flatMap(\.records)
         let bytes = records.reduce(0) { $0 + $1.payload.count }
-        // Do not retain tag contents or a stable tag UID in a shareable receipt.
         record("ndef_read", "messages=\(messages.count) records=\(records.count) payload_bytes=\(bytes)")
         status = "NDEF read succeeded"
     }
@@ -255,8 +243,6 @@ struct ProbeView: View {
                 }
             }.navigationTitle("Pocket NFC Probe")
         }.onChange(of: scenePhase) { _, phase in
-            // The system reader sheet can make the app inactive; backgrounding
-            // is the lifecycle boundary, not merely presenting that sheet.
             if phase == .background { probe.becameInactive() }
         }
     }

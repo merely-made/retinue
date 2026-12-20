@@ -1,12 +1,3 @@
-//! Bounded in-memory capture and conservative radio availability replay.
-//!
-//! A bundle describes one source and one immutable exact-profile registry.
-//! Collector-supplied identity and carrier labels do not authenticate a board.
-//! Raw bytes, host receipt times and source boot/uptime remain separate.
-//! UTC mapping and remote authentication are later consumers. The versioned
-//! disk container in [`persistence`] preserves this evidence without decoding
-//! or rewriting the source records.
-
 use radio_hand::observation::{
     DecodeError, MAX_RECORD_BYTES, ObservationEvent, ObservationGap, ObservationKind,
     ObservationRecord, QuietCause,
@@ -21,7 +12,6 @@ pub const MAX_LABEL_BYTES: usize = 128;
 pub const MAX_PROFILE_DEFINITION_BYTES: usize = 1024;
 pub const MAX_PROFILE_ENTRIES: usize = 256;
 
-/// Collection-route evidence, without a board authentication claim.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CarrierKind {
     LocalUsb,
@@ -34,13 +24,9 @@ pub struct ProfileEntry {
     pub id: u8,
     pub name: String,
     pub version: u32,
-    /// Canonical exact PHY definition, including its format identifier.
-    /// Equal numeric ids across different bundles are not an equality proof.
     pub definition: Vec<u8>,
 }
 
-/// Caller-selected input payload and entry limits. Entry count also bounds
-/// replay allocations; byte accounting is not Rust heap accounting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Admission {
     pub max_frames: usize,
@@ -69,7 +55,6 @@ pub struct CapturedRecord {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BundleEntry {
     Record(CapturedRecord),
-    /// A host observation without a fabricated source timestamp or sequence.
     Disconnected {
         received_unix_ms: u64,
     },
@@ -88,8 +73,6 @@ pub struct ObservationBundle {
 }
 
 impl ObservationBundle {
-    /// Bounds metadata before copying it. Identity is a caller-supplied local
-    /// association, not an authenticated radio identity.
     pub fn new(
         version: u8,
         device: &[u8],
@@ -173,8 +156,6 @@ impl ObservationBundle {
             .ok_or(AdmissionError::TooManyBytes)
     }
 
-    /// Bounds and validates borrowed input before allocating a copy.
-    /// Host civil time may regress; it does not order source radio facts.
     pub fn admit(&mut self, raw: &[u8], received_unix_ms: u64) -> Result<(), AdmissionError> {
         if raw.len() > MAX_RECORD_BYTES {
             return Err(AdmissionError::InvalidRecord(DecodeError::BadLength));
@@ -268,7 +249,6 @@ pub struct GapEvidence {
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Summary {
-    /// Exact profile ids within this bundle's registry, never across registries.
     pub listening_ms: BTreeMap<u8, u128>,
     pub transmit_ms: u128,
     pub quiet_ms: u128,
@@ -283,7 +263,6 @@ pub struct Summary {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Timeline {
     pub intervals: Vec<Interval>,
-    /// Accepted source events including future kinds/reasons and point observations.
     pub events: Vec<ObservationEvent>,
     pub gaps: Vec<GapEvidence>,
     pub duplicates: usize,
@@ -320,9 +299,6 @@ fn matches_stop(start: Activity, stop: Activity) -> bool {
     }
 }
 
-/// Replays one device in collection order. Exact earlier events are harmless
-/// re-reads. Conflicting or unseen backwards events are refused. A gap describes
-/// unavailable records in this capture, not radio silence.
 pub fn replay(bundle: &ObservationBundle) -> Result<Timeline, ReplayError> {
     let mut out = Timeline::default();
     let mut boot = None;
@@ -375,8 +351,6 @@ pub fn replay(bundle: &ObservationBundle) -> Result<Timeline, ReplayError> {
                     out.duplicates += 1;
                     continue;
                 }
-                // A larger overwrite gap can overlap already retained records.
-                // Only the still-missing tail contributes to loss.
                 let first = sequence + 1;
                 if gap.first_missing > first {
                     out.gaps.push(GapEvidence {

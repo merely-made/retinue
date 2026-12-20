@@ -1,19 +1,3 @@
-"""Library-path Resource send gate: Retinue's Endpoint publishes, stock RNS receives.
-
-Unlike interop_resource_send.py, which hand-builds the advertisement and serves parts
-from its own example, the Retinue side here is `Endpoint::open_resource` plus
-`ResourceSession::publish`, the path applications use. Retinue publishes a ~300 kB
-incompressible payload (hundreds of parts: several RNS request windows and several
-hashmap updates, below the 1 MiB single-segment limit) to an RNS destination that
-accepts every Resource.
-
-Three things must hold: RNS's receiving Resource concludes COMPLETE, the bytes RNS
-assembled are exactly the published bytes, and Retinue's `publish` returns Ok, which it
-does only after it accepts the proof RNS sends back.
-
-Build: cargo build -p retinue --examples --all-features --locked
-Run:   python -u interop_library_resource_send.py   (CARGO_TARGET_DIR as for the build)
-"""
 from __future__ import annotations
 
 import sys
@@ -24,7 +8,7 @@ from library_gate import RESOURCE_STATUS, Retinue, payload, start_rns, supervise
 TITLE = "LIBRARY RESOURCE SEND INTEROP"
 LENGTH = 300_000
 SEED = 0x5E2D
-SINK_SEED = bytes([0x5A] * 64)  # RNS_SINK_SEED in examples/library_oracle/main.rs
+SINK_SEED = bytes([0x5A] * 64)
 PAYLOAD = payload(LENGTH, SEED)
 
 
@@ -46,7 +30,7 @@ def main() -> int:
             state["status"] = resource.status
             try:
                 data = resource.data.read() if hasattr(resource.data, "read") else bytes(resource.data or b"")
-            except Exception as error:  # report, do not mask the verdict
+            except Exception as error:
                 data = b""
                 state["read_error"] = repr(error)
             state["data"] = data

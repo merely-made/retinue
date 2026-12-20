@@ -1,10 +1,5 @@
-//! Completion proofs: lost, recovered by cache request, and never arriving.
-
 use super::*;
 
-/// A receiver that drops its session as soon as it has the data takes the link, and the
-/// proof it kept, with it. The copies of its proof queued at completion still reach a
-/// publisher that lost the first, as LXMF direct delivery needs.
 #[tokio::test]
 async fn endpoint_publish_survives_a_lost_completion_proof() {
     let server_id = PrivateIdentity::from_secret_bytes(&[0x24; 64]);
@@ -27,7 +22,6 @@ async fn endpoint_publish_survives_a_lost_completion_proof() {
         .map(|n| n.wrapping_mul(29).wrapping_add(5) as u8)
         .collect();
     let expected = payload.clone();
-    // The session, and with it the link, is dropped the moment the data is in hand.
     let receiver = tokio::spawn({
         let server = Arc::clone(&server);
         async move {
@@ -59,9 +53,6 @@ async fn endpoint_publish_survives_a_lost_completion_proof() {
     assert_eq!(receiver.await.unwrap(), ReceivedPayload::Resource(expected));
 }
 
-/// A publisher that hears none of the proofs sent at completion asks for one with a cache
-/// request, after RNS's proof wait, and the receiver, still holding the link, answers from
-/// the proof it kept.
 #[tokio::test(start_paused = true)]
 async fn endpoint_publish_recovers_a_lost_proof_with_a_cache_request() {
     let server_id = PrivateIdentity::from_secret_bytes(&[0x25; 64]);
@@ -84,8 +75,6 @@ async fn endpoint_publish_recovers_a_lost_proof_with_a_cache_request() {
         .map(|n| n.wrapping_mul(31).wrapping_add(7) as u8)
         .collect();
     let expected = payload.clone();
-    // The receiver keeps its session (and so the link and its kept proof) until the
-    // publisher is done: a proof can only be asked for again while the link lives.
     let receiver = tokio::spawn({
         let server = Arc::clone(&server);
         async move {
@@ -122,8 +111,6 @@ async fn endpoint_publish_recovers_a_lost_proof_with_a_cache_request() {
     assert_eq!(received, ReceivedPayload::Resource(expected));
 }
 
-/// The receiver's completion proof crosses the wire as a PROOF-type packet, the only form
-/// RNS accepts, and the publishing Endpoint completes on it.
 #[tokio::test]
 async fn endpoint_resource_proof_is_proof_typed_and_completes_the_publisher() {
     let server_id = PrivateIdentity::from_secret_bytes(&[0x26; 64]);
@@ -194,9 +181,6 @@ async fn endpoint_resource_proof_is_proof_typed_and_completes_the_publisher() {
     assert!(proof_types.iter().all(|t| *t == PacketType::Proof));
 }
 
-/// A publisher that never hears a proof asks for it three times, then cancels and fails,
-/// as RNS's sender does, rather than waiting out its whole timeout. The receiver answers
-/// each request, and no more than its cap however often it is asked.
 #[tokio::test(start_paused = true)]
 async fn a_publish_whose_proof_never_arrives_gives_up_after_its_cache_requests() {
     let server_id = PrivateIdentity::from_secret_bytes(&[0x37; 64]);
@@ -213,7 +197,6 @@ async fn a_publish_whose_proof_never_arrives_gives_up_after_its_cache_requests()
     server.register_resource(name, b"");
     let proofs = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&proofs);
-    // No proof ever reaches the publisher.
     connect_filtered(
         &client,
         &server,
@@ -246,19 +229,15 @@ async fn a_publish_whose_proof_never_arrives_gives_up_after_its_cache_requests()
         .await
         .unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
-    // Four proof waits of RTT × 3 + 10 s each.
     assert!(
         started.elapsed() < Duration::from_secs(60),
         "{:?}",
         started.elapsed()
     );
     let (_, _session) = receiver.await.unwrap();
-    // Three sent at completion, then one answer to each of three cache requests.
     assert_eq!(proofs.load(Ordering::Acquire), 3 + 3);
 }
 
-/// LXMF proves direct link data before parsing it (`LXMRouter.py` 1995-1996): the session
-/// proves the data packet its last receive returned, signed over that packet's hash.
 #[tokio::test]
 async fn a_session_proves_the_data_packet_it_received() {
     use std::sync::Mutex;
@@ -306,7 +285,6 @@ async fn a_session_proves_the_data_packet_it_received() {
             assert!(accepted.session.prove_data().is_err());
             let received = accepted.session.receive().await.unwrap();
             accepted.session.prove_data().unwrap();
-            // Each packet is proved once.
             assert!(accepted.session.prove_data().is_err());
             tokio::time::sleep(Duration::from_millis(100)).await;
             received

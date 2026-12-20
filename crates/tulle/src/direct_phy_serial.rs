@@ -1,5 +1,3 @@
-//! Tokio host wrapper for Tulle direct-PHY USB firmware.
-
 mod config;
 mod error;
 mod link;

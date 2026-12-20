@@ -1,11 +1,3 @@
-//! KISS framing and a sans-io host for a KISS TNC (`KISSInterface.py` 38-394).
-//!
-//! [`KissTnc`] owns no port and no clock: write [`KissTnc::startup`] once the port settles,
-//! feed read bytes to [`KissTnc::receive`], ask [`KissTnc::is_ready`] before encoding the next
-//! packet, and call [`KissTnc::poll`] at [`KissTnc::wake_at_ms`] for the flow-control unlock
-//! and the station ID beacon. Holding packets back while not ready leaves them in the
-//! endpoint's own queues, so the TNC never needs a queue of its own.
-
 use alloc::vec::Vec;
 
 use super::beacon::Beacon;
@@ -15,7 +7,6 @@ pub const FESC: u8 = 0xDB;
 pub const TFEND: u8 = 0xDC;
 pub const TFESC: u8 = 0xDD;
 
-/// KISS command bytes (`KISSInterface.py` 43-52).
 pub mod cmd {
     pub const DATA: u8 = 0x00;
     pub const TXDELAY: u8 = 0x01;
@@ -25,15 +16,10 @@ pub mod cmd {
     pub const READY: u8 = 0x0F;
 }
 
-/// The largest frame a KISS carrier deframes: the packet MTU plus the largest IFAC
-/// (`KISSInterface.py` 102).
 pub const HW_MTU: usize = 564;
-/// RNS's bitrate assumption for a KISS TNC (`KISSInterface.py` 61).
 pub const BITRATE_GUESS: u64 = 1_200;
-/// A TNC that never answers READY is unlocked after this (`KISSInterface.py` 128, 353-358).
 pub const FLOW_UNLOCK_MS: u64 = 5_000;
 
-/// Encode one KISS frame: `FEND`, the command byte, the escaped payload, `FEND`.
 pub fn encode(command: u8, payload: &[u8]) -> Vec<u8> {
     let mut out = alloc::vec![FEND, command];
     for &byte in payload {
@@ -47,14 +33,12 @@ pub fn encode(command: u8, payload: &[u8]) -> Vec<u8> {
     out
 }
 
-/// TNC parameters with RNS's defaults (`KISSInterface.py` 84-134).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TncConfig {
     pub preamble_ms: u32,
     pub txtail_ms: u32,
     pub persistence: u8,
     pub slottime_ms: u32,
-    /// Hold each frame until the TNC answers READY.
     pub flow_control: bool,
 }
 
@@ -70,8 +54,6 @@ impl Default for TncConfig {
     }
 }
 
-/// Reassembles KISS frames as (command with its port nibble stripped, payload), dropping
-/// any longer than `limit`.
 #[derive(Debug)]
 struct Deframer {
     limit: usize,
@@ -94,7 +76,6 @@ impl Deframer {
         }
     }
 
-    /// Feed one byte; a completed frame comes back as `(command, payload)`.
     fn push(&mut self, byte: u8) -> Option<(u8, Vec<u8>)> {
         if byte == FEND {
             let complete = self.in_frame && !self.poisoned;
@@ -108,7 +89,6 @@ impl Deframer {
             return None;
         }
         if self.command.is_none() {
-            // One port only: the high nibble addresses a TNC port (`KISSInterface.py` 321-325).
             self.command = Some(byte & 0x0F);
             return None;
         }
@@ -120,13 +100,11 @@ impl Deframer {
             (false, other) => other,
             (true, TFEND) => FEND,
             (true, TFESC) => FESC,
-            // RNS passes a bad escape through; a frame that broke the framing is dropped here.
             (true, _) => {
                 self.poisoned = true;
                 return None;
             }
         };
-        // Oversize frames are dropped, not truncated as RNS does (`KISSInterface.py` 320).
         if self.buf.len() == self.limit {
             self.poisoned = true;
         } else {
@@ -136,7 +114,6 @@ impl Deframer {
     }
 }
 
-/// A KISS TNC host.
 #[derive(Debug)]
 pub struct KissTnc {
     config: TncConfig,
@@ -157,9 +134,6 @@ impl KissTnc {
         }
     }
 
-    /// The configuration bytes RNS writes once the port settles: TXDELAY, TXTAIL, P,
-    /// SLOTTIME, then READY, which RNS sends whether or not flow control is on
-    /// (`KISSInterface.py` 178-253). Starts a fresh line: ready, with no partial frame.
     pub fn startup(&mut self) -> Vec<u8> {
         let tenths = |ms: u32| u8::try_from(ms / 10).unwrap_or(u8::MAX);
         let c = self.config;
@@ -177,20 +151,15 @@ impl KissTnc {
         .collect()
     }
 
-    /// Deframe received frames up to `limit` bytes rather than [`HW_MTU`], for a framing
-    /// that adds a header (AX.25).
     pub fn with_frame_limit(mut self, limit: usize) -> Self {
         self.deframer = Deframer::new(limit);
         self
     }
 
-    /// Whether the next frame may go out now.
     pub fn is_ready(&self) -> bool {
         self.ready
     }
 
-    /// Encode one packet as a DATA frame. Call only while [`Self::is_ready`]; with flow
-    /// control on, this locks until the TNC answers READY.
     pub fn send(&mut self, packet: &[u8], now_ms: u64) -> Vec<u8> {
         if self.config.flow_control {
             self.ready = false;
@@ -202,7 +171,6 @@ impl KissTnc {
         encode(cmd::DATA, packet)
     }
 
-    /// Feed bytes read from the port, appending every received DATA payload to `packets`.
     pub fn receive(&mut self, bytes: &[u8], packets: &mut Vec<Vec<u8>>) {
         for &byte in bytes {
             match self.deframer.push(byte) {
@@ -213,14 +181,10 @@ impl KissTnc {
         }
     }
 
-    /// Discard a partial frame, as RNS does after 100 ms without bytes (`KISSInterface.py`
-    /// 342-348).
     pub fn reset_partial(&mut self) {
         self.deframer = Deframer::new(self.deframer.limit);
     }
 
-    /// Run the timers: unlock a TNC that never answered READY, then return the beacon frame
-    /// if it is due and may go out.
     pub fn poll(&mut self, now_ms: u64) -> Option<Vec<u8>> {
         if !self.ready && now_ms > self.locked_at_ms.saturating_add(FLOW_UNLOCK_MS) {
             self.ready = true;
@@ -232,7 +196,6 @@ impl KissTnc {
         Some(self.send(&payload, now_ms))
     }
 
-    /// The next time [`Self::poll`] has work, if any.
     pub fn wake_at_ms(&self) -> Option<u64> {
         if !self.ready {
             return Some(self.locked_at_ms.saturating_add(FLOW_UNLOCK_MS + 1));
@@ -259,7 +222,6 @@ mod tests {
     #[test]
     fn startup_matches_rns_for_the_defaults() {
         let mut tnc = KissTnc::new(TncConfig::default(), None);
-        // TXDELAY 350 ms, TXTAIL 20 ms, P 64, SLOTTIME 20 ms, READY.
         let expected =
             [[1, 35], [4, 2], [2, 64], [3, 2], [0x0F, 1]].map(|[c, v]| [FEND, c, v, FEND]);
         assert_eq!(tnc.startup(), expected.concat());
@@ -269,9 +231,9 @@ mod tests {
     #[test]
     fn receive_masks_the_port_and_delivers_data_only() {
         let mut tnc = KissTnc::new(TncConfig::default(), None);
-        let mut wire = encode(0x10, &[FEND, 1, FESC]); // DATA on port 1
+        let mut wire = encode(0x10, &[FEND, 1, FESC]);
         wire.extend(encode(cmd::TXDELAY, &[9]));
-        wire.extend([FEND, 0x00, 7, FESC, 0x42, FEND]); // a bad escape drops the frame
+        wire.extend([FEND, 0x00, 7, FESC, 0x42, FEND]);
         let mut got = Vec::new();
         tnc.receive(&wire, &mut got);
         assert_eq!(got, vec![vec![FEND, 1, FESC]]);

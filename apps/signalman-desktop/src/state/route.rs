@@ -1,6 +1,3 @@
-//! The station's route as the window holds it: where it stands, and the
-//! owner's approve and refuse (station route plan, SR3, D1, D8).
-
 use station_route::RequestId;
 
 use crate::station::{RouteStatus, RouteUpdate};
@@ -12,12 +9,10 @@ impl DesktopState {
         match update {
             RouteUpdate::Mounted(route) => self.station_route = Some(route),
             RouteUpdate::Status(status) => self.route_status = Some(status),
-            // The view reads the route afresh on every build.
             RouteUpdate::Changed => {}
         }
     }
 
-    /// The station stopped; its route went with it.
     pub(super) fn clear_station_route(&mut self) {
         self.station_route = None;
         self.route_notice = None;
@@ -26,8 +21,6 @@ impl DesktopState {
         }
     }
 
-    /// Approve a waiting request. The new cadence takes effect at the
-    /// station's next tick and is saved.
     pub fn approve_route_request(&mut self, id: RequestId) {
         let Some(route) = &self.station_route else {
             return;
@@ -49,7 +42,6 @@ impl DesktopState {
         });
     }
 
-    /// Refuse a waiting request. Nothing changes.
     pub fn refuse_route_request(&mut self, id: RequestId) {
         let Some(route) = &self.station_route else {
             return;

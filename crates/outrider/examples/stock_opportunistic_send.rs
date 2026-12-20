@@ -1,5 +1,3 @@
-//! Outrider sends opportunistically; stock LXMF receives through its delivery callback.
-
 #[path = "support/stamp_policy.rs"]
 mod stamp_policy;
 
@@ -72,7 +70,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None => println!("RATCHET none"),
     }
     println!("QUEUED {}", receipt.packet.queued_interfaces);
-    // Stock proves every opportunistic message it decrypts; this is its DELIVERED.
     match receipt.packet.delivery().await {
         SingleDelivery::Delivered { rtt } => println!("DELIVERED {}", rtt.as_millis()),
         other => println!("UNDELIVERED {other:?}"),

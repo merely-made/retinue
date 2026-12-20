@@ -1,5 +1,3 @@
-//! Bounded hash memories that drop repeated packets and announces.
-
 use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::Ordering;
 
@@ -9,18 +7,10 @@ use crate::transport::{MemoryProfile, TransitMemory};
 
 use super::shared::Shared;
 
-/// How many recent announce packet-hashes to remember for de-duplication.
 pub(super) const SEEN_ANNOUNCES: usize = 4096;
 
-/// How many verified announces to remember, so a copy from another neighbour or interface
-/// costs a hash rather than a signature check.
 pub(super) const VERIFIED_ANNOUNCES: usize = 64;
 
-/// Recent link packet hashes, both ways, across every link this endpoint holds.
-///
-/// On a shared medium a relay hands our own link packet back under the shared key with the
-/// same hash: `sent` marks it ours, so Channel never mistakes our sequence for the far end's.
-/// The far end's packet can also arrive twice, directly and relayed: `received` keeps one.
 pub(super) struct LinkPacketMemory {
     sent: HashWindow,
     received: HashWindow,
@@ -34,14 +24,12 @@ impl LinkPacketMemory {
         }
     }
 
-    /// Note a link packet we transmit.
     pub(super) fn note_sent(&mut self, pkt: &Packet) {
         if is_remembered_link_packet(pkt) {
             self.sent.insert(pkt.hash());
         }
     }
 
-    /// Whether an inbound packet on one of our links is new, our own, or a repeat.
     pub(super) fn admit(&mut self, pkt: &Packet) -> LinkPacketAdmission {
         if !is_remembered_link_packet(pkt) {
             return LinkPacketAdmission::New;
@@ -57,7 +45,6 @@ impl LinkPacketMemory {
     }
 }
 
-/// What [`LinkPacketMemory::admit`] made of an inbound link packet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LinkPacketAdmission {
     New,
@@ -71,8 +58,6 @@ fn is_remembered_link_packet(pkt: &Packet) -> bool {
         && crate::node::is_deduplicated_link_context(pkt.context)
 }
 
-/// A bounded set of packet hashes that forgets the oldest first. A burst can outrun it; that
-/// only lets a late copy through, never drops a new packet.
 pub(super) struct HashWindow {
     set: HashSet<AddressHash>,
     pub(super) order: VecDeque<AddressHash>,
@@ -92,7 +77,6 @@ impl HashWindow {
         self.set.contains(hash)
     }
 
-    /// Record a hash; false if it was already there.
     pub(super) fn insert(&mut self, hash: AddressHash) -> bool {
         if !self.set.insert(hash) {
             return false;
@@ -107,11 +91,8 @@ impl HashWindow {
     }
 }
 
-/// Hashes remembered in two generations of `capacity`, with no time limit: the shared
-/// transit memory under the desktop's profile. Its clock is never read, so it runs at zero.
 pub(super) type HashList = TransitMemory<HashSet<AddressHash>, u64>;
 
-/// An empty [`HashList`] of `capacity` hashes a generation.
 pub(super) fn hash_list(capacity: usize) -> HashList {
     TransitMemory::new(
         MemoryProfile {
@@ -122,16 +103,11 @@ pub(super) fn hash_list(capacity: usize) -> HashList {
     )
 }
 
-/// Packet hashes held per generation by the endpoint's packet filter.
 pub(crate) const PACKET_HASHES: usize = 32_768;
 
-/// Path request tags held per generation, RNS's `max_pr_tags` (`Transport.py` 195).
 pub(super) const PATH_REQUEST_TAGS: usize = 16_000;
 
 impl Shared {
-    /// Record a transit or single packet's hash; false for a copy already seen. Resource parts
-    /// and keepalives legitimately repeat their hash and are always new, as RNS exempts them
-    /// (`Transport.py` 1635-1640). Channel is filtered, unlike RNS: see N10.
     pub(super) fn packet_is_new(&self, context: u8, hash: AddressHash) -> bool {
         if !crate::node::is_deduplicated_link_context(context)
             || self.packet_filter.lock().unwrap().insert(hash, 0)
@@ -144,7 +120,6 @@ impl Shared {
         false
     }
 
-    /// Whether this announce (by packet hash) is new; records it if so.
     pub(super) fn announce_is_new(&self, hash: AddressHash) -> bool {
         let mut g = self.seen_announces.lock().unwrap();
         if g.0.contains(&hash) {

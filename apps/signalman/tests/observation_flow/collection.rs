@@ -1,5 +1,3 @@
-//! Collection, admission, and replay of captured records.
-
 use super::*;
 
 #[test]

@@ -1,23 +1,14 @@
-//! The transit duplicate memory: recently carried packet hashes, so a packet heard twice is
-//! carried once.
-
 use super::Tick;
 use crate::hash::AddressHash;
 
-/// How much a [`TransitMemory`] remembers, and for how long: each driver states its own (D10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct MemoryProfile {
-    /// Hashes per generation.
     pub(crate) capacity: usize,
-    /// Milliseconds after which a generation turns over, and after twice which both are
-    /// cleared. `None` remembers until capacity alone turns a generation over.
     pub(crate) max_age: Option<u64>,
 }
 
-/// A set of hashes that one generation is kept in.
 pub(crate) trait Generation: Default {
     fn contains(&self, hash: &AddressHash) -> bool;
-    /// Add a hash not already held. A bounded set that is full drops it.
     fn add(&mut self, hash: AddressHash);
     fn len(&self) -> usize;
     fn clear(&mut self);
@@ -54,22 +45,15 @@ impl Generation for std::collections::HashSet<AddressHash> {
     }
 }
 
-/// Hashes remembered in two generations, as RNS keeps its packet hash list and the one before
-/// it (`Transport.py` 832-834). A full generation becomes the previous one, so a burst forgets
-/// the older half rather than everything. Under a `max_age`, a generation also turns over
-/// with time, and both are cleared after twice it, so a quiet node does not remember a hash
-/// indefinitely.
 #[derive(Debug)]
 pub(crate) struct TransitMemory<G, T> {
     pub(crate) current: G,
     previous: G,
-    /// When the current generation began.
     started: T,
     profile: MemoryProfile,
 }
 
 impl<G: Generation, T: Tick> TransitMemory<G, T> {
-    /// An empty memory whose first generation begins at `start`.
     pub(crate) fn new(profile: MemoryProfile, start: T) -> Self {
         Self {
             current: G::default(),
@@ -79,8 +63,6 @@ impl<G: Generation, T: Tick> TransitMemory<G, T> {
         }
     }
 
-    /// Record `hash` at `now`; false if it was already remembered. A generation turns over
-    /// before the hash is checked, so a check always sees the last full generation.
     pub(crate) fn insert(&mut self, hash: AddressHash, now: T) -> bool {
         let age = now.millis_since(self.started);
         let full = self.current.len() >= self.profile.capacity;

@@ -82,17 +82,11 @@ mod wake_lease;
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
-/// Host UART line rate for the low-power personality. Matches the host default in
-/// `tulle::direct_phy_serial`.
 #[cfg(feature = "host-uart-low-power")]
 const HOST_UART_BAUD: u32 = 115_200;
 
 const MAX_RADIO_FRAME: usize = 255;
 
-/// The board's own SX1262 registers, for `radio-hand`'s dispatch.
-///
-/// Chip-specific, so the shared loop reaches it through [`ChipDiagnostics`]. The V4 had no
-/// diagnostics path before: its transmit could not time out, so nothing ever asked.
 struct Sx126xDiagnostics;
 
 impl<SPI, IV, C, DLY> ChipDiagnostics<Sx126x<SPI, IV, C>, DLY> for Sx126xDiagnostics
@@ -133,7 +127,6 @@ async fn ignore_host<R: embedded_io_async::Read>(
 #[esp_rtos::main]
 async fn main(spawner: Spawner) {
     control_fixture::verify();
-    // Safety: once, before anything allocates; the fixture check above does not.
     #[cfg(feature = "node")]
     unsafe {
         heap::init()
@@ -144,10 +137,6 @@ async fn main(spawner: Spawner) {
         .map(|reason| reason as u32)
         .unwrap_or_default();
 
-    // Settings before anything else, and before the radio: a first boot erases and writes
-    // a flash sector, so it belongs here rather than anywhere near live traffic. The store
-    // holds the ADC entropy source for the life of the board — see `store.rs` for why the
-    // obvious `Rng` would have minted a predictable identity key.
     let mut store = store::SettingsStore::new(peripherals.FLASH, peripherals.RNG, peripherals.ADC1);
     let mut identity_line = [0_u8; 48];
     let (settings, identity_line_len) = match store.load_or_create() {
@@ -161,28 +150,20 @@ async fn main(spawner: Spawner) {
 
     let timg0 = TimerGroup::new(peripherals.TIMG0);
 
-    // The USB personality keeps the stock idle loop: its host link cannot survive Light-sleep,
-    // so there is nothing to gain and a re-enumeration failure to lose.
     #[cfg(any(
         all(feature = "host-usb", not(feature = "host-uart-low-power")),
         feature = "rf-sleep-proof"
     ))]
     esp_rtos::start(timg0.timer0, peripherals.FROM_CPU_INTR0);
 
-    // The low-power personality installs a gated idle hook instead. It only sleeps once
-    // `power::arm` hands it the RTC, which happens after the radio is receiving.
     #[cfg(all(feature = "host-uart-low-power", not(feature = "rf-sleep-proof")))]
     esp_rtos::start_with_idle_hook(timg0.timer0, peripherals.FROM_CPU_INTR0, power::idle);
 
-    // The host link. Both personalities implement `embedded_io_async::{Read, Write}`, so
-    // everything below is written once and built twice.
     #[cfg(all(feature = "host-usb", not(feature = "host-uart-low-power")))]
     let (usb_rx, mut usb_tx) = UsbSerialJtag::new(peripherals.USB_DEVICE)
         .into_async()
         .split();
 
-    // UART0 on the exposed header: GPIO44 RX, GPIO43 TX. Unlike USB Serial/JTAG this survives
-    // Light-sleep and can wake the chip, which is what the low-power personality needs.
     #[cfg(feature = "host-uart-low-power")]
     let (mut usb_rx, mut usb_tx) = {
         let uart = Uart::new(
@@ -195,8 +176,6 @@ async fn main(spawner: Spawner) {
         .into_async();
         uart.split()
     };
-    // UART0 rising edges end Light-sleep; ESP-HAL 1.2 enables this on the receiver (1.1 passed
-    // a wake source to each sleep). The setting persists across sleeps.
     #[cfg(feature = "host-uart-low-power")]
     usb_rx
         .enable_wakeup(
@@ -220,10 +199,6 @@ async fn main(spawner: Spawner) {
     let vext = Output::new(peripherals.GPIO36, Level::Low, OutputConfig::default());
     let led = Output::new(peripherals.GPIO35, Level::Low, OutputConfig::default());
 
-    // GNSS socket (PD3). Heltec's V4 factory sketch gives UART1 as RX GPIO39, TX GPIO38.
-    // The L76K is read-only here, so own only module-TX / ESP-RX GPIO39 and do not drive
-    // module-RX GPIO38. GPIO34 enables the separate GNSS rail active low; Vext GPIO36
-    // above supplies the OLED/external rail, not this socket.
     let gnss_rx = esp_hal::uart::UartRx::new(
         peripherals.UART1,
         esp_hal::uart::Config::default().with_baudrate(gnss::BAUD),
@@ -252,7 +227,6 @@ async fn main(spawner: Spawner) {
     .with_mosi(peripherals.GPIO10)
     .with_miso(peripherals.GPIO11)
     .into_async();
-    // The GC1109 is powered and enabled before the radio is configured, PA deselected.
     front_end::power_up(peripherals.GPIO7, peripherals.GPIO2, peripherals.GPIO46);
     let cs = Output::new(peripherals.GPIO8, Level::High, OutputConfig::default());
     let spi = ExclusiveDevice::new(spi, cs, Delay).unwrap();
@@ -356,9 +330,6 @@ async fn main(spawner: Spawner) {
     local_status.fault = None;
     ui::publish(local_status, radio_face::LedSignal::Idle);
 
-    // Past every path that hands the halves to `serve_status_only`, so they can become the
-    // host link and the radio settings become the state `radio-hand` drives.
-    // Boot power is antenna power like every profile's; the front end plans the chip setting.
     let boot_tx = front_end::CHAIN.plan(board::DEFAULT_TX_POWER_DBM);
     front_end::CHAIN.select(boot_tx.pa);
     let mut boot_profile = selvage::PhyProfile::meshtastic_long_fast(board::DEFAULT_FREQUENCY_HZ);
@@ -381,16 +352,8 @@ async fn main(spawner: Spawner) {
     let mut murmuration =
         murmuration::BoardExcursion::new(owner.profile(), embassy_time::Instant::now().as_millis());
 
-    // WN1 durable recovery is a boot-only action: before a host exists, before RNode gets
-    // exclusive custody, and before any receive or sleep machinery starts. A missing settings
-    // record retains the existing recovery modem posture. Any WN1 error is a status-only boot;
-    // it never proceeds into modem or RNode service with uncertain durable state.
-    // Only the USB image's signed carrier borrows the resident runtime mutably.
     #[cfg_attr(feature = "host-uart-low-power", allow(unused_mut))]
     let (button, mut control_ready) = if let Some(settings) = settings {
-        // Safety: board startup creates this exactly once after a real ESP reset, before host
-        // construction, RNode selection, RX arming, `power::arm`, or any radio service. The
-        // consumed token confines `ControlRuntime::new_after_hardware_reset` to boot recovery.
         let reset = unsafe { control_boot::after_hardware_reset() };
         let (button, boot) = control_boot::boot_pre_radio_owner(
             reset,
@@ -451,8 +414,6 @@ async fn main(spawner: Spawner) {
         (button, None)
     };
 
-    // Written after boot recovery, so `sync=` and `reg=` are the profile recovery left
-    // applied (D20). `status` repeats this boot line; `sync` and `applied` stay live.
     let applied = owner.applied();
     let mut online_line = radio_face::Text::<320>::empty();
     let _ = write!(
@@ -477,16 +438,12 @@ async fn main(spawner: Spawner) {
 
     let mut host = host::SplitHost::new(usb_rx, usb_tx);
 
-    // The node build: lease, then node, before receive is first armed. Byte 1 (the T114's
-    // legacy node) is served as a node request without the T114's migration write: no V4
-    // image ever ran that emitter, so there is no downgrade for a rewrite to guard.
     #[cfg(feature = "node")]
     let node = settings
         .filter(|stored| stored.channel.requests_native_node())
         .map(|stored| node::assemble(&mut owner, &stored));
     #[cfg(feature = "node")]
     if matches!(node, Some(Err(_))) {
-        // As the T114: the modem stays up for repair, and nothing announces this boot.
         owner.radio_fault(7, "TIMEBASE");
         let _ = write!(&mut online_line, "; timebase=fault FALLBACK=modem");
     }
@@ -505,10 +462,6 @@ async fn main(spawner: Spawner) {
         .await
     }
 
-    // The channel selector. The RNode loop never returns: switching back is a persisted
-    // byte and a reboot, and no banner is written because a host opening that port expects
-    // KISS frames from the first byte. The sleep-proof bench build keeps the modem
-    // unconditionally; it is a bench, not a shipping personality.
     #[cfg(not(feature = "rf-sleep-proof"))]
     if settings.map(|s| s.channel) == Some(radio_hand::settings::Channel::Rnode) {
         channels::serve_rnode(owner, online, &identity_line[..identity_line_len], host).await
@@ -523,8 +476,6 @@ async fn main(spawner: Spawner) {
     #[cfg(all(feature = "host-usb", not(feature = "host-uart-low-power")))]
     let mut control_carrier = control_carrier::ControlCarrier::new();
 
-    // The proof enters Light-sleep from the radio task itself. This preserves the pending
-    // receive future across sleep rather than asking the scheduler's idle hook to do so.
     #[cfg(all(feature = "host-uart-low-power", feature = "rf-sleep-proof"))]
     let proof_rtc = esp_hal::rtc_cntl::Rtc::new(peripherals.RTC_TIMER);
     #[cfg(all(feature = "host-uart-low-power", feature = "rf-sleep-proof"))]
@@ -532,15 +483,10 @@ async fn main(spawner: Spawner) {
     #[cfg(all(feature = "host-uart-low-power", feature = "rf-sleep-proof"))]
     let mut proof_sleep_enabled = false;
 
-    // Hand the RTC to the idle hook. Only now is sleeping meaningful: the radio is about to be
-    // armed for continuous receive, so a sleeping CPU still hears packets.
     #[cfg(all(feature = "host-uart-low-power", not(feature = "rf-sleep-proof")))]
     power::arm(esp_hal::rtc_cntl::sleep::LowPower::new(peripherals.LPWR));
 
     loop {
-        // This check runs before every RX/host operation, so a busy USB stream or repeated
-        // receive IRQ cannot postpone an already owed restore. The only awaited transition is
-        // guarded by the owner and resets if it is cancelled or becomes uncertain.
         let board_now = embassy_time::Instant::now().as_millis();
         if murmuration.is_active()
             && murmuration
@@ -585,8 +531,6 @@ async fn main(spawner: Spawner) {
             }
         }
         {
-            // Configuring the radio is SPI traffic; sleeping through it would abandon a
-            // half-finished transaction.
             let _awake = power::Awake::new();
             let setup = if murmuration.is_active() {
                 match embassy_time::with_timeout(Duration::from_millis(1_500), owner.ensure_rx())
@@ -621,10 +565,6 @@ async fn main(spawner: Spawner) {
 
         let mut usb_packet = [0_u8; 64];
         let mut radio_frame = [0_u8; MAX_RADIO_FRAME];
-        // The one point this loop is genuinely idle: both sides are merely waiting, the radio
-        // is listening on its own, and nothing is half-done. Sleeping is allowed here and
-        // nowhere else — but only at a frame boundary, since a wake eats the bytes that
-        // triggered it and would truncate a command already in progress.
         #[cfg(not(feature = "rf-sleep-proof"))]
         let host_read = host.read(&mut usb_packet);
         #[cfg(feature = "rf-sleep-proof")]
@@ -635,46 +575,31 @@ async fn main(spawner: Spawner) {
                 return owner.wait_rx_irq().await;
             }
 
-            // RX was prepared and armed before this wait. Keep the proof's sleep polling around
-            // the cancellation-safe IRQ waiter, then let the common match collect the frame
-            // without racing it.
             let mut receive = core::pin::pin!(owner.wait_rx_irq());
             poll_fn(|cx| match receive.as_mut().poll(cx) {
                 Poll::Ready(outcome) => Poll::Ready(outcome),
                 Poll::Pending if wake_input::radio_wake_armed() && !wake_input::radio_is_high() => {
                     let elapsed = power::sleep_once(&mut proof_lp, &proof_rtc);
                     if elapsed >= 4_500_000 {
-                        // The RTC safety timer has no Embassy future to wake. GPIO and rejected
-                        // sleeps already have their own pending interrupt or radio waiter.
                         cx.waker().wake_by_ref();
                     }
                     Poll::Pending
                 }
                 Poll::Pending => {
-                    // The IRQ waiter may still be registering the DIO1 interrupt and wake bit.
-                    // Re-poll until that registration is visible before sleeping.
                     cx.waker().wake_by_ref();
                     Poll::Pending
                 }
             })
             .await
         };
-        // Only the interrupt wait is raced. Racing a whole receive cancels it wherever it
-        // stands, and once its interrupt has fired that abandons a frame midway out of the
-        // chip: interrupt consumed, bytes left for the next packet to overwrite, nothing
-        // reported. This half holds no transaction and leaves the radio listening.
         #[cfg(not(all(feature = "host-uart-low-power", feature = "rf-sleep-proof")))]
         let radio_receive = async {
-            // A completed level-high IRQ wins even if the deadline is already
-            // ready. Do not repeatedly cancel registration before collecting it.
             if wake_input::radio_is_high() {
                 Ok(())
             } else {
                 owner.wait_rx_irq().await
             }
         };
-        // The USB image also waits on the armed candidate's deadline, so an unconfirmed
-        // provisional change rolls back on time without a host frame to prompt it.
         #[cfg(all(feature = "host-usb", not(feature = "host-uart-low-power")))]
         let expiry = async {
             match control_ready
@@ -720,7 +645,6 @@ async fn main(spawner: Spawner) {
             let _awake = power::Awake::new();
             waiting.await
         };
-        // Everything past here touches SPI, the radio, or the host link.
         let _awake = power::Awake::new();
         match outcome {
             Either3::Third(0) => {
@@ -728,19 +652,15 @@ async fn main(spawner: Spawner) {
                 if let Some(ready) = control_ready.as_mut()
                     && !control_carrier::expire_provisional(&mut owner, ready).await
                 {
-                    // Not at a quiet boundary yet: give the radio a moment and look again.
                     Timer::after_millis(200).await;
                 }
             }
             Either3::Third(1) => {}
             Either3::Third(_) => unreachable!("only two deadline sources are constructed"),
             Either3::Second(Ok(())) => {
-                // Deliberately not raced: the frame is in the radio until it is read out.
                 let Some(frame) = (match owner.collect(&mut radio_frame).await {
                     Ok(frame) => frame,
                     Err(_) => {
-                        // Said out loud, matching the T114. A radio that stops receiving is
-                        // the whole failure on a board whose only job is receiving.
                         if murmuration.is_active() {
                             esp_hal::system::software_reset();
                         }
@@ -756,14 +676,9 @@ async fn main(spawner: Spawner) {
                 let length = frame.len;
                 owner.note_radio_frame(&frame);
                 if murmuration.is_active() {
-                    // Completed RF is recorded locally; USB backpressure cannot own the timer.
                     continue;
                 }
 
-                // The low-power board's UART host is intentionally absent from this bench.
-                // A feature-gated RF challenge therefore returns the counters through the
-                // already attached T114. Each matching receipt proves that this exact RF
-                // frame resumed the CPU after at least the reported number of sleep entries.
                 #[cfg(feature = "rf-sleep-proof")]
                 if let Some(nonce) = sleep_proof::nonce(&radio_frame[..length]) {
                     let (sleep_entries, _) = power::counters();
@@ -777,16 +692,11 @@ async fn main(spawner: Spawner) {
                         proof_sleep_enabled,
                         proof_reset_reason,
                     );
-                    // Give the T114 time to finish its TX acknowledgement and re-arm RX.
-                    // This deliberately uses a blocking HAL delay rather than introducing
-                    // an Embassy timer into the very clock behavior under examination.
                     BlockingDelay::new().delay_millis(250);
                     let sent = owner.proof_transmit(&receipt).await;
                     owner.note_proof_tx(receipt.len(), sent);
                     #[cfg(all(feature = "host-uart-low-power", feature = "rf-sleep-proof"))]
                     {
-                        // The first matching challenge is the awake control. Every subsequent
-                        // receive begins with a registered DIO1 waiter followed by Light-sleep.
                         proof_sleep_enabled = true;
                     }
                 }
@@ -799,8 +709,6 @@ async fn main(spawner: Spawner) {
                 event[7..7 + length].copy_from_slice(&radio_frame[..length]);
                 let _ = host.write_all(&event[..7 + length]).await;
             }
-            // `wait_for_irq()` reports waiter/interrupt errors here. CRC and header outcomes
-            // belong to the unraced `rx_collect()` above, where the frame is actually read.
             Either3::Second(Err(_)) => {
                 if murmuration.is_active() {
                     esp_hal::system::software_reset();
@@ -813,9 +721,6 @@ async fn main(spawner: Spawner) {
             Either3::First(Ok(length)) => {
                 owner.note_host_activity();
                 let mut packet = &usb_packet[..length];
-                // Discard host wake bytes, but only while the parser sits at a frame
-                // boundary: the same value is perfectly legal inside a length field or a
-                // payload, so stripping it anywhere else would corrupt the frame.
                 if command_stream.is_boundary()
                     && !excursion_stream.pending()
                     && !control_stream.in_frame()
@@ -833,19 +738,12 @@ async fn main(spawner: Spawner) {
                 if murmuration.is_active() {
                     continue;
                 }
-                // A read which contains a diagnostic delimiter (or completes a
-                // prior fragmented diagnostic frame) is demultiplexed one byte
-                // at a time. Every non-diagnostic byte reaches the ordinary
-                // direct-PHY parser immediately, so bytes before and after a
-                // KISS request in one USB read are never discarded and a FEND
-                // inside an ordinary command remains ordinary payload.
                 if excursion_stream.pending()
                     || packet.contains(&selvage::CMD_EXCURSION)
                     || control_stream.in_frame()
                     || packet.contains(&selvage::kiss::FEND)
                 {
                     for &byte in packet {
-                        // An admitted excursion owns this read's remaining bytes too.
                         if murmuration.is_active() {
                             break;
                         }
@@ -890,8 +788,6 @@ async fn main(spawner: Spawner) {
                                         duration,
                                     ) {
                                         Ok(transition) => {
-                                            // The owner guard resets on cancellation; do not permit
-                                            // an unbounded SPI wait to postpone the return deadline.
                                             match embassy_time::with_timeout(
                                                 Duration::from_millis(1_500),
                                                 murmuration.apply(&mut owner, transition),
@@ -930,8 +826,6 @@ async fn main(spawner: Spawner) {
                                     &[byte],
                                 )
                                 .await;
-                                // A diagnostic fault latches host I/O closed. The independent
-                                // radio branch remains active until an external board reset.
                                 if outcome.flow == radio_hand::link::Flow::Detach {
                                     break;
                                 }
@@ -958,9 +852,6 @@ async fn main(spawner: Spawner) {
                     }
                     continue;
                 }
-                // The probes both channels share: status, sync, ui, region, and the channel
-                // selector itself. Only at a boundary, so a probe inside a framed command is
-                // carried rather than obeyed.
                 if at_boundary
                     && matches!(
                         owner
@@ -988,10 +879,6 @@ async fn main(spawner: Spawner) {
                     let _ = host.write_all(b"ui bench fault cleared\r\n").await;
                     continue;
                 }
-                // Sleep diagnostics, for the power receipt: how many times the idle hook
-                // actually slept, and how many times it wanted to but the gate was closed.
-                // A build that never sleeps answers with zeros rather than nothing, so the
-                // bench can tell "not sleeping" from "wrong firmware".
                 if at_boundary && (packet == b"sleep\n" || packet == b"sleep\r\n") {
                     let (entries, blocked) = power::counters();
                     let mut report = [0_u8; 9];
@@ -1002,11 +889,6 @@ async fn main(spawner: Spawner) {
                     continue;
                 }
 
-                // An executive per command inside the long-lived V4 owner. This board's
-                // receive path is still bespoke — the low-power proof polls the IRQ waiter by
-                // hand around Light-sleep and leaves frame collection to the common, unraced
-                // path — but it can no longer split radio or store custody from the command
-                // path.
                 let mut exec = owner.executive();
                 let outcome = dispatch::on_host_bytes(
                     &mut host,
@@ -1017,8 +899,6 @@ async fn main(spawner: Spawner) {
                     packet,
                 )
                 .await;
-                // A diagnostic fault latches host I/O closed. The independent radio branch
-                // remains active until an external board reset.
                 let _ = outcome;
             }
         }

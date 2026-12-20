@@ -4,7 +4,6 @@ use alloc::vec::Vec;
 use crate::Error;
 use crate::resource::*;
 
-/// The real advertisement captured in `oracle/capture_resource.py`.
 const ADV: &str = "8ba174cd02d0a164cd1000a16e02a168c42011b44f89a2dc4d73865701b5174b2\
                    0a532c53325651383a749b33c863b7fb60ea172c404fddb2d74a16fc42011b44f\
                    89a2dc4d73865701b5174b20a532c53325651383a749b33c863b7fb60ea16901a\
@@ -80,8 +79,6 @@ fn parses_a_stock_large_response_advertisement() {
     );
 }
 
-/// Re-packing the parsed advertisement reproduces the exact captured bytes. This is the
-/// proof the codec is faithful, key order and all.
 #[test]
 fn repacks_to_the_exact_captured_bytes() {
     let a = Advertisement::parse(&adv_bytes()).unwrap();
@@ -116,8 +113,6 @@ fn hmu_codec_round_trips() {
     assert_eq!(h.hashes, hashes);
 }
 
-/// Integers go out in the shortest form Python's msgpack would use, and any width a peer
-/// chose reads back.
 #[test]
 fn integers_are_shortest_form_and_read_in_any_width() {
     let rh = [0x22u8; 32];
@@ -147,7 +142,6 @@ fn integers_are_shortest_form_and_read_in_any_width() {
     assert_eq!(Advertisement::parse(&packed).unwrap(), a);
 }
 
-/// A part request starts with `0x00` or `0xff`; any other first byte is malformed.
 #[test]
 fn a_request_with_an_unknown_flag_is_refused() {
     let mut request = build_request(&[0x11; 32], &[[1; 4]]);
@@ -156,7 +150,6 @@ fn a_request_with_an_unknown_flag_is_refused() {
     assert_eq!(parse_request(&[]), Err(Error::BadRequest));
 }
 
-/// A segment of a multi-segment resource advertises the split flag (`Resource.py` 1318).
 #[test]
 fn a_multi_segment_advertisement_sets_the_split_flag() {
     let single = Outgoing::new(b"data", b"token", [1, 2, 3, 4], false);
@@ -165,7 +158,6 @@ fn a_multi_segment_advertisement_sets_the_split_flag() {
     assert_ne!(split.advertisement().flags & FLAG_SPLIT, 0);
 }
 
-/// The captured RNS HMU decodes to the known structure.
 #[test]
 fn hmu_matches_captured_rns() {
     let hmu = hex::decode(
@@ -212,16 +204,12 @@ fn proof_packet_round_trips() {
 #[cfg(feature = "compression")]
 #[test]
 fn compress_round_trips() {
-    // Compressible input so bz2 actually shrinks it.
     let content: Vec<u8> = (0..8000u32).map(|i| (i / 40) as u8).collect();
     let squished = compress(&content);
     assert!(squished.len() < content.len());
     assert_eq!(decompress(&squished).unwrap(), content);
 }
 
-/// Recovery inflates a compressed body only up to its limit: an exact fit (past the
-/// bounded decoder's first allocation, so it grows) is returned, one byte over is a
-/// typed refusal rather than the data.
 #[cfg(feature = "compression")]
 #[test]
 fn recovery_bounds_the_decompressed_size() {
@@ -248,13 +236,11 @@ fn hash_map_and_proof_derivations() {
     let data = b"the quick brown fox";
     let rh = [0x11, 0x22, 0x33, 0x44];
     let h = resource_hash(data, &rh);
-    // map hash is a prefix of SHA256(part || rh)
     let mh = map_hash(data, &rh);
     assert_eq!(
         &crate::hash::full_hash(&[&data[..], &rh[..]].concat())[..4],
         &mh
     );
-    // proof folds the resource hash back in
     assert_eq!(
         proof(data, &h),
         crate::hash::full_hash(&[&data[..], &h[..]].concat())

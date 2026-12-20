@@ -3,14 +3,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// The application storage owner must atomically commit complete public snapshots.
-/// A commit error must leave the previously committed snapshot readable.
 pub trait RadioJournal: Send {
     fn load(&mut self) -> io::Result<Option<Vec<u8>>>;
     fn commit(&mut self, bytes: &[u8]) -> io::Result<()>;
 }
-/// Atomic same-directory replacement; only public correspondence is stored here.
-/// The host chooses its application-owned path and permissions.
 pub struct FileJournal {
     path: PathBuf,
     lock: Option<std::fs::File>,
@@ -68,8 +64,6 @@ impl RadioJournal for FileJournal {
         file.write_all(bytes)?;
         file.as_file().sync_all()?;
         file.persist(&self.path).map_err(|e| e.error)?;
-        // The rename has committed. A subsequent directory-sync failure cannot
-        // be reported as an unchanged snapshot; expose it as best effort here.
         #[cfg(unix)]
         {
             if let Ok(directory) = std::fs::File::open(parent) {

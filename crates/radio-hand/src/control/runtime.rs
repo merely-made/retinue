@@ -1,10 +1,3 @@
-//! Async, board-neutral ordering for durable WN1 configuration transitions.
-//!
-//! Any storage or recovery uncertainty poisons this runtime. [`BootState::Blank`] means only
-//! that both A/B records are erased; it never authorizes ownership establishment, which needs
-//! physical presence and a separate commissioning marker. An outer Retinue verifier may have
-//! advanced before its counter was journaled: rebuild it from durable grants and counters
-//! before accepting another envelope.
 use super::*;
 use crate::store::Slot;
 use core::{convert::Infallible, fmt};
@@ -70,11 +63,6 @@ where
 }
 
 impl ControlRuntime {
-    /// Creates a runtime after the board has completed a real hardware reset.
-    ///
-    /// # Safety
-    /// Call only once after actual hardware reset from the board startup owner; calling without
-    /// reset acknowledges pending quiet work and can resume an unsafe radio or flash state.
     #[allow(unsafe_code)]
     pub unsafe fn new_after_hardware_reset(
         expected_node: NodeId,
@@ -106,13 +94,9 @@ impl ControlRuntime {
     pub const fn quiet_in_progress(&self) -> bool {
         self.quiet_in_progress
     }
-    /// Whether this successful boot recovered a durable provisional candidate
-    /// to known-good before ordinary service was permitted.
     pub const fn recovered_rollback(&self) -> bool {
         self.recovered_rollback
     }
-    /// The board time at which the armed candidate, if any, rolls back on its own. A
-    /// board loop uses it to schedule [`Self::expire`] instead of polling flash.
     pub fn provisional_deadline_ms(&self) -> Option<u64> {
         self.state
             .as_ref()?
@@ -191,8 +175,6 @@ impl ControlRuntime {
         match finish {
             Err(error) => {
                 self.poisoned = true;
-                // A lost quiet exit is always fatal. If the operation also failed, return the
-                // operation error so callers do not lose the first actionable fault.
                 match result {
                     Err(original) => Err(original),
                     Ok(_) => Err(RuntimeError::Quiet(error)),
@@ -226,18 +208,11 @@ impl ControlRuntime {
         match q.enter().await {
             Ok(guard) => Ok(ActiveQuietGuard::new(guard)),
             Err(error) => {
-                // An entry error is retryable only when the board contract guarantees that
-                // stopping never began. A post-stop failure must be represented by a pending
-                // future or a returned guard whose Drop path aborts the quiet window.
                 self.quiet_in_progress = false;
                 Err(RuntimeError::Quiet(error))
             }
         }
     }
-    /// Loads durable state before radio services are armed.
-    ///
-    /// This one-shot pre-radio path needs no [`QuietWindow`]; repeat, reset-pending, or
-    /// abandoned-quiet calls are refused before storage or application work.
     pub async fn boot_pre_radio<S, A>(
         &mut self,
         s: &mut S,
@@ -255,11 +230,6 @@ impl ControlRuntime {
         self.boot_pre_radio_owner(&mut owner, x).await
     }
 
-    /// Loads durable state through one owner that can provide both storage and application.
-    ///
-    /// Firmware uses this form when the radio, flash store, and configuration application share
-    /// one exclusive board owner. The split [`Self::boot_pre_radio`] form remains for hosts and
-    /// boards whose two adapters are independently borrowable.
     pub async fn boot_pre_radio_owner<B>(
         &mut self,
         owner: &mut B,

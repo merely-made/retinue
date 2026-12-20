@@ -1,9 +1,3 @@
-//! Small static-page adapter for the public `nomadnetwork.node` destination.
-//!
-//! This module owns only the destination registration and the outer Reticulum
-//! request/response envelope. Page bytes remain caller-supplied and opaque;
-//! Micron parsing, MIME policy, and filesystem access belong above it.
-
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::vec::Vec;
@@ -20,31 +14,20 @@ use crate::hash::AddressHash;
 use crate::identity::Identity;
 use crate::request::{Request, Response};
 
-/// The public Nomad Network node destination name.
 pub const NODE_NAME: &str = "nomadnetwork";
-/// The public Nomad Network node destination aspect.
 pub const NODE_ASPECT: &str = "node";
-/// The default path used by a node's index page.
 pub const INDEX_PATH: &[u8] = b"/page/index.mu";
 
-/// Hash a page path using the request envelope's wire-defined truncation.
 pub fn page_path_hash(path: &[u8]) -> AddressHash {
     AddressHash::of(path)
 }
 
-/// A bounded policy for static pages and their Reticulum transfer.
 #[derive(Clone, Copy, Debug)]
 pub struct StaticPageConfig {
-    /// Maximum body bytes accepted for one page.
     pub max_page_bytes: usize,
-    /// Resource retry, request-window, and total-transfer policy.
     pub transfer: ResourceTransferConfig,
 }
 
-/// Client policy for one page fetch. `max_page_bytes` bounds the exact data
-/// before its envelope is copied. Independent encoded/decoded receive budgets
-/// are supplied to [`fetch_page_with_limits`]. Transfer timeout is a silence
-/// limit; the caller owns a whole-operation deadline and endpoint shutdown.
 #[derive(Clone, Copy, Debug)]
 pub struct FetchPageConfig {
     pub max_page_bytes: usize,
@@ -72,7 +55,6 @@ impl Default for StaticPageConfig {
     }
 }
 
-/// Result of serving one registered page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ServedPage {
     pub path_hash: AddressHash,
@@ -80,7 +62,6 @@ pub struct ServedPage {
     pub mode: PayloadMode,
 }
 
-/// A caller-owned static Nomad Network node.
 #[derive(Clone, Debug)]
 pub struct StaticNode {
     name: DestinationName,
@@ -96,7 +77,6 @@ impl Default for StaticNode {
 }
 
 impl StaticNode {
-    /// Create an empty `nomadnetwork.node` page registry.
     pub fn new() -> Self {
         Self {
             name: DestinationName::new(NODE_NAME, [NODE_ASPECT]),
@@ -114,7 +94,6 @@ impl StaticNode {
         self.config = config;
     }
 
-    /// Replace the announce application data. It is not interpreted by this adapter.
     pub fn set_app_data(&mut self, app_data: Vec<u8>) {
         self.app_data = app_data;
     }
@@ -131,8 +110,6 @@ impl StaticNode {
         self.pages.len()
     }
 
-    /// Add or replace a page. Paths are opaque bytes with a conservative static
-    /// path boundary: absolute, non-empty, and free of NUL bytes.
     pub fn insert_page(&mut self, path: &[u8], body: Vec<u8>) -> Result<(), PageError> {
         validate_path(path)?;
         if body.len() > self.config.max_page_bytes {
@@ -145,14 +122,10 @@ impl StaticNode {
         Ok(())
     }
 
-    /// Register this destination and announce it on an endpoint.
     pub fn register(&self, endpoint: &Endpoint) {
         endpoint.register_resource(self.name.clone(), &self.app_data);
     }
 
-    /// Serve one inbound request and return its live session to the caller.
-    /// Keep the session available until peer closure or a host-selected deadline;
-    /// dropping it at the Resource proof can interrupt the peer's response callback.
     pub async fn serve_once(
         &self,
         endpoint: &Endpoint,
@@ -162,8 +135,6 @@ impl StaticNode {
         Ok((accepted.session, page))
     }
 
-    /// Serve one already accepted resource session. The caller owns acceptance
-    /// and can therefore apply its own concurrency and lifetime policy.
     pub async fn serve_accepted(
         &self,
         endpoint: &Endpoint,
@@ -178,17 +149,12 @@ impl StaticNode {
         self.serve_request(&mut accepted.session).await
     }
 
-    /// Respond to one request while leaving the link lifetime with its caller.
-    /// A page host should keep this session available for subsequent requests or
-    /// peer closure; a Resource proof acknowledges bytes, not completion of the
-    /// remote application's response callback.
     pub async fn serve_request(&self, session: &mut ResourceSession) -> io::Result<ServedPage> {
         session.set_config(self.config.transfer);
         let received = session.receive_request().await?;
         self.respond_to_request(session, received).await
     }
 
-    /// Answer an already-received request from the caller's current saved snapshot.
     pub async fn respond_to_request(
         &self,
         session: &mut ResourceSession,
@@ -220,7 +186,6 @@ impl StaticNode {
     }
 }
 
-/// Fetch one static page through the existing request/resource API.
 pub async fn fetch_page(
     endpoint: &Endpoint,
     destination: AddressHash,
@@ -237,8 +202,6 @@ pub async fn fetch_page(
     .await
 }
 
-/// Fetch one page with an explicit transfer policy and exact body cap, using
-/// the finite global receive ceilings from [`ResourceReceiveLimits::default`].
 pub async fn fetch_page_with_config(
     endpoint: &Endpoint,
     destination: AddressHash,
@@ -257,10 +220,6 @@ pub async fn fetch_page_with_config(
     .await
 }
 
-/// Fetch a native byte page with independent encoded-transfer, decoded-envelope
-/// and exact body budgets. The envelope budget includes metadata and accepted
-/// MessagePack framing, so it must exceed the body budget to admit an exact-fit
-/// page. No truncation or grammar rewriting is performed.
 pub async fn fetch_page_with_limits(
     endpoint: &Endpoint,
     destination: AddressHash,
@@ -270,7 +229,6 @@ pub async fn fetch_page_with_limits(
     limits: ResourceReceiveLimits,
 ) -> io::Result<Vec<u8>> {
     validate_path(path).map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-    // A stock node sends msgpack nil, not an empty byte string, for no request data.
     let packed = Request::pack_without_data(path, 0.0);
     let mut session = endpoint.open_resource(destination, peer).await?;
     session.set_config(config.transfer);
@@ -388,8 +346,6 @@ mod tests {
             .await
             .unwrap();
         node.register(&server);
-        // Read the decrypted request before the adapter decodes it, so the check is
-        // on actual wire bytes rather than on what the decoder recovered from them.
         let server_task = tokio::spawn(async move {
             let mut accepted = server.accept_resource().await.unwrap();
             let raw = accepted.session.receive_raw_request().await.unwrap();
@@ -401,8 +357,6 @@ mod tests {
             node.respond_to_request(&mut accepted.session, received)
                 .await
                 .unwrap();
-            // Endpoint and session stay alive in the join output; dropping either at
-            // the Resource proof can cut the peer's response.
             (raw.packed, accepted.session, server)
         });
 
@@ -417,7 +371,6 @@ mod tests {
         assert_eq!(body, b"nil page\n");
 
         let (packed, _session, _server) = server_task.await.unwrap();
-        // [fixarray3][float64][bin8 of 16] then the data slot: one nil byte.
         assert_eq!(packed.len(), 1 + 9 + 18 + 1);
         assert_eq!(packed.last(), Some(&0xc0));
         let request = Request::unpack(&packed).unwrap();

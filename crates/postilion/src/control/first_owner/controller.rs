@@ -1,5 +1,3 @@
-//! The carrier-neutral first-owner controller and its outcomes.
-
 use std::future::Future;
 
 use retinue::identity::PrivateIdentity;
@@ -11,11 +9,6 @@ use seneschal::control::{
 
 use super::ClaimPlan;
 
-/// Carrier-neutral request/reply boundary for first-owner setup.
-///
-/// Implementations receive only portable public claim bytes, encoded through
-/// [`FirstOwnerRequest`].  In particular, the signing identity stays with the
-/// caller of [`FirstOwnerController::claim`].
 pub trait FirstOwnerExchange {
     type Error;
 
@@ -25,7 +18,6 @@ pub trait FirstOwnerExchange {
     ) -> impl Future<Output = Result<FirstOwnerResponse, Self::Error>>;
 }
 
-/// A fresh board inspection. The challenge nonce is intentionally private to this module.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Inspection {
     status: FirstWriteStatus,
@@ -61,25 +53,18 @@ impl Inspection {
     }
 }
 
-/// Distinct terminal outcomes. Cleanup-pending is visible because an unplug after it is not
-/// evidence that the board erased the scratch copy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClaimOutcome {
     Committed,
     CommittedCleanupPending,
 }
 
-/// Outcome of an explicit Resume action.
-///
-/// Claim refuses pre-existing pending work so the operator must choose Resume or Abandon. Once
-/// Claim has staged its own fresh request, it sends exactly one Resume to reach a terminal state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResumeOutcome {
     Committed,
     CommittedCleanupPending,
 }
 
-/// Why a controller workflow ended without a claimed node.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum FirstOwnerError<E> {
     #[error("first-owner carrier failure")]
@@ -118,7 +103,6 @@ pub enum FirstOwnerError<E> {
     StagedRecoveryRequired,
 }
 
-/// The carrier-neutral controller. It owns the single-use challenge lifecycle.
 pub struct FirstOwnerController<C> {
     carrier: C,
 }
@@ -137,8 +121,6 @@ impl<C> FirstOwnerController<C>
 where
     C: FirstOwnerExchange,
 {
-    /// Inspect without changing the board. A caller can display its status and decide the
-    /// explicit recovery action that follows.
     pub async fn inspect(&mut self) -> Result<Inspection, FirstOwnerError<C::Error>> {
         match self
             .carrier
@@ -161,7 +143,6 @@ where
         }
     }
 
-    /// Freshly inspect, claim exactly that nonce once, then resume a staged claim once.
     pub async fn claim(
         &mut self,
         identity: &PrivateIdentity,
@@ -206,8 +187,6 @@ where
                 return Err(FirstOwnerError::UnexpectedResponse { expected: "Claim" });
             }
         }
-        // A timeout or detach here is intentionally uncertain. A retry could race a successful
-        // board commit after its reply and must be resolved by a new explicit inspection.
         let response = self.carrier.exchange(FirstOwnerRequest::Resume).await;
         let response = match response {
             Ok(response) => response,
@@ -225,7 +204,6 @@ where
         }
     }
 
-    /// Resume only after an explicit inspection says it is eligible.
     pub async fn resume(&mut self) -> Result<ResumeOutcome, FirstOwnerError<C::Error>> {
         let inspected = self.inspect().await?;
         if !inspected.actions().permits_resume() {
@@ -254,7 +232,6 @@ where
         }
     }
 
-    /// Abandon only after an explicit inspection says it is eligible.
     pub async fn abandon(&mut self) -> Result<(), FirstOwnerError<C::Error>> {
         let inspected = self.inspect().await?;
         if !inspected.actions().permits_abandon() {

@@ -1,5 +1,3 @@
-//! Headless receipt for Signalman's six-section management shell.
-
 use accesskit::Role;
 use cambium_genet_winit_host::{Harness, HostHooks, Init, inert_hooks};
 use genet_probe::Selector;
@@ -229,7 +227,7 @@ fn keyboard_reaches_and_activates_all_six_sections_without_losing_devices() {
         assert_eq!(harness.state().section, section);
     }
 
-    harness.tab(true); // Browse has no unrelated controls; wrap to application chrome.
+    harness.tab(true);
     let appearance = harness.focus().expect("focus wraps to Appearance");
     assert_eq!(
         harness.with_dom(|dom| label_of(dom, appearance)),

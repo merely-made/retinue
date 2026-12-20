@@ -1,5 +1,3 @@
-//! The liveness mode: idle resource links each way, then an MDU-sized request on each.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,9 +8,6 @@ use retinue::request::Request;
 use crate::support::{keep_announcing, resolve_rns, transfer_config};
 use crate::{LINK_MDU, RNS_LIVENESS_SEED};
 
-/// Hold an outbound and an inbound resource link idle for `hold`, then exchange a request
-/// of exactly [`LINK_MDU`] bytes on each. The inbound request is RNS's; the outbound one
-/// carries `data` padded to the MDU and expects it echoed.
 pub(super) async fn liveness(
     endpoint: Arc<Endpoint>,
     hold: Duration,
@@ -75,7 +70,6 @@ pub(super) async fn liveness(
         }
     };
     tokio::join!(serve, ask);
-    // Let RNS read its response before the drops' link closes reach it.
     tokio::time::sleep(Duration::from_secs(2)).await;
     Ok(())
 }

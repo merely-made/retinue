@@ -1,4 +1,3 @@
-//! Consumer checks across the real RAM recorder, wire codec, and host reducer.
 use radio_hand::observation::{
     MAX_RECORD_BYTES, ObservationKind, ObservationRecord, StopReason,
     recorder::{CursorRequest, ObservationRecorder},

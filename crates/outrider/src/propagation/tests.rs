@@ -14,7 +14,6 @@ use crate::announce::delivery_destination;
 use crate::codec::LxmfPayload;
 use crate::stamp::STAMP_LEN;
 
-/// Prepare to the recipient's identity key with a fixed ephemeral key and IV.
 fn sealed(
     sender: &PrivateIdentity,
     recipient: &Identity,
@@ -71,10 +70,8 @@ fn stock_announce_decodes_and_round_trips_exactly() {
         announce.name(),
         Some(b"Stock Propagation Oracle".as_slice())
     );
-    // The capture predates LXMF 1.3.1's implementation keys, which 1.3.2 requires.
     assert!(!announce.names_implementation());
 
-    // As stock 1.3.2 sends it, the same announce round-trips exactly.
     let Value::Array(mut parts) = decode_one(&bytes).unwrap() else {
         unreachable!()
     };
@@ -97,8 +94,6 @@ fn stock_announce_decodes_and_round_trips_exactly() {
     );
 }
 
-/// lxmd announces float limits when configured, may append elements and costs, and stock
-/// never checks the legacy flag's type (`LXMF.py` 225-250).
 #[test]
 fn tolerant_announce_shapes_decode_as_stock_validates_them() {
     let mut parts = match decode_one(&captured_announce()).unwrap() {
@@ -153,8 +148,6 @@ fn announces_stock_would_refuse_are_refused() {
     assert!(PropagationAnnounce::decode(&encode_value(&Value::Array(parts)).unwrap()).is_err());
 }
 
-/// Where stock's `int()` reads a value, so do we; where it keeps a value we cannot hold, we
-/// saturate rather than refuse the node.
 #[test]
 fn announces_stock_reads_with_int_are_read() {
     let with = |index: usize, value: Value| {

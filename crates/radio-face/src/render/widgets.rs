@@ -1,5 +1,3 @@
-//! Header, field, ticker and clipped-text building blocks shared by every screen.
-
 use core::fmt::Write as _;
 
 use embedded_graphics::{mono_font::MonoFont, prelude::*, primitives::Line};

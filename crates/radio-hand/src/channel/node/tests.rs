@@ -2,9 +2,6 @@ use super::*;
 
 #[test]
 fn far_future_heartbeat_does_not_jump_the_logical_lease() {
-    // A node may be scheduled after any wall-clock or uptime value. Its
-    // announce ordinal stays a one-per-attempt sequence, leaving a 65,536
-    // entry boot lease useful for attempts rather than seconds of uptime.
     let mut timebase =
         TimebaseGenerator::firmware_lease(65_536, 131_072).expect("representable test lease");
     let blob = NodeChannel::<32, 8, 4>::next_announce_blob(
@@ -44,8 +41,6 @@ fn retry_attempt_mints_a_distinct_next_ordinal() {
     )
     .unwrap()
     .expect("due announce");
-    // This models `retry_announce`: it makes the node due again after a
-    // rejected transmit, and the retry must not reuse the first stamp.
     let retry = NodeChannel::<32, 8, 4>::announce_blob_if_due(
         &mut timebase,
         true,

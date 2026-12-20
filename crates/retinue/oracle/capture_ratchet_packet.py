@@ -1,16 +1,3 @@
-"""Capture the R9 single-packet ratchet boundary from stock RNS.
-
-BLACK-BOX DISCIPLINE
---------------------
-This script calls documented runtime APIs and observes their bytes. It never
-reads the Python implementation source.
-
-The outgoing destination's documented ``encrypt`` operation is instrumented
-to call the documented ``Identity.encrypt(..., ratchet=...)`` API with a fixed
-ratchet public key. This keeps the ratchet private key known to the oracle
-while leaving token construction and packet packing to stock RNS.
-"""
-
 from __future__ import annotations
 
 import hashlib

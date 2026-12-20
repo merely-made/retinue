@@ -1,4 +1,3 @@
-//! Stock companion ownership on a worker thread; no UI/GPU work runs here.
 use crate::network::LayoutWake;
 use signalman::{
     comms_adapter::comms::ProtocolKind,
@@ -24,8 +23,6 @@ pub struct CompanionSettings {
     pub realm: String,
     pub journal: PathBuf,
 }
-/// Explicit attended activation, like the existing Retinue station. Each
-/// protocol has its own identity-bound public journal and host-selected realm.
 pub fn settings_from_env() -> Result<Vec<CompanionSettings>, String> {
     let mut result = vec![];
     for (prefix, protocol) in [
@@ -122,7 +119,6 @@ pub enum CompanionEvent {
         stop: Arc<AtomicBool>,
         port: String,
         source: &'static str,
-        /// What the radio reported about its firmware at connect.
         firmware: Option<signalman::RadioFirmware>,
     },
     Progress,
@@ -158,7 +154,6 @@ impl CompanionWorker {
                     let port = signalman::radio_comms::companion::open_port(&settings.port).await.map_err(|e| e.to_string())?;
                     #[cfg(unix)]
                     let _exclusive = ExclusivePort::claim(&settings.port).map_err(|e| e.to_string())?;
-                    // Assert CDC readiness without entering the flasher/reset sequence.
                     port.set_rts(false).map_err(|e| e.to_string())?;
                     port.set_dtr(true).map_err(|e| e.to_string())?;
                     let connection = CompanionSession::connect(port, settings.protocol, settings.realm, FileJournal::new(settings.journal));
@@ -208,8 +203,6 @@ impl Drop for CompanionWorker {
         }
     }
 }
-/// TIOCEXCL prevents subsequent Unix opens, including a diagnostic collector.
-/// The guard outlives the serial session and explicitly clears exclusivity.
 #[cfg(unix)]
 struct ExclusivePort(std::fs::File);
 #[cfg(unix)]

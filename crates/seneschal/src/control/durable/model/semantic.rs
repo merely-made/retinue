@@ -1,5 +1,3 @@
-//! Keyed semantic replay tags kept beside, but never reconstructed from, journal state.
-
 use core::fmt;
 
 use hmac::{Hmac, KeyInit, Mac};
@@ -12,15 +10,9 @@ type HmacSha256 = Hmac<Sha256>;
 
 pub(super) const DOMAIN: &[u8] = b"radio-hand-semantic-tag-v2";
 
-/// Firmware-held HMAC key for durable semantic replay tags.
-///
-/// Firmware must retain the same high-entropy key across reboot and keep it unavailable to
-/// carriers. Its board-specific derivation and sealing are runtime work; this journal only
-/// consumes the resulting key.
 pub struct SemanticTagKey([u8; 32]);
 
 impl SemanticTagKey {
-    /// Wrap key material supplied or derived by board firmware.
     pub const fn from_bytes(bytes: [u8; 32]) -> Self {
         Self(bytes)
     }
@@ -32,7 +24,6 @@ impl fmt::Debug for SemanticTagKey {
     }
 }
 
-/// Truncated HMAC-SHA256 over a canonical, authenticated control request.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct SemanticTag([u8; SEMANTIC_TAG_LEN]);
 

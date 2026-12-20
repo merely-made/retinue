@@ -1,11 +1,3 @@
-//! Bounded argument bodies for the mutable WN0 operations a carrier serves.
-//!
-//! The outer command authenticates the controller and the inner `Request` names the
-//! transaction, sequence, expected generation, and operation. These are the exact bodies
-//! carried in `Request::arguments` for the three configuration lifecycle operations this
-//! slice implements. The change id ties one apply, its commit, and its revert together; it
-//! is chosen by the controller, never by the board. The board mints only the commit token.
-
 use core::fmt;
 
 use super::{
@@ -13,25 +5,16 @@ use super::{
     PublicConfigurationError, PublicConfigurationV1,
 };
 
-/// Exact bytes of a `ProvisionalApply` argument body.
 pub const PROVISIONAL_APPLY_ARGUMENTS_LEN: usize = CHANGE_ID_LEN + PUBLIC_CONFIGURATION_V1_LEN + 8;
-/// Exact bytes of a `Commit` argument body.
 pub const COMMIT_ARGUMENTS_LEN: usize = CHANGE_ID_LEN + 8 + COMMIT_TOKEN_LEN;
-/// Exact bytes of a `Revert` argument body.
 pub const REVERT_ARGUMENTS_LEN: usize = CHANGE_ID_LEN;
 
-/// Fail-closed errors from the argument codecs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArgumentsError {
     Length { found: usize },
     Configuration(PublicConfigurationError),
 }
 
-/// Stage one public configuration as the provisional candidate and apply it.
-///
-/// `lifetime_ms` is how long the candidate may stay unconfirmed, measured by the board from
-/// the moment it applies. The board bounds it; an out-of-range lifetime is refused as invalid
-/// arguments after the outer counter is journaled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProvisionalApplyArguments {
     pub change: ChangeId,
@@ -70,8 +53,6 @@ impl ProvisionalApplyArguments {
     }
 }
 
-/// Confirm the exact armed candidate: the same change, the generation the board allocated
-/// for it, and the token the board minted when it applied.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct CommitArguments {
     pub change: ChangeId,
@@ -117,7 +98,6 @@ impl CommitArguments {
     }
 }
 
-/// Abandon the armed candidate named by its change id and restore known-good now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RevertArguments {
     pub change: ChangeId,

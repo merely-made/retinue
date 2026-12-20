@@ -1,14 +1,7 @@
-//! Read-only conversation presentation over Signalman's retained message facts.
-//!
-//! The borrowed record remains authoritative, including transport IDs, mode,
-//! direction, authorship and content. This projection does not infer a read
-//! receipt, privacy guarantee or another protocol from a delivery observation.
-
 use comms::{DeliveryQueueReason, DeliveryStatus};
 
 use crate::message::{MessageRecord, MessageStatus, QueuedReason};
 
-/// Presentation facts for an existing journal record; never a second history.
 #[derive(Debug)]
 pub struct MessageView<'a> {
     pub record: &'a MessageRecord,
@@ -37,7 +30,6 @@ impl<'a> MessageView<'a> {
         Self { record, delivery }
     }
 
-    /// Status text used by the existing Messages face, retaining failure detail.
     pub fn delivery_text(&self) -> String {
         match &self.delivery {
             DeliveryStatus::Failed { detail } => format!("{}: {detail}", self.delivery.label()),

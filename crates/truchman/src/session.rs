@@ -1,7 +1,3 @@
-//! STREAM sessions over tokio. A session lives as long as the connection that created it, so
-//! it keeps that connection in a task that answers the bridge's `PING`s, carries the
-//! session's name lookups, and notices when it closes.
-
 use tokio::io::AsyncWriteExt;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
@@ -12,7 +8,6 @@ use crate::proto::{self, Command, Key, SessionOptions};
 use crate::stream::Stream;
 use crate::{Error, Result};
 
-/// An open STREAM session. Dropping it closes the session.
 #[derive(Debug)]
 pub struct StreamSession {
     bridge: Bridge,
@@ -23,12 +18,9 @@ pub struct StreamSession {
     control: JoinHandle<()>,
 }
 
-/// A name to look up on the session's control connection, and where its answer goes.
 type Lookup = (String, oneshot::Sender<Result<Destination>>);
 
 impl StreamSession {
-    /// `SESSION CREATE STYLE=STREAM` on `bridge`. Building the session's tunnels can take the
-    /// router a while; the call returns when the bridge answers.
     pub async fn create(bridge: Bridge, key: Key, options: SessionOptions) -> Result<Self> {
         let id = options.nickname.clone().unwrap_or_else(proto::nickname);
         let create = Command::SessionCreate {
@@ -36,7 +28,6 @@ impl StreamSession {
             key: &key,
             options: &options,
         };
-        // Validated before any connection is opened.
         create.line()?;
         let mut control = bridge.open().await?;
         control.send(create).await?;
@@ -61,39 +52,30 @@ impl StreamSession {
         })
     }
 
-    /// The session ID.
     pub fn id(&self) -> &str {
         &self.id
     }
 
-    /// The session's destination.
     pub fn destination(&self) -> &Destination {
         self.key.destination()
     }
 
-    /// The session's private key, to store a transient destination for reuse.
     pub fn private_key(&self) -> &PrivateKey {
         &self.key
     }
 
-    /// The bridge the session lives on.
     pub fn bridge(&self) -> Bridge {
         self.bridge
     }
 
-    /// Whether the bridge still holds the session's connection open.
     pub fn is_alive(&self) -> bool {
         *self.alive.borrow()
     }
 
-    /// Wait until the bridge closes the session.
     pub async fn closed(&self) {
         let _ = self.alive.clone().wait_for(|alive| !alive).await;
     }
 
-    /// Look up a name (`xxx.b32.i2p`, a host name) on the session's own control connection,
-    /// as SAMv3 allows. Routers that answer `NAMING LOOKUP` only inside a session, such as
-    /// emissary, resolve `.b32.i2p` names this way through a lease-set query.
     pub async fn lookup(&self, name: &str) -> Result<Destination> {
         Command::NamingLookup { name }.line()?;
         let (answer, answered) = oneshot::channel();
@@ -103,7 +85,6 @@ impl StreamSession {
         answered.await.map_err(|_| closed())?
     }
 
-    /// A destination given as base64, or else a name looked up through this session.
     pub async fn resolve(&self, peer: &str) -> Result<Destination> {
         match Destination::from_base64(peer) {
             Ok(dest) => Ok(dest),
@@ -111,7 +92,6 @@ impl StreamSession {
         }
     }
 
-    /// Open a stream to `to` (`STREAM CONNECT`).
     pub async fn connect(&self, to: &Destination) -> Result<Stream> {
         let mut control = self.bridge.open().await?;
         let connect = Command::StreamConnect { id: &self.id, to };
@@ -119,8 +99,6 @@ impl StreamSession {
         Ok(control.into_stream())
     }
 
-    /// Wait for one incoming stream (`STREAM ACCEPT`), returning it with the peer's
-    /// destination.
     pub async fn accept(&self) -> Result<(Stream, Destination)> {
         let mut control = self.bridge.open().await?;
         let accept = Command::StreamAccept { id: &self.id };
@@ -136,8 +114,6 @@ impl Drop for StreamSession {
     }
 }
 
-/// The session's control connection: answer `PING`, write lookups and hand each `NAMING
-/// REPLY` to the request for its `NAME`, until the bridge closes it.
 async fn serve_control(
     control: crate::control::Control,
     mut requests: mpsc::UnboundedReceiver<Lookup>,

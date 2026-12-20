@@ -65,19 +65,14 @@ async fn usb_task(mut device: UsbDevice<'static, UsbDriver>) {
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
     control_fixture::verify();
-    // First statement: everything after this may allocate.
-    // SAFETY: called once, before any allocation.
     unsafe { heap::init(spawner) };
 
-    // Crash residue first: reset reason, crash count, and whether to distrust the channel.
     let boot_crash = crash::on_boot();
 
     let mut nrf_config = embassy_nrf::config::Config::default();
     nrf_config.hfclk_source = HfclkSource::ExternalXtal;
     let p = embassy_nrf::init(nrf_config);
 
-    // Watchdog: 8 s without executor progress resets the chip. Panics and hard faults
-    // reboot through the crash handler instead.
     let watchdog_config = {
         let mut config = embassy_nrf::wdt::Config::default();
         config.timeout_ticks = 8 * 32768;
@@ -93,9 +88,6 @@ async fn main(spawner: Spawner) {
         spawner.spawn(task);
     }
 
-    // Settings first: a first boot erases and writes a flash page, stalling the CPU for
-    // tens of milliseconds, which must stay clear of live traffic. The store lives for the
-    // whole run because the executive owns its flash and entropy.
     let mut store = store::SettingsStore::new(p.NVMC, p.RNG);
     let mut identity_line = [0_u8; 48];
     let (mut settings, identity_line_len) = match store.load_or_create() {
@@ -107,9 +99,6 @@ async fn main(spawner: Spawner) {
         }
     };
 
-    // Byte 1 is the native-node choice shipped before durable announce leases. Arm the new
-    // channel guard before reserving or initializing the radio; if that write fails, stay in
-    // modem recovery, or a downgrade could resume the old random-blob emitter.
     let mut native_guard_fault = false;
     if let Some(current) = settings
         && current.channel == BootChannel::LegacyNode
@@ -130,11 +119,9 @@ async fn main(spawner: Spawner) {
                 retinue::identity::PrivateIdentity::from_secret_bytes(&settings.identity),
                 retinue::destination::DestinationName::new("retinue", ["node"]).name_hash(),
             )
-            // Only the native node routes; modem and RNode stay host-driven.
             .with_transport_config(retinue::node::TransportConfig::transit())
         })
         .map(|mut node| {
-            // Link request deadline includes the first hop's airtime (Ruling 50).
             let allowance = radio_hand::phy::nominal_bits_ms(
                 board::DEFAULT_SPREADING_FACTOR,
                 board::DEFAULT_BANDWIDTH_HZ,
@@ -148,8 +135,6 @@ async fn main(spawner: Spawner) {
     let mut node_line = [0_u8; 64];
     let node_line_len = boot_report::describe_node(node.as_ref(), &mut node_line);
 
-    // One durable announce lease per boot, before radio init. It lives apart from the
-    // identity: a damaged lease selects the recovery modem without replacing the identity.
     let native_node_requested = settings
         .map(|settings| settings.channel.requests_native_node())
         .unwrap_or(false)
@@ -158,7 +143,7 @@ async fn main(spawner: Spawner) {
     let lease = (native_node_requested && !native_guard_fault)
         .then(|| store.reserve_announce_timebase())
         .transpose();
-    #[allow(unused_mut)] // The native constructor can latch a fault in other profiles.
+    #[allow(unused_mut)]
     let mut timebase_fault = native_node_requested && (native_guard_fault || lease.is_err());
     let _lease = lease.ok().flatten();
     let native_channel = node.zip(_lease).and_then(|(node, lease)| {
@@ -274,14 +259,11 @@ async fn main(spawner: Spawner) {
         }
     };
 
-    // Boot carrier from the persisted region. With no region the board still tunes to the
-    // US default for receiving, but the executive refuses every transmit.
     let region = settings.map(|s| s.region).unwrap_or_default();
     let boot_frequency = region
         .profile()
         .map(|p| p.default_frequency_hz)
         .unwrap_or(board::DEFAULT_FREQUENCY_HZ);
-    // Same board defaults as the link deadline's airtime allowance (Ruling 70).
     let params = match (
         radio_hand::phy::spreading_factor(board::DEFAULT_SPREADING_FACTOR),
         radio_hand::phy::bandwidth(board::DEFAULT_BANDWIDTH_HZ),
@@ -351,7 +333,6 @@ async fn main(spawner: Spawner) {
     );
     publish_online(&mut local_status);
     if timebase_fault {
-        // Modem stays up for repair; native-node announces are denied this boot.
         publish_fault(&mut local_status, 7, "TIMEBASE");
     }
 
@@ -369,9 +350,7 @@ async fn main(spawner: Spawner) {
         publish: ui::publish,
         publish_host: ui::publish_host,
     };
-    // Declared before `exec`, which borrows it for the rest of `main`.
     let mut observations;
-    // The executive owns `lora`, the flash and the RNG for the rest of `main`.
     let mut exec = Executive::new(
         &mut lora,
         &mut radio,
@@ -380,7 +359,6 @@ async fn main(spawner: Spawner) {
         &mut store,
         region,
     );
-    // Per-boot token from the RNG, no flash writes. Entropy failure disables observation.
     let mut observation_boot = [0; 8];
     let observation_boot = if exec.random(&mut observation_boot).is_ok() {
         u64::from_be_bytes(observation_boot)
@@ -392,10 +370,6 @@ async fn main(spawner: Spawner) {
         exec.attach_observations(observations);
     }
 
-    // Personality is fixed per boot; switching requires a reboot. The listener-executive
-    // plan supersedes structural decision 4, but is not wired into this loop yet.
-    // No readable identity, or three consecutive crash boots, selects the modem: it needs
-    // only a radio and a host. The crash count clears after a clean minute.
     let mut channel = match (
         settings.map(|s| s.channel),
         native_channel,
@@ -404,12 +378,10 @@ async fn main(spawner: Spawner) {
         (Some(channel), Some(node), false) if channel.requests_native_node() => {
             Personality::Node(node)
         }
-        // RNode needs no board identity; the host holds one.
         (Some(BootChannel::Rnode), _, false) => Personality::Rnode(RNodeChannel::new()),
         _ => Personality::Modem(ModemChannel::new(Sx126xDiagnostics)),
     };
 
-    // Outside the session loop so announce cadence survives attach and detach.
     let mut heartbeat = Heartbeat::new(channel.heartbeat());
 
     loop {
@@ -423,7 +395,6 @@ async fn main(spawner: Spawner) {
         .await;
         exec.status_mut().host = radio_face::HostState::Attached;
         exec.publish(radio_face::LedSignal::Idle);
-        // Plain-text greeting, unless the channel speaks a binary protocol from byte one.
         let greeted = !channel.banner()
             || (host
                 .write_all(online_line.as_str().as_bytes())
@@ -456,9 +427,6 @@ async fn main(spawner: Spawner) {
 
             let mut usb_packet = [0_u8; USB_PACKET];
             let mut radio_frame = [0_u8; MAX_RADIO_FRAME];
-            // Bound, not matched in place, so the futures' borrows end before an arm takes
-            // the executive. Only `wait_rx_irq` is raced: cancelling a whole receive after
-            // its interrupt fired would consume the IRQ and lose the frame.
             let woken = select3(
                 host.read(&mut usb_packet),
                 exec.wait_rx_irq(),
@@ -467,10 +435,8 @@ async fn main(spawner: Spawner) {
             .await;
             match woken {
                 Either3::Second(Ok(())) => {
-                    // Deliberately not raced: the frame is in the radio until it is read.
                     let collected = exec.collect(&mut radio_frame).await;
                     let received = match collected {
-                        // CRC failure: counted in `rx_damaged`; wait for the next frame.
                         Ok(None) => continue,
                         Ok(Some(received)) => received,
                         Err(_) => {
@@ -540,9 +506,6 @@ async fn main(spawner: Spawner) {
             }
         }
         channel.stop(&mut exec, &mut host).await;
-        // DTR drops slightly after the failed I/O that ended the session. Require that edge
-        // before the next attach, or a latched DTR can hang the banner write on a vanished
-        // host. The unattached loop keeps servicing the radio meanwhile; never block here.
         host.require_detach();
         exec.status_mut().host = radio_face::HostState::Detached;
         exec.publish(radio_face::LedSignal::Idle);

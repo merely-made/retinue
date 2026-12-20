@@ -1,10 +1,3 @@
-//! Package templates: a manifest without the values only a build decides.
-//!
-//! The repository keeps templates, never built images (protocol_parity D4). A staging step
-//! builds the image and completes the template into a full manifest beside it. A template
-//! carries `template = 1`, which the strict manifest shape rejects, so a template can never
-//! be mistaken for a verifiable package.
-
 use std::fs;
 use std::path::Path;
 
@@ -32,12 +25,9 @@ pub struct TemplatePayload {
 pub struct TemplateApplication {
     pub board: BoardFamily,
     pub version: String,
-    /// The `image=` token the running application reports beside its `build=` revision.
     pub image: String,
 }
 
-/// Everything in a manifest except `version`, `source_revision`, `write_ranges`, the payload's
-/// `byte_length`, `sha256` and `write_bytes`, and the `build=` check, which staging writes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PackageTemplate {
@@ -63,8 +53,6 @@ pub struct PackageTemplate {
     pub persistent_state: Option<PersistentStateCompatibility>,
 }
 
-/// Facts a build supplies. `write_bytes` is required for an espflash ELF, whose application
-/// size only espflash can report; a UF2's is read from its blocks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuildFacts {
     pub source_revision: String,
@@ -83,8 +71,6 @@ impl PackageTemplate {
         Ok(template)
     }
 
-    /// Complete this template for `payload` and verify the result exactly as `FlashPackage::load`
-    /// would, so a staged manifest that Linkboy would refuse is never written.
     pub fn complete(
         &self,
         payload: &[u8],
@@ -117,7 +103,6 @@ impl PackageTemplate {
                 let write_bytes = facts.write_bytes.ok_or_else(|| {
                     PackageError::InvalidField("an espflash ELF needs write_bytes".into())
                 })?;
-                // espflash writes from flash offset 0 up to the first preserved range.
                 let end = self
                     .preserved_ranges
                     .iter()

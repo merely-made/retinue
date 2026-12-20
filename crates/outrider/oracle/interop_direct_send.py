@@ -1,13 +1,3 @@
-"""Pinned stock LXMF sends one direct message to Outrider over Retinue, then resends it.
-
-Passes only when stock itself records both sends as DELIVERED, which needs Outrider's
-proofs, and Outrider reports the resend as a duplicate rather than a second message.
-
-This is an external-oracle driver, not an implementation input. It uses only
-the public LXMF and RNS APIs, while the Rust example captures and verifies the
-wire object independently.
-"""
-
 from __future__ import annotations
 
 import atexit
@@ -167,16 +157,12 @@ def main() -> int:
             return False
 
         first_delivered = second_delivered = False
-        # Stock 1.6.1 and later mine a destination stamp before the source's announce goes
-        # out, so a message sent as soon as Outrider is heard can beat it and arrive
-        # unverifiable. Wait until Outrider has heard the source, as a resend check needs.
         source_heard = f"ANNOUNCE {source.hash.hex()} "
         if sent.wait(timeout=60) and wait_until(
             lambda: any(line.startswith(source_heard) for line in list(lines)), 240
         ):
             send()
             first_delivered = delivered(messages[0])
-            # The same message again, as a stock retry would carry it.
             send()
             second_delivered = delivered(messages[1])
 

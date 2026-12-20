@@ -1,7 +1,3 @@
-//! LXMF propagation nodes: announce, submission, fetch, and a bounded store.
-//!
-//! Propagation-node peering is a separate wire protocol and is not implemented.
-
 mod client;
 mod error;
 mod fetch;
@@ -48,8 +44,6 @@ pub const MIN_ENCRYPTED_MESSAGE_BYTES: usize = 96;
 pub const PROPAGATION_METADATA_NAME: u64 = crate::fields::pn_meta::NAME as u64;
 pub const PROPAGATION_METADATA_VERSION: u64 = crate::fields::pn_meta::VERSION as u64;
 pub const PROPAGATION_METADATA_IMPL_NAME: u64 = crate::fields::pn_meta::IMPL_NAME as u64;
-/// What an Outrider node names itself in a propagation announce's metadata, where lxmd
-/// says `"lxmd"`.
 pub const PROPAGATION_IMPL_NAME: &str = "outrider";
 pub const FETCH_LIMIT: u64 = 1_000;
 pub const FETCH_PATH_HASH: [u8; 16] = [

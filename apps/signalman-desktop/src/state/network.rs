@@ -1,5 +1,3 @@
-//! The management graph, its layout, and owner network policy.
-
 use std::collections::BTreeSet;
 use std::time::Duration;
 
@@ -17,9 +15,6 @@ use crate::network::{
 use super::{DesktopState, LabelDensity, ManagementSettings, NetworkRequest};
 
 impl DesktopState {
-    /// Apply one pure management projection to the app-owned Mere. Only a
-    /// topology change restarts physics; refreshed payload and stale markings
-    /// remain graph edits without disturbing the current layout.
     pub fn apply_management_material(&mut self, material: &ManagementMaterial) -> ReconcileReceipt {
         let previous_projection = self.network_projection();
         let receipt = self.device_mere.reconcile(material);
@@ -46,10 +41,6 @@ impl DesktopState {
         receipt
     }
 
-    /// Apply one live-station observation. Snapshots project under the
-    /// owner's current stale policy and enter through the same
-    /// `apply_management_material` door as every other source; the other
-    /// variants only update the presentation status line.
     pub fn apply_station_event(&mut self, event: crate::station::StationEvent) {
         match event {
             crate::station::StationEvent::Connected {
@@ -139,9 +130,6 @@ impl DesktopState {
             return false;
         };
         self.network_layout = Some(snapshot);
-        // An actor snapshot lags the pointer; while a drag is active the
-        // echoed position stays authoritative for the dragged node so paint
-        // does not flick it back to a stale physics position.
         if let Some((key, position)) = self.network_drag {
             self.echo_drag_position(key, position);
         }
@@ -220,16 +208,12 @@ impl DesktopState {
         self.network_zoom = 1.0;
     }
 
-    /// The stale policy `apply_station_event` passes to `project_management`
-    /// at each capture.
     pub fn stale_policy(&self) -> StalePolicy {
         StalePolicy {
             after: Duration::from_secs(u64::from(self.management_settings.stale_age_minutes) * 60),
         }
     }
 
-    /// Postilion reads this bound when the station opens. It has no runtime
-    /// setter, so the shell labels this value as applying to the next connection.
     pub fn announce_history_bound(&self) -> usize {
         self.management_settings.announce_history_bound
     }

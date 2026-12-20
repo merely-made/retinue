@@ -1,9 +1,3 @@
-//! The text projection: each screen's drawn text as strings, in draw order.
-//!
-//! It runs the same painting code as [`render`](fn@crate::render), so a row
-//! here is exactly a string the panel shows, clipped as the panel clips it.
-//! For screen readers and alt text; feature `text`, which needs `alloc`.
-
 use alloc::{format, string::String, vec::Vec};
 use core::convert::Infallible;
 
@@ -20,14 +14,12 @@ use crate::{
     status::{HostSnapshot, LocalStatus},
 };
 
-/// One run of text as drawn.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextRow {
     pub role: TextRole,
     pub text: String,
 }
 
-/// The rows `screen` draws on `surface`, in draw order. Empty runs are skipped.
 pub fn render_text(
     surface: Surface,
     screen: Screen,
@@ -47,8 +39,6 @@ pub fn render_text(
     }
 }
 
-/// [`render_text`] as readable lines: a title joins its status (`STATUS, RAD OK`),
-/// a label its value (`BOARD: HELTEC V4`), and the menu highlight is spelled out.
 pub fn render_lines(
     surface: Surface,
     screen: Screen,

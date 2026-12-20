@@ -1,11 +1,3 @@
-"""R4 round-trip gate: RNS sends an uncompressed resource; retinue receives + proves it.
-
-RNS is the sender (no receiver-disk quirk), retinue reassembles, verifies, and returns the
-proof. RNS concluding with status COMPLETE means retinue's proof was accepted, which is the
-end-to-end proof of retinue's resource receiver.
-
-Run from the oracle/ directory:  ./.venv/Scripts/python.exe -u interop_resource_recv.py
-"""
 from __future__ import annotations
 import atexit, re, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
@@ -16,9 +8,7 @@ REPO = HERE.parent
 import hashlib
 done = threading.Event()
 result = {}
-# A large, incompressible payload: forces MANY parts (well past the 74-hash advertisement
-# limit) so the windowed hashmap-update (HMU) path is exercised. auto_compress off below.
-PAYLOAD = bytes(((i * 2654435761) >> 8) & 0xff for i in range(2_500_000))  # 2.5 MB -> multi-segment
+PAYLOAD = bytes(((i * 2654435761) >> 8) & 0xff for i in range(2_500_000))
 PAYLOAD_HASH = hashlib.sha256(PAYLOAD).hexdigest()
 
 
@@ -73,7 +63,7 @@ def main() -> int:
         m = re.search(r"DATA_HASH ([0-9a-f]+)", joined)
         retinue_data_ok = bool(m and m.group(1) == PAYLOAD_HASH)
         used_hmu = "HMU +" in joined
-        rns_complete = result.get("status") == 6  # RNS.Resource.COMPLETE
+        rns_complete = result.get("status") == 6
         print("\n" + "=" * 68)
         print(f"retinue reassembled the {len(PAYLOAD)}-byte payload intact: {'PASS' if retinue_data_ok else 'FAIL'}")
         print(f"windowed HMU path exercised:            {'PASS' if used_hmu else 'FAIL'}")

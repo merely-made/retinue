@@ -1,13 +1,3 @@
-//! The retinue half of the single-packet proof gate.
-//!
-//! retinue registers `retinue.single` with `ProofStrategy::All` and announces it, so stock
-//! RNS can send it a packet and expect a delivery proof. When the RNS destination
-//! `retinue.rnsrecv` announces (proving everything, no ratchets), retinue sends it one single
-//! packet, which falls back to the destination's identity key, and waits for RNS's proof on
-//! the receipt.
-//!
-//! Driven by `oracle/interop_single_proof.py`.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -32,8 +22,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     endpoint.register(name.clone(), b"single");
     endpoint.set_proof_strategy(&name, ProofStrategy::All)?;
 
-    // Announce until RNS's destination has been heard. RNS may attach after the first
-    // announces, so keep repeating rather than announcing once.
     let rns_name = DestinationName::new("retinue", ["rnsrecv"]);
     let rns = loop {
         endpoint.announce(&name, b"single");
@@ -49,8 +37,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     println!("RNS_ANNOUNCE {}", rns.destination);
 
-    // Keep announcing until RNS's packet arrives: our earliest announces can reach RNS
-    // before its interface is ready, and it sends only once it has heard one.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     while tokio::time::Instant::now() < deadline {
         endpoint.announce(&name, b"single");
@@ -82,7 +68,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         other => println!("RECEIPT {other:?}"),
     }
-    // Leave our proof of RNS's packet time to cross the socket before the gate checks it.
     tokio::time::sleep(Duration::from_secs(1)).await;
 
     println!("DONE");

@@ -7,26 +7,10 @@ rust-version = "1.97.1"
 license-file = "LICENSE"
 publish = false
 
-# `radio` is opt-IN, not default. The modules that drive a radio pull in `lora-phy`,
-# whose ungated `defmt` dependency needs a global logger that only a firmware binary
-# provides, so a host test binary cannot link them. Leaving it off by default means
-# plain `cargo test -p radio-hand` works and keeps `store` and `phy` testable on the
-# desk; the two firmware images ask for the feature explicitly.
 [features]
 radio = ["dep:lora-phy", "dep:embassy-time", "dep:embassy-futures"]
-# The node channel. Separate from `radio` because it is the one part of this crate that
-# needs an allocator: `retinue`'s sans-io core is `no_std + alloc`, so a board asks for
-# this only once it has a global allocator to link against. The allocator type every such
-# board uses, `heap::TrackingHeap`, comes with it; each firmware keeps its own static.
 node = ["radio", "replay", "dep:embedded-alloc"]
-# The fixture-replay codec. Radio-free on purpose: nothing here touches `lora-phy`, so a
-# host test can link it and assert the bytes a board must reproduce.
 replay = ["dep:retinue", "retinue/alloc"]
-# The WN1 bridge from Retinue's verified outer authority into the radio-free control grammar.
-# Carrier implementations opt in explicitly; ordinary board-control users do not link Retinue.
-# Deliberately without `retinue/alloc`: the verifier is Retinue's allocation-free floor, and
-# this is how the core-only V4 image links it without gaining a heap. The bridge itself is
-# `seneschal`'s; the runtime here still names Retinue's verified command directly.
 control-retinue = ["dep:retinue", "seneschal/retinue"]
 
 [dependencies]
@@ -45,13 +29,8 @@ sha2 = { version = "0.11", default-features = false }
 [dev-dependencies]
 futures = { version = "0.3", default-features = false, features = ["executor"] }
 retinue = { path = "../retinue", default-features = false, features = ["alloc"] }
-# Tests mint controller authority only through a verified Retinue command, so they need the
-# bridge even when `control-retinue` is off.
 seneschal = { path = "../seneschal", features = ["retinue"] }
-# Reads the RNode oracle capture. The fixture lives with `tulle`, which holds the other half
-# of the same conversation; a third copy is a copy that can drift.
 serde_json = "1.0.151"
-# The host half, for driving this device as a `tulle` RNode host does.
 tulle = { path = "../tulle" }
 
 [[test]]

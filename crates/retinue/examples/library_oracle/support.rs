@@ -1,5 +1,3 @@
-//! Announcing, resolving, and session helpers shared by the modes.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,7 +8,6 @@ use retinue::identity::PrivateIdentity;
 
 use crate::hex;
 
-/// Announce `name` until the returned handle is aborted, so a late RNS start still hears one.
 pub(super) fn keep_announcing(
     endpoint: &Arc<Endpoint>,
     name: DestinationName,
@@ -25,7 +22,6 @@ pub(super) fn keep_announcing(
     })
 }
 
-/// Wait until an announce for `name` under the identity from `seed` has been validated.
 pub(super) async fn resolve_rns(
     endpoint: &Endpoint,
     name: &DestinationName,
@@ -43,9 +39,6 @@ pub(super) async fn resolve_rns(
     None
 }
 
-/// Wait for the endpoint to retire `link`. A reliable link is retired only after both
-/// directions ended and everything this side sent was proven, so this is the
-/// application-visible sign that the peer's proofs were accepted.
 pub(super) async fn wait_link_retired(
     endpoint: &Endpoint,
     link: AddressHash,
@@ -68,8 +61,6 @@ pub(super) fn transfer_config(timeout: Duration) -> ResourceTransferConfig {
     }
 }
 
-/// Accept the next resource link to `retinue.library-resource`, announcing until one
-/// arrives.
 pub(super) async fn accept_resource_link(
     endpoint: &Arc<Endpoint>,
 ) -> Result<ResourceSession, String> {
@@ -86,7 +77,6 @@ pub(super) async fn accept_resource_link(
     Ok(session)
 }
 
-/// Report one received Resource against the expected bytes.
 pub(super) fn report_received(received: std::io::Result<ReceivedPayload>, expected: &[u8]) {
     match received {
         Ok(ReceivedPayload::Resource(data)) => {
@@ -102,9 +92,6 @@ pub(super) fn report_received(received: std::io::Result<ReceivedPayload>, expect
     }
 }
 
-/// Keep the link (and with it the proof's chance to land, or be asked for again) until RNS
-/// hangs up. Dropping the session sends a link close, which would end the RNS sender's
-/// transfer for a reason that has nothing to do with the proof.
 pub(super) async fn hold_until_peer_closes(session: &mut ResourceSession) {
     session.set_config(transfer_config(Duration::from_secs(40)));
     match session.receive().await {

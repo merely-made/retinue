@@ -1,4 +1,3 @@
-//! Run a separately installed Ratspeak backend with explicit operator-owned profiles.
 use std::{error::Error, ffi::OsString, process::Command};
 
 pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), Box<dyn Error>> {
@@ -13,7 +12,7 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), Box<dyn Error
         .arg("--rnsconfig")
         .arg(rns);
     match args.next().as_deref().and_then(|s| s.to_str()) {
-        Some("receive") => {} // lxmd retrieves from the configured outbound node while running.
+        Some("receive") => {}
         Some("relay") => {
             command.arg("--propagation-node");
         }

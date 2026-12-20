@@ -12,54 +12,28 @@ categories = ["network-programming"]
 
 [features]
 default = ["alloc", "tokio", "compression"]
-# The heap-backed sans-io core: packets, announces, links, resources, channels, and
-# everything that carries a payload by value. Off, the crate is only its allocation-free
-# floor: `command`, `identity`, `hash`, and the `capacity` constants. That floor is what a
-# core-only firmware image links to verify a signed command without carrying an allocator.
 alloc = []
-# The TCP interface needs a runtime. The wire codec and HDLC framing do not, and stay
-# available with default-features = false plus `alloc`.
 tokio = ["alloc", "dep:tokio", "dep:getrandom", "dep:socket2"]
-# bz2 for resources. RNS compresses resource payloads by default, so full interop needs
-# it; the pure-Rust libbz2-rs-sys backend keeps this a C-free dependency.
 compression = ["alloc", "dep:bzip2"]
 tulle-radio = ["alloc", "tokio", "dep:tulle"]
-# Host serial carriers (RNS SerialInterface and KISSInterface) over a tty.
 serial = ["tokio", "dep:serial2-tokio"]
-# RNS AutoInterface and the UDP `device` option: host interface enumeration (getifaddrs,
-# if_nametoindex) through nix, which keeps the crate free of unsafe. Unix only.
 auto = ["tokio", "dep:nix"]
-# RNS PipeInterface: HDLC over a child process's stdio.
 pipe = ["tokio", "tokio/process"]
-# RNS RNodeInterface reached over TCP (`port = tcp://host`).
 rnode-tcp = ["tulle-radio", "tulle/rnode-tcp"]
-# RNS I2PInterface: HDLC over SAM STREAM sessions through a local I2P router.
 i2p = ["tokio", "dep:truchman"]
 
 [dependencies]
 aes = "0.9.1"
 bzip2 = { version = "0.6.1", optional = true }
 cbc = "0.2.1"
-# dalek 3 / digest 0.11 finals (2026-07): retinue only uses the version-stable
-# surface (from_bytes / sign / verifying_key / diffie_hellman, no keygen RNG), so
-# the 2->3 move changes no crypto output — the RNS wire fixtures are the proof.
-# These now unify with iroh >=1.0.3 (which ranges dalek 3 finals) in consumer
-# graphs like mere, retiring the dual-major coexistence this comment used to
-# document.
 ed25519-dalek = "3"
-# OS cryptographic randomness for link ephemerals and AES IVs (endpoint only, so tied to
-# the tokio feature). Already in the tree via dalek; a direct dep makes the source explicit.
 getrandom = { version = "0.4", optional = true }
 heapless = "0.9"
 hkdf = "0.13"
 hmac = "0.13"
 serial2-tokio = { version = "0.1.24", optional = true }
-# Default features would pull `digest/alloc` back into a core-only consumer graph. Nothing
-# here needs them: every digest is a fixed-size array.
 sha2 = { version = "0.11", default-features = false }
-# Socket options std and tokio do not expose: keepalive timing and TCP_USER_TIMEOUT.
 socket2 = { version = "0.6", features = ["all"], optional = true }
-# Constant-time IFAC code comparison; already in the graph through the dalek crates.
 subtle = { version = "2", default-features = false }
 tokio = { version = "1", features = ["net", "io-util", "sync", "rt", "time", "macros"], optional = true }
 tulle = { version = "0.2.0", path = "../tulle", features = ["serial-async"], optional = true }
@@ -75,10 +49,6 @@ radio-face = { path = "../radio-face" }
 tokio = { version = "1", features = ["net", "io-util", "rt-multi-thread", "macros", "time", "test-util"] }
 serde_json = "1.0.150"
 getrandom = "0.4"
-
-# Examples and integration tests that drive the endpoint/TCP runtime need the tokio
-# feature. Declaring it here lets `--no-default-features` build (and CI check) the
-# sans-io core alone by skipping them, instead of failing to compile.
 
 [[example]]
 name = "announce_logger"
@@ -244,7 +214,6 @@ required-features = ["serial"]
 name = "rnode_peer"
 required-features = ["tulle-radio"]
 
-# Everything but the command envelope corpus needs the heap-backed core.
 [[test]]
 name = "network_stamps"
 required-features = ["alloc"]
@@ -384,8 +353,6 @@ required-features = ["auto"]
 [[example]]
 name = "auto_peer"
 required-features = ["auto"]
-
-# Interface batch 2 examples, one block per unit.
 
 [[example]]
 name = "shared_instance_peer"

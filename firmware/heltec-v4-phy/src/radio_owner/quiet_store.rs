@@ -1,4 +1,3 @@
-//! WN1 journal access retains the borrow-scoped live quiet guard.
 use super::*;
 impl<RK: RadioKind, DLY: DelayNs> AbSlotStore for V4QuietGuard<'_, RK, DLY> {
     type Error = control_store::ControlError;

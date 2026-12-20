@@ -1,13 +1,3 @@
-//! The retinue half of the R3 responder gate.
-//!
-//! retinue is the link *responder* here. It announces a destination, waits for RNS to send
-//! a link request, proves it, then:
-//!   - decrypts application bytes RNS sends on the link and echoes them back encrypted,
-//!   - answers a keepalive,
-//!   - recognises the link close.
-//!
-//! Driven by `oracle/interop_link_responder.py`.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -20,9 +10,7 @@ use retinue::iface::tcp::{RecvError, TcpInterface, TcpInterfaceListener};
 use retinue::link::{self, Inbound, Link, LinkMode, LinkTrailer};
 use retinue::packet::{Packet, PacketType};
 
-/// retinue's long-term destination identity for this gate.
 const IDENTITY_SEED: [u8; 64] = [0x11; 64];
-/// retinue's ephemeral seed for the proof, fixed for reproducibility.
 const EPHEMERAL_SEED: [u8; 64] = [0x77; 64];
 
 fn announce_blob(generator: &mut TimebaseGenerator) -> AnnounceBlob {
@@ -63,7 +51,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let our_dest = name.destination_hash(identity.public());
     let mut timebase = TimebaseGenerator::host(0).expect("valid host timebase");
 
-    // Announce so RNS learns us and can link to us.
     let ann = stock::build(
         &identity,
         name.name_hash(),
@@ -74,7 +61,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     send(&mut iface, &ann).await;
     println!("SENT_ANNOUNCE {our_dest}");
 
-    // Wait for the inbound link request, then prove it.
     let mut link: Option<Link> = None;
     let mut echoes = 0;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(40);
@@ -117,7 +103,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Some(l) => match l.receive(&packet) {
                 Some(Inbound::Data(data)) => {
                     println!("RECV_DATA {}", String::from_utf8_lossy(&data));
-                    // Echo it back encrypted.
                     let mut reply = b"echo:".to_vec();
                     reply.extend_from_slice(&data);
                     send(&mut iface, &l.data_packet(&reply, &iv(echoes))).await;

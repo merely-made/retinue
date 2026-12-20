@@ -1,5 +1,3 @@
-//! Arm and commit: counter ordering, refusals, and storage or apply failures.
-
 use super::*;
 
 #[test]

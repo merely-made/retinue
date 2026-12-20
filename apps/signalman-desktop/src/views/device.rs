@@ -1,5 +1,3 @@
-//! Owner page 1: choose a device.
-
 use cambium::{button, el, text};
 
 use crate::state::{DesktopState, MESHNOLOGY_N39_DOCUMENTATION_URL, Request, SurveyState};
@@ -39,10 +37,6 @@ pub(super) fn choose_device(state: &DesktopState) -> Child {
         ),
         SurveyState::Surveyed => Box::new(el("div", ()).attr("class", "empty-none")),
     };
-    // A recognized board can offer a package-compatible revision as an explicit choice.
-    // It is deliberately not a default: the carrier's printing, not the USB banner, is the
-    // authority for this claim. A silent foreign T114 needs the owner's explicit family
-    // declaration plus its captured loader record.
     let family = state
         .device()
         .and_then(|device| match device.board.as_deref() {
@@ -90,11 +84,6 @@ pub(super) fn choose_device(state: &DesktopState) -> Child {
         ),
         _ => Box::new(el("div", ()).attr("class", "empty-none")),
     };
-    // An owner declaration is an escape hatch for a silent serial port. A
-    // board that named itself has supplied the stronger fact already, so the
-    // declarations are neither useful nor keyboard stops on its chooser page.
-    // Selecting a family only permits the corresponding non-writing evidence
-    // path; it does not turn the COM location into hardware evidence.
     let declare_silent_device: Child = if selected_device_is_silent {
         Box::new(
             el(
@@ -219,15 +208,10 @@ pub(super) fn choose_device(state: &DesktopState) -> Child {
             el(
                 "div",
                 (
-                    // The `<label>` wraps the field: `text_field` generates no
-                    // id, so `for` would name nothing.
                     el(
                         "label",
                         (
                             el("div", text("Board revision")).attr("class", "field-label"),
-                            // A real editable field: the host's caret,
-                            // selection, IME, and visual movement all run
-                            // against it through the `focused_text` seam.
                             el(
                                 "div",
                                 cambium::lens(

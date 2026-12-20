@@ -1,11 +1,3 @@
-"""A stock client's submission with a bad propagation stamp ends REJECTED at Outrider's node.
-
-The stock sender mints a stamp under the node's floor (cost minus flexibility). The node
-must answer the link packet with 0xf5, which stock maps to REJECTED, and store nothing.
-Stock's packet timeout may then overwrite REJECTED with OUTBOUND (`LXMessage.py` 623-628),
-so the gate records every state stock assigns rather than sampling the last one.
-"""
-
 from __future__ import annotations
 
 import LXMF
@@ -17,7 +9,6 @@ COST, FLEXIBILITY = 8, 3
 
 
 def under_floor_stamp(self, target_cost, timeout=None):
-    """Stand in for stock's minting with a stamp worth less than the node's floor."""
     if self.propagation_stamp is None:
         if not self.transient_id:
             self.pack()

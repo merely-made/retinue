@@ -1,22 +1,12 @@
-//! Minting on every core of a host.
-
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
 use super::{Derivation, STAMP_LEN, StampCost};
 
-/// Attempts a thread makes between looks at whether another has found a stamp.
 const BATCH: u64 = 1 << 10;
 
 impl Derivation<'_> {
-    /// [`Self::mint`] on `threads` threads sharing the finished midstate.
-    ///
-    /// Thread `i` walks from `seed` with its first byte XORed with `i`, so no two walks meet
-    /// (one would need 2^248 steps to carry into that byte), and thread 0 walks
-    /// [`Self::mint`]'s path. `attempts` is split between them. Which hit wins a race is not
-    /// fixed, so the stamp can differ between runs from one seed. `None` before
-    /// [`Self::done`].
     pub fn mint_parallel(
         &self,
         target: u16,
@@ -24,7 +14,6 @@ impl Derivation<'_> {
         attempts: u64,
         threads: usize,
     ) -> Option<([u8; STAMP_LEN], u16)> {
-        // Each lane's mint would refuse at once, leaving it to spin out its whole share.
         if !self.done() || target > 256 {
             return None;
         }
@@ -61,7 +50,6 @@ impl Derivation<'_> {
     }
 }
 
-/// [`find_streamed`](super::find_streamed), minting on every core the host reports.
 pub fn find_parallel(
     material: &[u8],
     rounds: u32,
@@ -78,8 +66,6 @@ pub fn find_parallel(
     derivation.mint_parallel(target, seed, max_attempts, threads)
 }
 
-/// Mint an exact quantized cost. The derivation is streamed and attempts are bounded.
-/// This path currently uses one worker; callers retain the same total work bound.
 pub fn find_parallel_cost(
     material: &[u8],
     rounds: u32,
@@ -124,7 +110,6 @@ mod tests {
     #[test]
     fn an_exhausted_budget_or_an_impossible_target_finds_nothing() {
         assert_eq!(derived(1).mint_parallel(200, [0; STAMP_LEN], 64, 4), None);
-        // Refused up front, not after spinning through an unbounded budget.
         assert_eq!(
             derived(1).mint_parallel(257, [0; STAMP_LEN], u64::MAX, 4),
             None

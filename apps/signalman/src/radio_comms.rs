@@ -1,9 +1,3 @@
-//! Comms presentation and public journals for stock radio companions.
-//!
-//! Journals contain text and observed wire facts, never channel keys or private
-//! identity seeds. Stock companion hosts supply an exclusive byte link; the
-//! radio's firmware owns keys and RF execution. Journals use a host-owned realm
-//! name.
 pub mod companion;
 mod journal;
 mod scope;
@@ -28,16 +22,13 @@ const MAX_RECORDS: usize = 2048;
 pub use scope::CompanionScope;
 use scope::CompanionScope as Scope;
 
-/// Native protocol facts remain available alongside the portable projection.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RadioFact {
-    /// Public pairwise binding; private cipher material never enters history.
     MeshtasticPkiBinding {
         peer: u32,
         local_public: [u8; 32],
         peer_public: [u8; 32],
     },
-    /// A matched routing response. Channel responses are not authenticated.
     MeshtasticRouting {
         peer: u32,
         request_id: u32,
@@ -53,14 +44,11 @@ pub enum RadioFact {
     MeshCoreOperation {
         timestamp: u32,
     },
-    /// Private text verified by the protocol's 16-bit pairwise MAC, not an
-    /// Ed25519 signature. `attempt` is the two-bit wire attempt number.
     MeshCoreText {
         sender_key: [u8; 32],
         timestamp: u32,
         attempt: u8,
     },
-    /// Matching a 32-bit, unencrypted ACK does not authenticate its origin.
     MeshCoreAck {
         value: [u8; 4],
     },
@@ -113,8 +101,6 @@ struct Inner {
     attached: bool,
     fault: Option<String>,
 }
-/// Cloneable handle to one durable public journal, shared by Comms and the
-/// companion connection. A failed write leaves the previous published book intact.
 #[derive(Clone)]
 pub struct RadioComms {
     inner: Arc<Mutex<Inner>>,
@@ -123,7 +109,6 @@ fn backend(error: impl std::fmt::Display) -> AdapterError {
     AdapterError::Backend(error.to_string())
 }
 impl RadioComms {
-    /// Reopen a pre-existing public journal; this never creates a local identity.
     pub fn reopen(mut journal: impl RadioJournal + 'static) -> Result<Self, AdapterError> {
         let bytes = journal
             .load()
@@ -344,8 +329,6 @@ impl ProtocolAdapter for RadioAdapter {
         self.protocol
     }
     fn identity(&self) -> Identity {
-        // Scope is immutable after construction; a poisoned journal is surfaced
-        // by every fallible operation rather than changing the local identity.
         let scope = self
             .owner
             .inner
@@ -440,8 +423,6 @@ impl ProtocolAdapter for RadioAdapter {
                 delivery: DeliveryStatus::Queued(DeliveryQueueReason::Offline),
                 facts: vec![],
             });
-            // The target is validated before any mutation; native addressing
-            // stays in the scoped conversation and is checked again at dispatch.
             Ok(id)
         })
     }

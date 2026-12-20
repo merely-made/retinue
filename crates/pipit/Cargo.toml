@@ -12,8 +12,6 @@ categories = ["multimedia::audio", "no-std", "embedded"]
 exclude = ["design_docs/"]
 
 [features]
-# `alloc` buys the whole-clip conveniences (`encode_clip` / `decode_clip`).
-# Firmware turns it off and drives the frame API over its own buffers.
 default = ["alloc"]
 alloc = []
 

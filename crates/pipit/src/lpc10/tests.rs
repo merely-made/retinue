@@ -1,20 +1,8 @@
-// Copyright 2026 Mark AB (markik)
-// SPDX-License-Identifier: MIT OR Apache-2.0
-
-//! A vocoder cannot be tested by comparing waveforms. It throws the
-//! waveform away and builds a new one that carries the same message, so
-//! sample-by-sample error is expected to be enormous and says nothing.
-//! These tests measure what the codec actually claims to preserve: the
-//! spectral envelope, the pitch, the voiced/unvoiced decision, and the
-//! energy envelope. Plus the property that matters over the air, which is
-//! that no bit pattern can make the synthesiser misbehave.
-
 use super::*;
 use std::{vec, vec::Vec};
 
 const PI: f32 = core::f32::consts::PI;
 
-/// A two-pole resonator, the building block of a synthetic vowel.
 fn resonate(x: &mut [f32], freq: f32, bandwidth: f32) {
     let fs = 8000.0;
     let r = (-PI * bandwidth / fs).exp();
@@ -41,8 +29,6 @@ fn scale_to_rms(x: &mut [f32], target: f32) {
     }
 }
 
-/// A synthetic vowel: a glottal pulse train through two formants. Voiced,
-/// with a pitch we know exactly.
 fn voiced(period: usize, len: usize, rms: f32) -> Vec<i16> {
     let mut buf = vec![0.0f32; len];
     for n in (0..len).step_by(period) {
@@ -54,7 +40,6 @@ fn voiced(period: usize, len: usize, rms: f32) -> Vec<i16> {
     buf.iter().map(|s| *s as i16).collect()
 }
 
-/// Fricative-like noise: no periodicity, broad spectrum.
 fn unvoiced(len: usize, rms: f32) -> Vec<i16> {
     let mut state = 0x1234_5678u32;
     let mut buf: Vec<f32> = (0..len)
@@ -70,7 +55,6 @@ fn unvoiced(len: usize, rms: f32) -> Vec<i16> {
     buf.iter().map(|s| *s as i16).collect()
 }
 
-/// Log power spectrum of an all-pole filter, in dB, at 64 points.
 fn log_spectrum(rc: &[f32; ORDER]) -> Vec<f32> {
     let a = super::analysis::reflection_to_predictor(rc);
     (0..64)
@@ -87,9 +71,6 @@ fn log_spectrum(rc: &[f32; ORDER]) -> Vec<f32> {
         .collect()
 }
 
-/// Root-mean-square log spectral distortion in dB, the standard measure of
-/// how well a vocoder preserved the vocal tract shape. Mean offset is
-/// removed because overall level is carried separately by the gain.
 fn spectral_distortion(a: &[f32; ORDER], b: &[f32; ORDER]) -> f32 {
     let (sa, sb) = (log_spectrum(a), log_spectrum(b));
     let mean_a: f32 = sa.iter().sum::<f32>() / sa.len() as f32;
@@ -110,7 +91,6 @@ fn rms(x: &[i16]) -> f32 {
     (energy / x.len() as f64).sqrt() as f32
 }
 
-/// Run PCM through encode and decode, returning the resynthesised audio.
 fn round_trip(pcm: &[i16]) -> Vec<i16> {
     let mut encoder = Encoder::new();
     let mut decoder = Decoder::new();
@@ -132,7 +112,6 @@ fn frame_is_seven_bytes_at_the_declared_rate() {
     let mut frame = [0u8; 16];
     assert_eq!(encoder.encode_frame(&pcm, &mut frame).unwrap(), 7);
 
-    // 7 bytes per 22.5 ms.
     let bits_per_second = FRAME_BYTES as f32 * 8.0 * 8000.0 / FRAME_SAMPLES as f32;
     assert!(
         (bits_per_second - 2489.0).abs() < 1.0,
@@ -142,12 +121,9 @@ fn frame_is_seven_bytes_at_the_declared_rate() {
 
 #[test]
 fn pitch_is_recovered_for_known_fundamentals() {
-    // 125 Hz, 160 Hz, and 80 Hz: a mid male voice, a higher one, and a low
-    // one, spanning most of the coder's range.
     for period in [64usize, 50, 100] {
         let pcm = voiced(period, FRAME_SAMPLES * 6, 6000.0);
         let mut encoder = Encoder::new();
-        // Skip the first frames: the analyser has no history yet.
         let mut measured = Vec::new();
         for chunk in pcm.chunks_exact(FRAME_SAMPLES) {
             measured.push(encoder.analyze(chunk).unwrap());
@@ -173,7 +149,6 @@ fn pitch_survives_quantization() {
         for chunk in pcm.chunks_exact(FRAME_SAMPLES).skip(2) {
             encoder.encode_frame(chunk, &mut frame).unwrap();
             let decoded = super::quant::unpack(&frame);
-            // Six bits over a 20..156 log range is about 3% per step.
             let ratio = decoded.pitch as f32 / period as f32;
             assert!(
                 (0.95..1.05).contains(&ratio),
@@ -209,9 +184,6 @@ fn voicing_distinguishes_buzz_from_hiss_and_silence() {
 
 #[test]
 fn spectral_envelope_survives_the_round_trip() {
-    // The measure that matters: does the resynthesised audio have the same
-    // vocal tract shape as the original? Compared through the analyser, in
-    // the log spectral domain, which is how vocoders are graded.
     let pcm = voiced(64, FRAME_SAMPLES * 8, 6000.0);
     let decoded = round_trip(&pcm);
 
@@ -227,12 +199,8 @@ fn spectral_envelope_survives_the_round_trip() {
         distortions.push(spectral_distortion(&pa.rc, &pb.rc));
     }
 
-    // Skip the onset frames, where the decoder is ramping out of silence.
     let steady = &distortions[3..];
     let mean = steady.iter().sum::<f32>() / steady.len() as f32;
-    // Measured 1.97 dB when written, tightly clustered frame to frame. The
-    // threshold leaves headroom for tuning without letting a real
-    // regression through: much above 3 dB and formants are moving.
     assert!(
         mean < 3.0,
         "mean spectral distortion {mean} dB over {steady:?}"
@@ -244,7 +212,6 @@ fn energy_envelope_is_tracked() {
     for level in [1000.0f32, 6000.0, 15000.0] {
         let pcm = voiced(64, FRAME_SAMPLES * 6, level);
         let decoded = round_trip(&pcm);
-        // Compare steady-state frames only.
         let from = FRAME_SAMPLES * 3;
         let original = rms(&pcm[from..]);
         let output = rms(&decoded[from..]);
@@ -276,9 +243,6 @@ fn unvoiced_speech_resynthesises_as_noise_at_the_right_level() {
 
 #[test]
 fn every_bit_pattern_is_a_safe_frame() {
-    // The property that matters over the air. A frame arrives from a
-    // stranger, possibly corrupted; it must never produce a filter that
-    // explodes, a NaN, or a panic.
     let mut state = 0xdead_beefu32;
     let mut decoder = Decoder::new();
     let mut pcm = [0i16; FRAME_SAMPLES];
@@ -293,7 +257,6 @@ fn every_bit_pattern_is_a_safe_frame() {
         decoder.decode_frame(&frame, &mut pcm).unwrap();
     }
 
-    // All-ones and all-zeros are the patterns a broken link produces.
     for pattern in [0x00u8, 0xff] {
         for _ in 0..50 {
             decoder
@@ -302,10 +265,6 @@ fn every_bit_pattern_is_a_safe_frame() {
         }
     }
 
-    // The real proof is recovery: after all that, the same decoder, with
-    // whatever state the garbage left in it, must still render real speech.
-    // A filter that had diverged to NaN would emit silence forever, and one
-    // stuck at the rails would emit saturation forever.
     let speech = voiced(64, FRAME_SAMPLES * 6, 6000.0);
     let mut encoder = Encoder::new();
     let mut frame = [0u8; FRAME_BYTES];
@@ -344,8 +303,6 @@ fn unpacked_filters_are_always_stable() {
 
 #[test]
 fn a_lost_frame_costs_only_itself() {
-    // Frames describe themselves, so a decoder that misses one recovers on
-    // the next rather than desynchronising the way a waveform coder would.
     let pcm = voiced(64, FRAME_SAMPLES * 8, 6000.0);
     let mut encoder = Encoder::new();
     let mut frames = Vec::new();
@@ -361,13 +318,10 @@ fn a_lost_frame_costs_only_itself() {
     let mut b = [0i16; FRAME_SAMPLES];
     for (i, frame) in frames.iter().enumerate() {
         complete.decode_frame(frame, &mut a).unwrap();
-        // The lossy decoder never sees frame 4.
         if i != 4 {
             lossy.decode_frame(frame, &mut b).unwrap();
         }
     }
-    // Two frames after the loss, both decoders are producing comparable
-    // energy again.
     let ratio = rms(&b) / rms(&a);
     assert!(
         (0.5..2.0).contains(&ratio),
@@ -404,6 +358,4 @@ fn wrong_buffer_sizes_are_refused() {
     );
 }
 
-// Half-rate superframe tests live in `tests/half_rate.rs`, keeping this
-// file under the 600-line ceiling.
 mod half_rate;

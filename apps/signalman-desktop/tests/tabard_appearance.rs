@@ -1,5 +1,3 @@
-//! Mounted appearance regressions over the production view and host seams.
-
 use cambium_genet_winit_host::{Harness, HostHooks, Init};
 use genet_probe::Selector;
 use signalman_desktop::{

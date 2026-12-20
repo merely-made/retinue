@@ -1,22 +1,9 @@
-//! Bulk-TX probe: one RNode floods sequence-tagged frames at another, which
-//! counts arrivals and reports loss, gaps, and stalls.
-//!
-//! Built to close the 2026-07-22 finding: repeated 243-byte frames from the
-//! T114 under RNode firmware sometimes stopped arriving. Both endpoints are
-//! stock RNodes, which is the pairing that produced the original observation.
-//! (A direct-PHY listener cannot serve here: the two firmwares do not share a
-//! demodulation configuration, see design_docs/archive_docs/2026-11-02/2026-07-25_rnode_direct_phy_rf_opacity.md.)
-//!
-//! Usage:
-//! `cargo run --features serial-async --example rnode_bulk_probe -- COM5 COM7 [count] [frame_len] [bw_khz]`
-
 use std::time::{Duration, Instant};
 
 use tulle::airtime::AirtimeBudget;
 use tulle::lora::{CodingRate, LoRaParams};
 use tulle::serial::{RNodeSerialLink, SerialPumpConfig};
 
-/// Silence long enough to call the sender stalled rather than slow.
 const STALL_TIMEOUT: Duration = Duration::from_secs(20);
 
 fn fill(buffer: &mut [u8], seed: u32) {
@@ -39,8 +26,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let bandwidth_hz: u32 = args.next().map(|v| v.parse()).transpose()?.unwrap_or(125) * 1_000;
     let pace_ms: u64 = args.next().map(|v| v.parse()).transpose()?.unwrap_or(180);
     let tx_power_dbm: u8 = args.next().map(|v| v.parse()).transpose()?.unwrap_or(7);
-    // CRC off makes the radio deliver corrupted frames instead of discarding
-    // them, which separates "arrived damaged" from "never arrived".
     let crc = args.next().map(|v| v != "0").unwrap_or(true);
 
     let params = LoRaParams {
@@ -77,7 +62,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         bandwidth_hz / 1000
     );
 
-    // Smoke first: one frame must cross before a flood means anything.
     let smoke = b"tulle-bulk-smoke".to_vec();
     sender.send(smoke.clone()).await?;
     let heard = tokio::time::timeout(Duration::from_secs(15), async {
@@ -143,7 +127,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
                 Ok(None) => break,
-                Err(_) => break, // the stall this probe exists to catch
+                Err(_) => break,
             }
         }
         let missing: Vec<u32> = (0..count).filter(|&i| !seen[i as usize]).collect();
@@ -165,12 +149,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         frame[..4].copy_from_slice(&seq.to_be_bytes());
         fill(&mut frame[4..], seq.wrapping_mul(0x9e37_79b9));
         let airtime = sender.send(frame.clone()).await?;
-        // One frame per airtime plus turnaround keeps the channel breathing
-        // (2026-07-21 finding 2). The probe measures the radio, not the pump.
         tokio::time::sleep(airtime + Duration::from_millis(pace_ms)).await;
-        // The device reports refusals out of band. Before these were surfaced
-        // a silent drop was invisible from the host, which is what made the
-        // 2026-07-22 loss so hard to attribute.
         while let Some(error) = sender.take_device_error() {
             device_errors += 1;
             println!("device reported an error at seq {seq}: {error:02x?}");

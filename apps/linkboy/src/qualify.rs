@@ -1,27 +1,15 @@
-//! `linkboy qualify`: the bench step that turns a vendor release URL into a draft entry.
-//!
-//! It fetches the file once (only when a person runs it), reports its length, sha256 and the
-//! layout Linkboy detects, and writes a draft manifest whose human fields say FILL. A draft is
-//! not a package: a person completes it, checks it with `linkboy inspect`, and records what
-//! was checked in its `[qualification]` table (firmware/packages/QUALIFYING.md).
-
 use crate::download::{DownloadError, Fetch, fetch_capped};
 use crate::package::{FlashRange, uf2_extent};
 
-/// The largest release `qualify` will read. Meshtastic's per-board ESP32-S3 littlefs image,
-/// the largest single file named in the assessment, is 3,538,944 bytes.
 pub const QUALIFY_LIMIT: u64 = 64 * 1024 * 1024;
 
-/// What the bytes look like to Linkboy's own checks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DetectedLayout {
-    /// Every block valid; `nrf52840` when every block carries the nRF52840 family id.
     Uf2 {
         nrf52840: bool,
         write_bytes: u64,
         ranges: Vec<FlashRange>,
     },
-    /// Starts with the ESP image header magic `0xE9`.
     EspImage,
     Unknown,
 }
@@ -71,17 +59,14 @@ pub struct Draft {
     pub byte_length: u64,
     pub sha256: String,
     pub layout: DetectedLayout,
-    /// A draft manifest; every FILL value is for a person to complete.
     pub toml: String,
 }
 
-/// Fetch `url` once and draft an entry for it, dated `recorded_on` (`YYYY-MM-DD`).
 pub fn qualify(fetcher: &dyn Fetch, url: &str, recorded_on: &str) -> Result<Draft, DownloadError> {
     let fetched = fetch_capped(fetcher, url, QUALIFY_LIMIT)?;
     Ok(draft(url, &fetched.bytes, &fetched.sha256, recorded_on))
 }
 
-/// Draft an entry from bytes already in hand.
 pub fn draft(url: &str, bytes: &[u8], sha256: &str, recorded_on: &str) -> Draft {
     let layout = DetectedLayout::detect(bytes);
     let byte_length = bytes.len() as u64;
@@ -131,8 +116,6 @@ pub fn draft(url: &str, bytes: &[u8], sha256: &str, recorded_on: &str) -> Draft 
         layout.describe()
     );
     if layout == DetectedLayout::EspImage {
-        // The offset and the erase are vendor facts the person confirms from the vendor's own
-        // flasher; Linkboy writes only what the finished manifest states.
         toml.push_str(&format!(
             "# full_erase = true   # only if the vendor's flasher erases all of flash\n\n\
              # Offset 0 is the draft's assumption for a merged image: confirm it from the vendor.\n\
@@ -177,7 +160,6 @@ pub fn draft(url: &str, bytes: &[u8], sha256: &str, recorded_on: &str) -> Draft 
     }
 }
 
-/// Today's UTC date as `YYYY-MM-DD`, from the system clock.
 pub fn today() -> String {
     let days = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -186,7 +168,6 @@ pub fn today() -> String {
     civil_date(days)
 }
 
-/// Days since 1970-01-01 to a proleptic Gregorian date (Howard Hinnant's algorithm).
 fn civil_date(days: i64) -> String {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);

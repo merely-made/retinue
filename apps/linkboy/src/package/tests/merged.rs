@@ -1,17 +1,13 @@
-//! A vendor's merged ESP32-S3 image at 0, with additional images at manifest offsets.
-
 use super::*;
 
 const SIXTEEN_MB: u32 = 16 * 1024 * 1024;
 
-/// An ESP image header magic followed by filler, the shape a merged image starts with.
 fn image(length: usize, fill: u8) -> Vec<u8> {
     let mut bytes = vec![fill; length];
     bytes[0] = 0xE9;
     bytes
 }
 
-/// Meshtastic's 16 MB clean-install shape: merged image, OTA at 0x650000, littlefs at 0xc90000.
 fn merged_manifest(parts: &[(&str, FirmwarePartKind, u32, &[u8])]) -> FlashPackageManifest {
     let mut value = sparse_manifest(parts);
     value.publisher_signature = None;

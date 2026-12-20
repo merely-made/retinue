@@ -1,5 +1,3 @@
-//! Host input: one bounded capture session over a CPAL input stream.
-
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

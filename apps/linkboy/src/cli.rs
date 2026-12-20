@@ -1,5 +1,3 @@
-//! Argument parsing and dispatch for the `linkboy` binary.
-
 mod command;
 mod flash;
 mod qualify;

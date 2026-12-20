@@ -1,11 +1,3 @@
-"""Prove Outrider fetches a ratcheted message from stock lxmd and clears it there.
-
-A stock sender learns the ratchet the Outrider recipient announces, submits a
-propagated message to stock lxmd, and Outrider fetches and decrypts it. The
-stock side then shows the message was sealed to that ratchet, lxmd's message
-store is empty, and a second stock list request as the recipient returns [].
-"""
-
 from __future__ import annotations
 
 import atexit
@@ -77,7 +69,6 @@ def value(lines: list[str], prefix: str) -> str | None:
 
 
 def stock_list(node_hash: bytes, identity: RNS.Identity) -> object:
-    """List what lxmd holds for `identity`, as a stock client's first /get does."""
     node_identity = RNS.Identity.recall(node_hash)
     destination = RNS.Destination(
         node_identity, RNS.Destination.OUT, RNS.Destination.SINGLE, "lxmf", "propagation"
@@ -178,7 +169,7 @@ def main() -> int:
             "lxmd",
             [],
         )
-        if not node_seen.wait(timeout=240):  # lxmd mines a 1.6.2 destination stamp first
+        if not node_seen.wait(timeout=240):
             print("stock learned propagation node: FAIL")
             return 1
         if not wait_until(lambda: value(fetch_lines, "FETCH_READY ") is not None, 45):
@@ -187,7 +178,6 @@ def main() -> int:
             source.announce()
             time.sleep(0.3)
 
-        # The stock sender must hold the recipient's announced ratchet before it encrypts.
         recipient_hash = RNS.Destination.hash(receiver_identity, "lxmf", "delivery")
         ratchet_deadline = time.time() + 45
         while time.time() < ratchet_deadline and RNS.Identity.get_ratchet(recipient_hash) is None:

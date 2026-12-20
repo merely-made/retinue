@@ -1,5 +1,3 @@
-//! Publish, fetch, and request/response over a resource session.
-
 use super::*;
 
 #[tokio::test]
@@ -130,8 +128,6 @@ async fn resource_session_carries_a_matching_request_and_response() {
                     .unwrap(),
                 PayloadMode::Data
             );
-            // The same payload still fits the link after the host disables egress.
-            // A fit alone must not count as a locally queued response.
             assert!(server.set_interface_outgoing(server.interface_ids()[0], false));
             assert!(
                 accepted
@@ -255,7 +251,6 @@ async fn endpoint_fetches_a_resource_published_by_peer() {
     assert_eq!(fetched, expected);
 }
 
-/// Metadata published beside a Resource reaches the receiver separately from the data.
 #[tokio::test]
 async fn resource_metadata_reaches_the_receiver() {
     let server_id = PrivateIdentity::from_secret_bytes(&[0x39; 64]);
@@ -272,7 +267,6 @@ async fn resource_metadata_reaches_the_receiver() {
     server.register_resource(name, b"");
     connect(&client, &server, LossModel::new(39), LossModel::new(40));
 
-    // msgpack {"name": "notes.txt"}
     let metadata = b"\x81\xa4name\xa9notes.txt".to_vec();
     let payload = incompressible(6_000);
     let receiver = tokio::spawn({
@@ -297,8 +291,6 @@ async fn resource_metadata_reaches_the_receiver() {
     assert_eq!(received, Some(metadata));
 }
 
-/// A packet that arrives while `next_inbound` is receiving a Resource returns first, and
-/// the Resource completes on the next call, as on one stock propagation link.
 #[tokio::test]
 async fn a_packet_mid_resource_leaves_the_transfer_running() {
     let server_id = PrivateIdentity::from_secret_bytes(&[0x78; 64]);
@@ -313,7 +305,6 @@ async fn a_packet_mid_resource_leaves_the_transfer_running() {
     let name = DestinationName::new("retinue", ["interleaved"]);
     let destination = name.destination_hash(server_id.public());
     server.register_resource(name, b"");
-    // Hold the client's first data packet until the first Resource part has passed.
     let (mut client_out, client_sink) = client.attach_interface().split();
     let (mut server_out, server_sink) = server.attach_interface().split();
     tokio::spawn(async move {

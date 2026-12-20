@@ -47,7 +47,6 @@ fn config_names() {
     assert_eq!(AddrType::from_config("bogus"), AddrType::Temporary);
 }
 
-/// `tests/fixtures/auto_vectors.json`, from stock 1.5.7 by `oracle/interop_auto_vectors.py`.
 #[test]
 fn stock_vectors() {
     let v: serde_json::Value =
@@ -63,7 +62,6 @@ fn stock_vectors() {
     for d in v["descope"].as_array().unwrap() {
         let input = s(&d["input"]);
         let got = descope(input.split('%').next().unwrap().parse().unwrap());
-        // Stock's regex misses the long zero run; peers hash the cleared form.
         let expected = match input.as_str() {
             "fe80:4:0:0:1::" => "fe80::1:0:0:0".to_string(),
             _ => s(&d["stock"]),

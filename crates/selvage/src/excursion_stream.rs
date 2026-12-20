@@ -1,31 +1,12 @@
-//! A bounded side channel for one complete host-requested PHY excursion.
-//!
-//! The caller supplies whether the ordinary command parser is at a frame
-//! boundary for each byte. Only `CMD_EXCURSION` at that boundary starts a
-//! candidate. Once started, every following byte is literal: a KISS delimiter,
-//! wake byte, ordinary command marker, or zero byte cannot escape the fixed
-//! command body. Feed coalesced reads one byte at a time; each call returns the
-//! byte for the ordinary parser, a held candidate byte, or one complete command.
-//!
-//! If the caller aborts its ordinary parser while a candidate is incomplete, it
-//! must call [`ExcursionStream::abort`]. That discards the candidate rather than
-//! replaying its prefix into a newly reset ordinary parser, since replay would
-//! reinterpret already accepted framing bytes.
-
 use crate::{CMD_EXCURSION, EXCURSION_COMMAND_LEN};
 
-/// One byte's routing result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExcursionByte {
-    /// Leave this byte with the ordinary command parser.
     Ordinary(u8),
-    /// Hold this byte while collecting an excursion command.
     Pending,
-    /// A complete, fixed-size excursion command for the board owner.
     Complete([u8; EXCURSION_COMMAND_LEN]),
 }
 
-/// Fixed-size excursion command collector, independent of transport framing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExcursionStream {
     candidate: [u8; EXCURSION_COMMAND_LEN],
@@ -46,20 +27,14 @@ impl ExcursionStream {
         }
     }
 
-    /// Whether an excursion candidate owns subsequent literal bytes.
     pub const fn pending(&self) -> bool {
         self.len != 0
     }
 
-    /// Discard an incomplete candidate when the caller aborts ordinary framing.
     pub fn abort(&mut self) {
         self.len = 0;
     }
 
-    /// Route one host byte.
-    ///
-    /// `ordinary_boundary` is consulted only while idle. A candidate captures
-    /// all remaining bytes literally until its fixed body is complete.
     pub fn push(&mut self, ordinary_boundary: bool, byte: u8) -> ExcursionByte {
         if self.len == 0 {
             if !ordinary_boundary || byte != CMD_EXCURSION {

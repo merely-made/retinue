@@ -1,5 +1,3 @@
-//! The owner flow, its install worker, and the package catalog.
-
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::thread::JoinHandle;
@@ -26,7 +24,6 @@ pub struct FirmwareReview {
     pub origin_url: String,
     pub board: String,
     pub board_revision: String,
-    /// Why Linkboy accepts the otherwise-unobservable carrier revision.
     pub board_revision_evidence: String,
     pub route: String,
     pub helper: String,
@@ -36,9 +33,7 @@ pub struct FirmwareReview {
     pub write_ranges: Vec<FlashRange>,
     pub preserved_ranges: Vec<FlashRange>,
     pub state_impact: StateImpact,
-    /// The package erases all of flash before writing.
     pub full_erase: bool,
-    /// Where each downloaded part came from; empty for a package beside its manifest.
     pub downloaded_from: Vec<String>,
     pub recovery_before_write: String,
     pub recovery_after_failure: String,
@@ -61,10 +56,8 @@ pub struct FirmwareInstaller {
     flow: OwnerFlow,
 }
 
-/// A host-neutral request to drain a product-owned worker (the Armillary actor callback shape).
 pub type InstallerWake = Arc<dyn Fn() + Send + Sync>;
 
-// FlashEvent's recovery variant is deliberately wide; see linkboy's ExecutionError.
 #[allow(clippy::large_enum_variant)]
 enum WorkerMessage {
     Event(FlashEvent),
@@ -72,13 +65,8 @@ enum WorkerMessage {
     Finished,
 }
 
-/// An update delivered by Signalman's approved-install worker.
-///
-/// Its Linkboy executor message is private; a face hands it back to
-/// [`FirmwareInstaller::apply_install_update`] for an owner-facing [`FirmwareInstallNotice`].
 pub struct FirmwareInstallUpdate(WorkerMessage);
 
-/// The public execution stage a recovery reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FirmwareInstallStage {
     Preparing,
@@ -88,7 +76,6 @@ pub enum FirmwareInstallStage {
     VerifyingApplication,
 }
 
-/// Recovery facts a face needs without exposing Linkboy's executor record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FirmwareInstallRecovery {
     pub stage: FirmwareInstallStage,
@@ -97,33 +84,21 @@ pub struct FirmwareInstallRecovery {
     pub after_failure: String,
 }
 
-/// A face-facing result of applying an installer worker update.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FirmwareInstallNotice {
-    /// A nonterminal status line, with write progress where the executor has one.
     Activity {
         line: Option<String>,
         progress: Option<f32>,
         replaces_previous_progress: bool,
     },
-    /// The flow now owns a verified completion receipt.
     Complete,
-    /// The package transferred, but its own interface requires a manual check.
     ManualCheckRequired,
-    /// The run reached a recovery boundary with owner-readable next steps.
     RecoveryRequired { recovery: FirmwareInstallRecovery },
-    /// Linkboy refused the approved run before a write could continue.
     Refused { reasons: Vec<String> },
-    /// The worker stopped with an error that had no structured terminal event.
     Failed(String),
-    /// The worker thread ended. A terminal receipt should have arrived first.
     Finished,
 }
 
-/// The UI-thread handle to one blocking Linkboy installation.
-///
-/// The worker owns only copies of the approved inputs; the caller drains it after its host
-/// wakes, so no renderer or application state crosses the thread boundary.
 pub struct FirmwareInstallWorker {
     channel: Option<Receiver<WorkerMessage>>,
     handle: Option<JoinHandle<()>>,
@@ -153,7 +128,6 @@ impl FirmwareInstallWorker {
                     &mut emit,
                 );
                 if let Err(error) = result {
-                    // Recovery emits its own terminal event; reporting it again would duplicate it.
                     if !matches!(error, linkboy::ExecutionError::RecoveryRequired { .. })
                         && tx.send(WorkerMessage::Failed(error.to_string())).is_ok()
                     {
@@ -171,7 +145,6 @@ impl FirmwareInstallWorker {
         })
     }
 
-    /// Take every update currently available. Never blocks the host thread.
     pub fn drain(&mut self) -> Vec<FirmwareInstallUpdate> {
         let mut updates = Vec::new();
         let Some(channel) = self.channel.as_ref() else {
@@ -210,19 +183,16 @@ impl FirmwareInstallWorker {
         updates
     }
 
-    /// Whether the install has not yet emitted its terminal worker message.
     pub fn running(&self) -> bool {
         self.channel.is_some()
     }
 }
 
-// Inherits Linkboy's deliberately large recovery payloads; see linkboy's ExecutionError.
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub enum FirmwareError {
     Catalog(CatalogError),
     Flow(FlowError),
-    /// A loader run that could not produce the facts a plan needs.
     Execution(linkboy::ExecutionError),
     Discovery(linkboy::DiscoveryError),
     LoaderSnapshot(String),
@@ -342,7 +312,6 @@ impl FirmwareInstaller {
         self.flow.begin_install()
     }
 
-    /// Start exactly the plan the owner flow approved. The face supplies only a wake callback.
     pub fn start_install(
         &mut self,
         wake: InstallerWake,
@@ -352,8 +321,6 @@ impl FirmwareInstaller {
             .map_err(FirmwareError::Worker)
     }
 
-    /// Apply one worker update to the owning flow and return only the presentation facts a face
-    /// needs. A GUI never matches Linkboy's executor protocol or manufactures a receipt.
     pub fn apply_install_update(&mut self, update: FirmwareInstallUpdate) -> FirmwareInstallNotice {
         match update.0 {
             WorkerMessage::Event(event) => {
@@ -395,17 +362,14 @@ impl FirmwareInstaller {
         self.flow.apply_event(event);
     }
 
-    /// The finished receipt, once the flow has one. [`FirmwareView`] carries only its result.
     pub fn receipt(&self) -> Option<&linkboy::FlashReceipt> {
         self.flow.receipt()
     }
 
-    /// The approved plan, once one exists. Shared, never owned.
     pub fn plan(&self) -> Option<&FlashPlan> {
         self.flow.approved_plan()
     }
 
-    /// The chosen package, once one exists.
     pub fn chosen_package(&self) -> Option<&FlashPackage> {
         self.flow.package()
     }

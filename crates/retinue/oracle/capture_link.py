@@ -1,26 +1,3 @@
-"""Capture a live link handshake from RNS 1.3.8. Settles the two R3 unknowns.
-
-Same black-box discipline: we run RNS, we never read its source.
-
-The unknowns, either of which silently breaks every link if guessed wrong:
-
-  1. Does a link request carry 64 bytes (two public keys) or 67 (plus a 3-byte mode/MTU
-     trailer)? `Link.LINK_MTU_SIZE = 3` and both `MODE_AES128_CBC` and `MODE_AES256_CBC`
-     exist, so the AES mode is negotiated, not fixed.
-  2. Is the link id the truncated hash of the whole request payload, or only of the 64
-     bytes of keys? Beechat truncates to 64 before hashing, which would discard a trailer.
-
-Both halves are captured without retinue implementing links at all:
-
-  - retinue announces, RNS learns it and links TO retinue  -> we see the REQUEST.
-  - retinue fires a raw link request AT RNS                -> RNS answers -> we see the
-    PROOF, and the address RNS puts on it IS the link id, which decides (2).
-
-Run from the oracle/ directory:
-
-    ./.venv/Scripts/python.exe -u capture_link.py
-"""
-
 from __future__ import annotations
 
 import re
@@ -46,8 +23,6 @@ state: dict = {}
 
 
 class LinkToRetinue:
-    """When retinue announces, link to it. That makes RNS emit a link request, which is
-    the packet we need to see."""
 
     aspect_filter = "retinue.interop"
 
@@ -129,7 +104,6 @@ def main() -> int:
         dest = RNS.Destination(
             identity, RNS.Destination.IN, RNS.Destination.SINGLE, "retinue", "test"
         )
-        # Answer inbound link requests, so retinue's raw request draws a proof out of RNS.
         dest.set_proof_strategy(RNS.Destination.PROVE_ALL)
         dest.accepts_links(True)
         print(f"RNS destination {dest.hash.hex()} (proving all, accepting links)")

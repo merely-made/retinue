@@ -1,20 +1,12 @@
-//! The RF sleep-proof wire format, for the `rf-sleep-proof` bench build.
-//!
-//! The low-power board's UART host is intentionally absent from that bench, so a
-//! feature-gated RF challenge returns the sleep counters through the attached T114. The
-//! formats live here so `main` carries only the machinery that uses them.
-
 const CHALLENGE: &[u8; 21] = b"tulle/sleep-proof/v1?";
 const RECEIPT_MARKER: &[u8; 21] = b"tulle/sleep-proof/v1!";
 
-/// The nonce carried by a challenge frame, if `frame` is one.
 pub fn nonce(frame: &[u8]) -> Option<u32> {
     let nonce = frame.strip_prefix(CHALLENGE)?;
     let nonce: [u8; 4] = nonce.try_into().ok()?;
     Some(u32::from_le_bytes(nonce))
 }
 
-/// Build the receipt frame answering `nonce`.
 #[allow(clippy::too_many_arguments)]
 pub fn receipt(
     nonce: u32,

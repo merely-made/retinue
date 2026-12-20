@@ -1,10 +1,3 @@
-//! Listeners bound by device and by host name, for `oracle/interop_listen_device.py`
-//! (`TCPInterface.py` 469-551).
-//!
-//! `listen_device_peer [DEVICE]` (default `lo0`) listens on the device's IPv6 address, then on
-//! `localhost` preferring IPv4, and prints `LISTENING device <addr>`, `LISTENING host <addr>`
-//! and `DEST <hash>`. It announces `retinue.listen-device` every 3 s.
-
 #[path = "support/stock.rs"]
 mod stock;
 

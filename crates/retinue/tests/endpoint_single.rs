@@ -1,5 +1,3 @@
-//! Endpoint-level ratcheted single-packet delivery.
-
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -32,7 +30,6 @@ async fn current_and_retained_ratchets_deliver_without_opening_a_link() {
         max_superseded_age: None,
     })
     .unwrap();
-    // The endpoint owns the store and mints its first epoch at registration.
     receiver
         .register_resource_with_ratchets(name.clone(), b"single", ratchets)
         .unwrap();
@@ -55,9 +52,6 @@ async fn current_and_retained_ratchets_deliver_without_opening_a_link() {
     assert_eq!(received.data, b"first epoch");
     assert_eq!(received.ratchet_id, Some(first));
 
-    // Once the interval has passed, the next announce rotates. Keep the old public ratchet
-    // in the sender's address book: a packet already encrypted to it must still decrypt.
-    // The host clock is whole seconds and rotation needs `now > created + interval`.
     tokio::time::sleep(Duration::from_millis(2_050)).await;
     receiver.announce(&name, b"single");
     let second = receiver.current_ratchet_id(&name).unwrap();
@@ -71,7 +65,6 @@ async fn current_and_retained_ratchets_deliver_without_opening_a_link() {
     assert_eq!(retained.data, b"retained epoch");
     assert_eq!(retained.ratchet_id, Some(first));
 
-    // Once the refreshed announce is ingested, new sends select the new public ratchet.
     let refreshed = tokio::time::timeout(Duration::from_secs(2), sender.next_announcement())
         .await
         .expect("rotated announce arrives")
@@ -87,8 +80,6 @@ async fn current_and_retained_ratchets_deliver_without_opening_a_link() {
     assert_eq!(current.ratchet_id, Some(second));
 }
 
-/// A destination that advertises no ratchet is reached through its identity key, as RNS
-/// does (`Destination.py` 602-611), rather than refused.
 #[tokio::test]
 async fn outbound_single_falls_back_to_the_identity_key_and_enforces_the_mdu() {
     let receiver_id = PrivateIdentity::from_secret_bytes(&[0x52; 64]);
@@ -201,8 +192,6 @@ async fn single_packet_receipt_requires_a_frame_capable_interface() {
     assert_eq!(received.data, &[0xA5; 143]);
 }
 
-/// A sender and a receiver joined by hand-pumped interfaces, so a test sees and steers every
-/// packet. The receiver has registered `name` and the sender has its announce.
 struct Wired {
     sender: Endpoint,
     sender_wire: Interface,
@@ -269,9 +258,6 @@ async fn silent(wire: &mut Interface) -> bool {
         .is_err()
 }
 
-/// A PROVE_ALL destination signs the packet hash and addresses the proof to its truncation;
-/// the sender's receipt validates either proof form and concludes DELIVERED (RNS
-/// `Transport.py` 2595-2605, `Identity.py` 946-957, `Packet.py` 495-539).
 #[tokio::test]
 async fn a_prove_all_destination_proves_and_the_receipt_is_delivered() {
     for (seed, implicit) in [(0x71, true), (0x72, false)] {
@@ -299,8 +285,6 @@ async fn a_prove_all_destination_proves_and_the_receipt_is_delivered() {
     }
 }
 
-/// RNS's default strategy proves nothing, so the receipt times out; such a destination
-/// refuses an application proof.
 #[tokio::test(start_paused = true)]
 async fn the_default_strategy_never_proves_and_the_receipt_times_out() {
     let mut w = wired(0x73, None).await;
@@ -316,8 +300,6 @@ async fn the_default_strategy_never_proves_and_the_receipt_times_out() {
     assert_eq!(receipt.delivery().await, SingleDelivery::TimedOut);
 }
 
-/// Under PROVE_APP nothing is proved until the application asks; a forged proof addressed
-/// to the receipt neither concludes nor evicts it.
 #[tokio::test]
 async fn an_app_proof_concludes_and_a_forged_one_does_not() {
     let mut w = wired(0x74, None).await;
@@ -341,8 +323,6 @@ async fn an_app_proof_concludes_and_a_forged_one_does_not() {
     ));
 }
 
-/// A ratcheted destination accepts an identity-key packet unless it enforces ratchets, as
-/// in RNS (`Destination.py` 502-513, `Identity.py` 868-892).
 #[tokio::test]
 async fn ratchet_enforcement_is_opt_in() {
     let mut ratchets = RatchetStore::new(RatchetPolicy::default()).unwrap();
@@ -384,14 +364,11 @@ async fn ratchet_enforcement_is_opt_in() {
         "an enforcing destination drops identity-key packets"
     );
 
-    // Ratcheted packets still arrive.
     w.sender.send_single(w.destination, b"ratcheted").unwrap();
     let mut sender_wire = w.sender_wire;
     assert!(w.receiver_sink.deliver(next(&mut sender_wire).await));
     let received = w.receiver.accept_single().await.unwrap();
     assert_eq!(received.data, b"ratcheted");
-    // The endpoint owns the store and rotates it at announce (an epoch created at 0 is
-    // long overdue), so compare against its current ratchet, not the copy handed in.
     assert_eq!(received.ratchet_id, w.receiver.current_ratchet_id(&w.name));
 
     let plain = DestinationName::new("retinue", ["plain"]);
@@ -413,8 +390,6 @@ async fn ratchet_enforcement_is_opt_in() {
     );
 }
 
-/// A proof crosses an Endpoint transport hop back to the sender by the hop's reverse table
-/// (RNS `Transport.py` 2104-2110, 2733-2744).
 #[tokio::test]
 async fn a_proof_crosses_an_endpoint_transport_hop() {
     let hub = Endpoint::with_network_stamp_policy(
@@ -513,7 +488,6 @@ async fn persisted_ratchets_survive_a_restart_and_tampering_is_refused() {
         .clone()
         .expect("registration persisted");
 
-    // A substituted key would let whoever planted it read traffic sent to us.
     let mut tampered = snapshot.clone();
     tampered[20] ^= 1;
     assert_eq!(
@@ -535,7 +509,6 @@ async fn persisted_ratchets_survive_a_restart_and_tampering_is_refused() {
     )
     .unwrap();
     assert_eq!(receipt.loaded, 1);
-    // Announce freshness is keyed on whole host seconds; restart in a later one.
     tokio::time::sleep(Duration::from_millis(1_050)).await;
     let receiver = Endpoint::with_network_stamp_policy(
         receiver_id.clone(),
@@ -550,7 +523,6 @@ async fn persisted_ratchets_survive_a_restart_and_tampering_is_refused() {
         Some(first),
         "a restored epoch inside its interval is advertised again, not replaced"
     );
-    // The re-announce moves the sender's route to the new link; its ratchet is unchanged.
     tokio::time::timeout(Duration::from_secs(2), sender.next_announcement())
         .await
         .expect("restored announce arrives")

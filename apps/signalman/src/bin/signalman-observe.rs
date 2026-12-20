@@ -1,4 +1,3 @@
-//! Explicit finite read-only T114 direct-PHY observation capture to stdout.
 use signalman::observation::persistence::{DurableCapture, Retention, store};
 use signalman::observation::{Admission, BundleEntry, collect, replay};
 use std::{
@@ -70,7 +69,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
         },
     )
     .await;
-    // DTR fall is the board's session retirement/recovery edge, including errors.
     let unrelated_events = client.unrelated_events();
     let serial = client.into_inner();
     let lowered = serial.set_dtr(false);

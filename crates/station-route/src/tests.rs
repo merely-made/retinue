@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::collections::BTreeMap;
 
 use chirograph::{
@@ -32,7 +26,6 @@ fn board(name: &str) -> BoardId {
     BoardId(name.into())
 }
 
-/// A station with two boards, both recorded every five minutes.
 fn station() -> StationRoute {
     let station = StationRoute::new(StationConfig::new("home")).unwrap();
     assert!(station.add_board(board("v4-a"), "Heltec V4 A", cadence(300)));
@@ -108,7 +101,6 @@ fn invocation(snapshot: &ProjectionSnapshot, target: u32, every: &str) -> Intent
     }
 }
 
-/// Reads the boards and asks for a cadence through the advertised form.
 fn ask(viewer: &mut Viewer, target: u32, every: &str) -> IntentResult {
     let snapshot = read(viewer, BOARDS);
     let action = snapshot.presentation.offers_for(InstanceId(target)).unwrap()[0]
@@ -291,7 +283,6 @@ fn a_stale_revision_is_reported_with_the_one_now_current() {
     }
     assert!(station.pending().is_empty());
 
-    // A reading moves the readings, not the boards an intent is checked against.
     station.record(reading("v4-a", 7, 1)).unwrap();
     assert_eq!(viewer.invoke(invocation(&snapshot, 0, "900s")).unwrap(), IntentResult::Accepted);
 }
@@ -328,7 +319,6 @@ fn approval_drops_what_was_asked_against_the_old_cadence() {
     let shared = read(&mut two, BOARDS);
     assert_eq!(ask(&mut one, 0, "900s"), IntentResult::Accepted);
 
-    // The second viewer read the boards before the first request was waiting.
     let late = two.invoke(invocation(&shared, 0, "60s")).unwrap();
     assert!(matches!(late, IntentResult::Stale { .. }), "{late:?}");
     assert_eq!(ask(&mut two, 0, "60s"), IntentResult::Accepted);
@@ -402,7 +392,6 @@ fn a_reading_must_be_newer_and_from_a_known_board() {
         station.record(reading("v4-a", 7, 4)),
         Err(RecordError::NotNewer { held: 5, offered: 4 })
     );
-    // A restart begins the sequence again.
     station.record(reading("v4-a", 8, 1)).unwrap();
     assert_eq!(
         station.record(reading("sb2", 1, 1)),
@@ -418,7 +407,6 @@ fn a_viewer_is_told_when_a_projection_it_read_moves() {
     let readings = read(&mut viewer, READINGS);
     assert_eq!(viewer.poll_notice().unwrap(), None);
 
-    // Unread projections raise nothing.
     let mut other = station.viewer("agent.two");
     assert_eq!(ask(&mut other, 0, "900s"), IntentResult::Accepted);
     assert_eq!(viewer.poll_notice().unwrap(), None);

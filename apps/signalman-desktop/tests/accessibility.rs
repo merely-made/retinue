@@ -1,13 +1,3 @@
-//! What a screen reader is told about each page.
-//!
-//! This is the mechanical half of the accessibility pass: the projection the
-//! AccessKit adapter is handed, asserted page by page. It cannot replace a
-//! person listening to a real screen reader — announcement order, verbosity,
-//! and whether the words make sense out loud are all things only a listener
-//! knows — but it does hold the parts that silently rot: that every control
-//! has a name, that the review page's facts are reachable, that a progress bar
-//! reports a value, and that a refusal is an alert rather than decoration.
-
 use accesskit::Role;
 use cambium_genet_winit_host::{Harness, HostHooks, Init, inert_hooks};
 use linkboy::device::{BoardSelection, DeviceTransport, EvidenceConfidence, FirmwareState};
@@ -80,7 +70,6 @@ fn silent_harness() -> App {
     h
 }
 
-/// Every projected node's role and accessible name.
 fn announced(h: &mut App) -> Vec<(Role, String)> {
     let (tree, _) = h.a11y_tree();
     tree.nodes
@@ -100,8 +89,6 @@ fn has_named_button(nodes: &[(Role, String)], name: &str) -> bool {
         .any(|(role, label)| *role == Role::Button && label.contains(name))
 }
 
-/// Every control on the opening page announces as a button with a name. A
-/// nameless control is one a reader can only describe as "button".
 #[test]
 fn every_control_on_the_device_page_has_a_name() {
     let mut h = harness();
@@ -154,8 +141,6 @@ fn silent_device_declarations_are_separate_named_controls() {
     );
 }
 
-/// Focus is reported to the reader, so its virtual cursor lands where the
-/// keyboard is rather than on the root.
 #[test]
 fn focus_is_reported_to_the_reader() {
     let mut h = harness();
@@ -170,12 +155,9 @@ fn focus_is_reported_to_the_reader() {
     );
 }
 
-/// The review page's facts are all reachable as text, and the refusal region is
-/// an alert. A refusal a reader is never told about is the same as no refusal.
 #[test]
 fn the_review_page_and_a_refusal_are_both_announced() {
     let mut h = harness();
-    // A refusal first, on the device page.
     h.update(|state| {
         state.select_device(0);
         state.request(Request::ConfirmDevice);
@@ -195,7 +177,6 @@ fn the_review_page_and_a_refusal_are_both_announced() {
         "the refusal projects as an alert",
     );
 
-    // Then the review page.
     h.update(|state| {
         state
             .installer
@@ -235,8 +216,6 @@ fn the_review_page_and_a_refusal_are_both_announced() {
     }
 }
 
-/// The transfer bar reports a value, so a reader is told how far along it is
-/// rather than only that something is happening.
 #[test]
 fn the_transfer_bar_reports_a_value() {
     let mut h = harness();

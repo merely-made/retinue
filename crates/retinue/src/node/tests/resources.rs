@@ -1,11 +1,5 @@
-//! Resource transfer, refusal and the receiver's proof cache.
-
 use super::*;
 
-/// Drive every packet between two nodes until neither has anything more to say.
-///
-/// A lossless, in-order desk stand-in for a radio: it proves the two halves of a transfer
-/// agree, not loss recovery.
 fn pump(
     a: &mut Node<32, 8, 4>,
     b: &mut Node<32, 8, 4>,
@@ -51,10 +45,6 @@ fn pump(
     (got_a, got_b)
 }
 
-/// A resource crosses a link whole, reassembled and hash-verified.
-///
-/// Multi-part on purpose: one part would not exercise the request window, the hashmap,
-/// or reassembly, which is where the interesting failures live.
 #[test]
 fn a_resource_crosses_a_link_whole() {
     let (mut a, mut b, id) = linked();
@@ -79,17 +69,10 @@ fn a_resource_crosses_a_link_whole() {
     assert!(!b.transfer_active(id), "and b cleared its receiver");
 }
 
-/// An advertisement past the node's part ceiling is refused, and nothing is held.
-///
-/// The sender picks the advertised size, so this is the point where a peer's ambition
-/// stops being the board's problem. Without it a peer could name a resource far larger
-/// than the board's memory and the board would try. The refusal goes on the wire, as
-/// RNS rejects an offer, so the sender stops rather than re-advertising.
 #[test]
 fn an_oversized_resource_is_refused_without_holding_state() {
     let (mut a, mut b, id) = linked();
 
-    // Incompressible, so comfortably past MAX_RESOURCE_PARTS even with compression on.
     let huge: Vec<u8> = (0..2_500u32)
         .flat_map(|i| crate::hash::full_hash(&i.to_le_bytes()))
         .collect();
@@ -114,8 +97,6 @@ fn an_oversized_resource_is_refused_without_holding_state() {
     assert!(!a.transfer_active(id), "the sender stops on the rejection");
 }
 
-/// Run a transfer from `a` to `b` until `b` proves receipt, returning that proof
-/// undelivered. `a`'s sender is still waiting for it.
 fn transfer_until_proof(a: &mut Node<32, 8, 4>, b: &mut Node<32, 8, 4>, id: AddressHash) -> Packet {
     let payload: Vec<u8> = (0..2_000u32).map(|i| (i.wrapping_mul(13)) as u8).collect();
     let started = a
@@ -155,7 +136,6 @@ fn transfer_until_proof(a: &mut Node<32, 8, 4>, b: &mut Node<32, 8, 4>, id: Addr
     panic!("b never proved receipt");
 }
 
-/// The packets a set of actions wants sent with link context `context`.
 fn sent_with<const N: usize>(actions: &Actions<N>, context: u8) -> Vec<Packet> {
     actions
         .iter()
@@ -166,9 +146,6 @@ fn sent_with<const N: usize>(actions: &Actions<N>, context: u8) -> Vec<Packet> {
         .collect()
 }
 
-/// A lost resource proof is recovered as RNS recovers it: after a quiet retry interval
-/// the sender asks for the proof by its packet hash, and the receiver answers from the
-/// proof it kept, every time it is asked, rather than the whole transfer running again.
 #[test]
 fn a_lost_resource_proof_is_recovered_from_the_receivers_cache() {
     let (mut a, mut b, id) = linked();
@@ -200,7 +177,6 @@ fn a_lost_resource_proof_is_recovered_from_the_receivers_cache() {
     assert!(a.ingest(IFACE, &proof, now).is_empty());
     assert!(!a.transfer_active(id), "the proof completed a's publish");
 
-    // The kept proof expires.
     b.poll(now + RESOURCE_PROOF_CACHE_TTL, IFACE, None);
     assert!(
         b.ingest(IFACE, &request, RESOURCE_PROOF_CACHE_TTL * 2)
@@ -208,14 +184,10 @@ fn a_lost_resource_proof_is_recovered_from_the_receivers_cache() {
     );
 }
 
-/// A sender whose proof never comes asks three times, then cancels with a sealed
-/// initiator cancel and lets the transfer go.
 #[test]
 fn a_sender_without_a_proof_cancels_after_three_cache_requests() {
     let (mut a, mut b, id) = linked();
     let proof = transfer_until_proof(&mut a, &mut b, id);
-    // The peer is alive and answers keepalives; only the proof was lost. Without its
-    // answers the link would go stale and close before the retries ran out.
     let peer_link = b
         .links
         .iter()
@@ -255,9 +227,6 @@ fn a_sender_without_a_proof_cancels_after_three_cache_requests() {
     assert!(!a.transfer_active(id));
 }
 
-/// The kept proof is re-sent a bounded number of times. A cache request is unencrypted
-/// and anyone who heard the proof can name its hash, so without the cap a third party
-/// could make the receiver transmit the proof for as long as it is kept.
 #[test]
 fn cache_request_answers_are_capped() {
     let (mut a, mut b, id) = linked();
@@ -275,9 +244,6 @@ fn cache_request_answers_are_capped() {
     );
 }
 
-/// A sender that lost the proof and offers the same resource again, as an older
-/// retinue sender does instead of a cache request, is answered with the kept proof. The
-/// resource is not received, or delivered, a second time.
 #[test]
 fn a_re_advertisement_of_a_proved_resource_is_answered_from_the_kept_proof() {
     let (mut a, mut b, id) = linked();
@@ -298,8 +264,6 @@ fn a_re_advertisement_of_a_proved_resource_is_answered_from_the_kept_proof() {
     assert!(!b.transfer_active(id), "and no transfer started");
 }
 
-/// Metadata a Node attaches reaches the receiving Node beside the data, and a resource sent
-/// without any arrives with none (RNS `Resource.py` 261-272, 707-749).
 #[test]
 fn metadata_round_trips_between_nodes() {
     let (mut a, mut b, id) = linked();
@@ -349,7 +313,6 @@ fn metadata_round_trips_between_nodes() {
     assert_eq!(got_b, [b"bare".to_vec()]);
 }
 
-/// Metadata counts toward the outbound limit, so it cannot carry a resource past it.
 #[test]
 fn metadata_counts_toward_the_outbound_limit() {
     let (mut a, _b, id) = linked();
@@ -366,8 +329,6 @@ fn metadata_counts_toward_the_outbound_limit() {
     );
 }
 
-/// A Node proves a resource with the PROOF-type packet RNS accepts, and a Node sender
-/// completes on one.
 #[test]
 fn a_proof_type_resource_proof_completes_a_node_sender() {
     let (mut a, mut b, id) = linked();
@@ -375,7 +336,6 @@ fn a_proof_type_resource_proof_completes_a_node_sender() {
     assert_eq!(proof.packet_type, PacketType::Proof);
     assert!(a.transfer_active(id), "a is still waiting for the receipt");
 
-    // Heard on another interface than the link's, it is refused (`Link.py` 938-941).
     assert!(a.ingest(IFACE + 1, &proof, 0).is_empty());
     assert!(a.transfer_active(id));
     assert!(a.ingest(IFACE, &proof, 0).is_empty());
@@ -386,7 +346,6 @@ fn a_proof_type_resource_proof_completes_a_node_sender() {
     assert!(a.has_link(id));
 }
 
-/// For one release a Node sender still accepts the DATA-type proof older retinue sent.
 #[test]
 fn a_node_sender_still_accepts_the_legacy_data_type_proof() {
     let (mut a, mut b, id) = linked();
@@ -396,8 +355,6 @@ fn a_node_sender_still_accepts_the_legacy_data_type_proof() {
     assert!(!a.transfer_active(id));
 }
 
-/// A PROOF-type resource proof on a link with no outbound transfer is dropped: it is
-/// not an offer, so it neither opens a receiver nor counts as a refused one.
 #[test]
 fn a_stray_resource_proof_opens_nothing() {
     let (mut a, b, id) = linked();
@@ -408,8 +365,6 @@ fn a_stray_resource_proof_opens_nothing() {
     assert_eq!(a.refused_offers(), 0);
 }
 
-/// A multi-segment offer whose segment count disagrees with its size is refused with a
-/// sealed cancel and holds no state, rather than being received as its first segment.
 #[test]
 fn a_malformed_multi_segment_offer_is_refused_with_a_cancel() {
     let (a, mut b, id) = linked();
@@ -445,9 +400,6 @@ fn a_malformed_multi_segment_offer_is_refused_with_a_cancel() {
     assert_eq!(b.refused_offers(), 1);
 }
 
-/// Past one segment a resource goes as RNS segments, each advertised once the previous is
-/// proved, and arrives whole only after the last. Compressible, so each segment fits the
-/// node's part ceiling.
 #[cfg(feature = "compression")]
 #[test]
 fn a_split_resource_crosses_a_link_in_segments() {
@@ -473,8 +425,6 @@ fn a_split_resource_crosses_a_link_in_segments() {
     assert!(!a.transfer_active(id) && !b.transfer_active(id));
 }
 
-/// A split offer is advertised as RNS's first segment, and one past the receiver's total
-/// cap is refused at that first advertisement.
 #[test]
 fn a_split_offer_past_the_inbound_cap_is_refused() {
     let (mut a, mut b, id) = linked();

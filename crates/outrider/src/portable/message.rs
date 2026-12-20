@@ -1,5 +1,3 @@
-//! The LXMF object: header, payload, message id and signing preimage.
-
 use alloc::vec::Vec;
 
 use sha2::{Digest, Sha256};
@@ -13,10 +11,6 @@ pub const SOURCE_LEN: usize = 16;
 pub const SIGNATURE_LEN: usize = 64;
 pub const HEADER_LEN: usize = DESTINATION_LEN + SOURCE_LEN + SIGNATURE_LEN;
 
-/// Every way an LXMF message can fail to be one.
-///
-/// Defined here and re-exported by [`crate::codec`], so a board can name these failures
-/// without linking a MessagePack value tree.
 #[derive(Debug, PartialEq, thiserror::Error)]
 pub enum CodecError {
     #[error("LXMF message exceeds the configured byte limit")]
@@ -39,29 +33,23 @@ pub enum CodecError {
     Encode,
 }
 
-/// Which text parts travel as MessagePack str rather than bin. Stock writes bin, and its decode
-/// takes either without checking (`LXMessage.py` 772-774, 807-808), so a str part is accepted
-/// as its UTF-8 bytes and written back as str.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StrParts {
     pub title: bool,
     pub content: bool,
 }
 
-/// An LXMF payload whose fields travel as the bytes they arrived as.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Payload {
     pub timestamp: f64,
     pub title: Vec<u8>,
     pub content: Vec<u8>,
-    /// The `fields` map, as MessagePack bytes. Never interpreted here.
     pub fields: Vec<u8>,
     pub stamp: Option<Vec<u8>>,
     pub str_parts: StrParts,
 }
 
 impl Payload {
-    /// A text message with an empty field map (`0x80`, MessagePack's empty fixmap).
     pub fn text(timestamp: f64, title: impl Into<Vec<u8>>, content: impl Into<Vec<u8>>) -> Self {
         Self {
             timestamp,
@@ -74,7 +62,6 @@ impl Payload {
     }
 }
 
-/// A decoded LXMF object.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Decoded {
     pub destination: [u8; DESTINATION_LEN],
@@ -95,7 +82,6 @@ impl Decoded {
     }
 }
 
-/// One LXMF object, located in its bytes but not copied out of them.
 pub(crate) struct Parts<'a> {
     pub destination: [u8; DESTINATION_LEN],
     pub source: [u8; SOURCE_LEN],
@@ -106,19 +92,10 @@ pub(crate) struct Parts<'a> {
     pub str_parts: StrParts,
     pub fields: &'a [u8],
     pub stamp: Option<&'a [u8]>,
-    /// The unstamped payload the id covers: `hashed_head ‖ hashed_body`.
     hashed_head: &'static [u8],
     hashed_body: &'a [u8],
 }
 
-/// Locate every part of one complete LXMF object.
-///
-/// The message id covers the unstamped four-element payload. Unstamped, that is the payload
-/// as received. Stamped, stock re-packs the first four elements (`LXMessage.py` 762-769);
-/// here they are hashed as received behind a four-element header instead, which is the same
-/// bytes for every canonical encoder, stock's included. A stamped payload whose first four
-/// elements are not canonically encoded therefore gets the id its sender hashed, where stock
-/// would compute another and refuse the signature.
 pub(crate) fn parse(bytes: &[u8]) -> Result<Parts<'_>, CodecError> {
     if bytes.len() < HEADER_LEN {
         return Err(CodecError::TruncatedHeader);
@@ -137,7 +114,6 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Parts<'_>, CodecError> {
     let (title, title_str) = read_text(encoded, &mut at)?;
     let (content, content_str) = read_text(encoded, &mut at)?;
 
-    // Find where the map ends rather than parsing what is in it.
     let fields_start = at;
     if !at_map(encoded, at) {
         return Err(CodecError::InvalidFields);
@@ -178,7 +154,6 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Parts<'_>, CodecError> {
 }
 
 impl Parts<'_> {
-    /// The message id and the signing preimage, from the hashed span in place.
     pub(crate) fn identity(&self) -> ([u8; 32], Vec<u8>) {
         hashed_identity(
             self.destination,
@@ -189,7 +164,6 @@ impl Parts<'_> {
     }
 }
 
-/// The message id and signing preimage of an unstamped payload given as `head ‖ body`.
 pub(crate) fn hashed_identity(
     destination: [u8; DESTINATION_LEN],
     source: [u8; SOURCE_LEN],
@@ -207,7 +181,6 @@ pub(crate) fn hashed_identity(
     (message_id, preimage)
 }
 
-/// Decode one complete LXMF object.
 pub fn decode(bytes: &[u8]) -> Result<Decoded, CodecError> {
     let parts = parse(bytes)?;
     let (message_id, signing_bytes) = parts.identity();
@@ -228,7 +201,6 @@ pub fn decode(bytes: &[u8]) -> Result<Decoded, CodecError> {
     })
 }
 
-/// Encode a payload, with or without its stamp.
 pub fn encode_payload(payload: &Payload, include_stamp: bool) -> Result<Vec<u8>, CodecError> {
     if !payload.timestamp.is_finite() {
         return Err(CodecError::InvalidTimestamp);
@@ -238,7 +210,6 @@ pub fn encode_payload(payload: &Payload, include_stamp: bool) -> Result<Vec<u8>,
     }
     let parts: u8 = if include_stamp { 5 } else { 4 };
     let mut out = Vec::with_capacity(16 + payload.title.len() + payload.content.len());
-    // A fixarray, which is what four or five items always encode as.
     out.push(0x90 | parts);
     write_f64(&mut out, payload.timestamp);
     write_text(&mut out, &payload.title, payload.str_parts.title)?;
@@ -250,7 +221,6 @@ pub fn encode_payload(payload: &Payload, include_stamp: bool) -> Result<Vec<u8>,
     Ok(out)
 }
 
-/// The message id: SHA-256 over destination, source, and the unstamped payload.
 pub fn message_id(
     destination: [u8; DESTINATION_LEN],
     source: [u8; SOURCE_LEN],
@@ -263,7 +233,6 @@ pub fn message_id(
     hasher.finalize().into()
 }
 
-/// The exact preimage an identity signs.
 pub fn signing_bytes(
     destination: [u8; DESTINATION_LEN],
     source: [u8; SOURCE_LEN],

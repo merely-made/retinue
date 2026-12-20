@@ -1,7 +1,5 @@
-//! Public boot identity and allocation report.
 use crate::heap;
 use core::fmt::Write as _;
-/// Boot line naming the node and its heap cost. Shows only the public destination.
 pub fn describe_node(node: Option<&retinue::node::Node<32, 8, 4>>, out: &mut [u8; 64]) -> usize {
     let mut text = radio_face::Text::<64>::empty();
     match node {

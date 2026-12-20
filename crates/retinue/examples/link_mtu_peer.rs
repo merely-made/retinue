@@ -1,15 +1,3 @@
-//! Retinue half of `oracle/interop_link_mtu.py`: a link to or from stock RNS over TCP,
-//! reporting its negotiated MTU and moving a 1 MiB Resource each way.
-//!
-//! `link_mtu_peer MODE PORT [CEILING]`:
-//!
-//! - `accept`: listen on 127.0.0.1:PORT, announce `retinue.link-mtu` until stock links,
-//!   receive stock's Resource, then publish one back.
-//! - `open`: dial stock's TCPServerInterface on PORT, link to the first `rns.link-mtu`
-//!   announce, publish a Resource, then receive stock's.
-//!
-//! CEILING, if given, is passed to `set_link_mtu`: 500 gives the protocol-MTU baseline.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -24,7 +12,6 @@ const RESOURCE_LEN: usize = 1024 * 1024;
 const SEED: u32 = 0x4D7;
 const WAIT: Duration = Duration::from_secs(60);
 
-/// The xorshift32 stream `oracle/library_gate.py` also generates: incompressible.
 fn payload(len: usize, seed: u32) -> Vec<u8> {
     let mut x = seed.max(1);
     (0..len)
@@ -79,7 +66,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     run.map_err(Into::into)
 }
 
-/// Announce until stock opens a link.
 async fn accept(endpoint: &Arc<Endpoint>) -> Result<ResourceSession, String> {
     let name = DestinationName::new("retinue", ["link-mtu"]);
     endpoint.register_resource(name.clone(), b"link-mtu");
@@ -98,7 +84,6 @@ async fn accept(endpoint: &Arc<Endpoint>) -> Result<ResourceSession, String> {
         .session)
 }
 
-/// Link to the first `rns.link-mtu` announce, over the route it arrived by.
 async fn open(endpoint: &Endpoint) -> Result<ResourceSession, String> {
     let name = DestinationName::new("rns", ["link-mtu"]);
     let fact = tokio::time::timeout(WAIT, async {
@@ -134,7 +119,6 @@ async fn exchange(mut session: ResourceSession, publish_first: bool) -> Result<(
         receive(&mut session).await?;
         publish(&mut session).await;
     }
-    // Hold the link until stock hangs up, so its callbacks finish first.
     match session.receive().await {
         Err(e) => println!("HOLD_END {:?}", e.kind()),
         Ok(_) => println!("HOLD_UNEXPECTED_PAYLOAD"),

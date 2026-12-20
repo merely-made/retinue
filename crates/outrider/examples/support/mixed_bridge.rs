@@ -1,4 +1,3 @@
-//! Optional protected TCP connection to a Tulle bench bridge.
 use retinue::{Ifac, endpoint::Endpoint};
 use std::{error::Error, net::SocketAddr};
 

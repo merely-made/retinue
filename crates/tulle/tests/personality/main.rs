@@ -1,8 +1,3 @@
-//! Black-box acceptance for the radio-free personality controller.
-//!
-//! The fake adapters retain local state and expose pause outcomes. They do not
-//! model a radio, a remote session, or protocol compatibility.
-
 mod admission;
 mod coverage;
 mod recovery;

@@ -15,8 +15,6 @@ fn installer_starts_with_the_first_owner_page() {
     assert_eq!(view.result, None);
 }
 
-/// The repository's index staged with synthetic images: the checkout holds templates, not
-/// built firmware, so the catalog under test is staged the way a release stage is.
 fn synthetic_catalog() -> (tempfile::TempDir, std::path::PathBuf) {
     let index = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../firmware/packages/index.toml");

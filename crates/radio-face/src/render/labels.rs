@@ -1,5 +1,3 @@
-//! Fixed labels and number formats for status values.
-
 use core::fmt::Write as _;
 
 use crate::{

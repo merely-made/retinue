@@ -1,9 +1,3 @@
-//! Pure first-owner durable-state construction.
-//!
-//! This module has no carrier, storage, or physical-presence behavior. A later
-//! claim-only admission path may validate an [`OwnerClaim`] and atomically persist
-//! the returned state after it has established its own admission witness.
-
 use heapless::Vec;
 
 use crate::control::{
@@ -17,20 +11,9 @@ use super::{
     next_record,
 };
 
-/// Exact bytes in the canonical, signed public portion of a first-owner claim.
-///
-/// This is deliberately not an `RHD1` durable record.  It is the fixed public
-/// claim carried by a small local carrier before the board derives and stages
-/// the complete durable state.
 pub const OWNER_CLAIM_LEN: usize =
     RETINUE_PUBLIC_IDENTITY_LEN + crate::control::PUBLIC_CONFIGURATION_V1_LEN + 4;
 
-/// A bounded public request to establish exactly one initial owner.
-///
-/// It contains a Retinue public identity, the first portable public
-/// configuration, and its recovery policy. Its owner role is implicit. It
-/// deliberately has no node secret, private identity bytes, credentials,
-/// carrier witness, or additional grants.
 #[derive(Clone, PartialEq, Eq)]
 pub struct OwnerClaim {
     owner_public_identity: [u8; RETINUE_PUBLIC_IDENTITY_LEN],
@@ -49,27 +32,18 @@ impl core::fmt::Debug for OwnerClaim {
     }
 }
 
-/// Why a public initial-owner claim cannot become durable state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OwnerClaimError {
-    /// The submitted Retinue public identity is not exactly its canonical length.
     PublicIdentityLength,
-    /// The submitted Retinue public identity cannot be parsed as a public identity.
     InvalidPublicIdentity,
-    /// The requested portable public configuration is invalid or non-canonical.
     PublicConfiguration(PublicConfigurationError),
-    /// The requested recovery policy has an invalid or non-canonical structure.
     RecoveryPolicy(RecoveryPolicyError),
-    /// The requested recovery policy cannot be satisfied by the requested public configuration.
     UnsatisfiedRecoveryPolicy,
-    /// Trusted board recovery facts cannot satisfy the requested recovery policy.
     UnsafeBoardRecoveryFacts,
-    /// A validated claim violated a durable invariant during construction.
     DurableInvariant,
 }
 
 impl OwnerClaim {
-    /// Validates a public, single-owner claim for a later carrier-specific admission path.
     pub fn new(
         owner_public_identity: &[u8],
         public_configuration: PublicConfigurationV1,
@@ -100,24 +74,18 @@ impl OwnerClaim {
         })
     }
 
-    /// The validated public owner identity. It contains no private key material.
     pub const fn owner_public_identity(&self) -> &[u8; RETINUE_PUBLIC_IDENTITY_LEN] {
         &self.owner_public_identity
     }
 
-    /// The validated initial portable public configuration.
     pub const fn public_configuration(&self) -> PublicConfigurationV1 {
         self.public_configuration
     }
 
-    /// The validated initial recovery policy.
     pub const fn recovery_policy(&self) -> RecoveryPolicy {
         self.recovery_policy
     }
 
-    /// Writes the one canonical public claim representation used by the
-    /// first-owner proof transcript.  It contains the entire 64-byte Retinue
-    /// public identity, public configuration, and recovery policy.
     pub fn encode_canonical(&self, out: &mut [u8; OWNER_CLAIM_LEN]) {
         out[..RETINUE_PUBLIC_IDENTITY_LEN].copy_from_slice(&self.owner_public_identity);
         let configuration = self.public_configuration.encode();
@@ -127,8 +95,6 @@ impl OwnerClaim {
         out[config_end..].copy_from_slice(&[physical.0, physical.1, remote.0, remote.1]);
     }
 
-    /// Decodes only the exact canonical public claim representation.  Extra
-    /// bytes are never silently ignored at this trust boundary.
     pub fn decode_canonical(bytes: &[u8]) -> Result<Self, OwnerClaimError> {
         if bytes.len() != OWNER_CLAIM_LEN {
             return Err(OwnerClaimError::PublicIdentityLength);
@@ -145,12 +111,6 @@ impl OwnerClaim {
 }
 
 impl DurableState {
-    /// Creates the first durable state for this exact opaque node identifier.
-    ///
-    /// The result has one owner grant with both counters at zero, generation and
-    /// watermark zero, no sealed credentials, no provisional transaction, and no
-    /// cached receipt. Trusted board facts make the result safe to persist. This
-    /// method is pure: it neither admits a carrier claim nor writes an A/B slot.
     pub fn from_owner_claim(
         node: NodeId,
         claim: OwnerClaim,
@@ -176,89 +136,52 @@ impl DurableState {
     }
 }
 
-/// Why a durable state cannot be staged as a first owner write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FirstWriteError {
-    /// The existing durable encoder rejected the state or could not encode it.
     Durable(DurableError),
-    /// The staged state belongs to a different opaque control node.
     WrongNode,
-    /// Current trusted board facts cannot satisfy the staged recovery policy.
     UnsafeBoardRecoveryFacts,
-    /// First-write staging permits exactly one controller grant.
     OwnerGrantCount,
-    /// The sole first-write grant must be an owner.
     InitialOwnerRequired,
-    /// A first-write grant must not carry an accepted outer counter.
     OuterCounterNotZero,
-    /// A first-write grant must not carry an accepted mutation sequence.
     MutationSequenceNotZero,
-    /// The known-good configuration must begin at generation zero.
     GenerationNotZero,
-    /// The generation watermark must begin at zero.
     WatermarkNotZero,
-    /// Initial commissioning carries no sealed credential material.
     SealedCredentialsPresent,
-    /// Initial commissioning has no armed configuration transaction.
     ProvisionalPresent,
-    /// Initial commissioning has no cached terminal receipt.
     CachedReceiptPresent,
 }
 
-/// Result of reading one pending first-write A/B pair.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FirstWriteLoadError {
-    /// Both outer A/B slots are erased.
     Blank,
-    /// One or both slots are nonblank but cannot hold a canonical first-write state.
     Corrupt(FirstWriteError),
 }
 
-/// Internal classification of the separate commissioning first-write A/B pair.
-// Boot arbitration retains bounded state inline without requiring a heap allocator.
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum FirstWritePair {
-    /// Both slots are erased.
     Blank,
-    /// A complete, canonical initial state is staged for a later first write.
     Pending(DurableState),
-    /// The pair is nonblank but invalid. It is never treated as blank.
     Corrupt,
 }
 
-/// Internal classification of the ordinary durable control A/B pair for boot arbitration.
-// The board's boot path owns this fixed-size state; boxing would require allocation.
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ControlPair {
-    /// A normal durable control state is present.
     Valid(DurableState),
-    /// Both control slots are erased.
     Blank,
-    /// The control pair is nonblank but has no valid durable state.
     Corrupt,
 }
 
-/// Pure outcome for commissioning boot arbitration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FirstWriteBoot {
-    /// An ordinary durable control state is present and must continue through
-    /// the normal control-runtime boot path.
     ControlPresent(DurableState),
-    /// Neither pair holds state, so there is no owner yet.
     BlankUncommissioned,
-    /// A canonical initial state is staged and must be handled by later first-write logic.
     FirstWritePending(DurableState),
-    /// The available durable evidence is unsafe or incomplete.
     Fault,
 }
 
-/// Validates that a state is exactly the canonical first-owner durable state.
-///
-/// Existing durable semantic and Retinue public-identity validators run directly,
-/// without a second MAX_DURABLE_BODY scratch buffer. This accepts no
-/// normalization or repair of malformed state.
 pub fn validate_first_write_state(state: &DurableState) -> Result<(), FirstWriteError> {
     state
         .validate_semantics()
@@ -299,8 +222,6 @@ pub fn validate_first_write_state(state: &DurableState) -> Result<(), FirstWrite
     Ok(())
 }
 
-/// Rechecks a canonical staged state against current boot-specific facts before
-/// it can be treated as resumable first-write work.
 pub fn validate_resumable_first_write_state(
     state: &DurableState,
     expected_node: NodeId,
@@ -315,7 +236,6 @@ pub fn validate_resumable_first_write_state(
         .map_err(|_| FirstWriteError::UnsafeBoardRecoveryFacts)
 }
 
-/// Encodes a validated first-write state with the existing canonical RHD1 codec.
 pub fn encode_first_write_state(
     state: &DurableState,
     expected_node: NodeId,
@@ -326,9 +246,6 @@ pub fn encode_first_write_state(
     encode_durable(state, out).map_err(FirstWriteError::Durable)
 }
 
-/// Prepares the next generic A/B record for a validated first-write state.
-///
-/// This does not erase, program, or read back a board slot.
 pub fn next_first_write_record(
     a: &[u8],
     b: &[u8],
@@ -342,7 +259,6 @@ pub fn next_first_write_record(
     next_record(a, b, state, body_scratch, page_out).map_err(FirstWriteError::Durable)
 }
 
-/// Loads a pending A/B pair only when it is canonical and resumable for this boot.
 pub fn load_first_write_state(
     a: &[u8],
     b: &[u8],
@@ -363,7 +279,6 @@ pub fn load_first_write_state(
     }
 }
 
-/// Classifies a pending first-write pair for this boot without repairing it.
 fn classify_first_write_pair(
     a: &[u8],
     b: &[u8],
@@ -377,7 +292,6 @@ fn classify_first_write_pair(
     }
 }
 
-/// Classifies the ordinary control pair for pure first-write boot arbitration.
 fn classify_control_pair(a: &[u8], b: &[u8]) -> ControlPair {
     match load(a, b) {
         Ok(state) => ControlPair::Valid(state),
@@ -386,10 +300,6 @@ fn classify_control_pair(a: &[u8], b: &[u8]) -> ControlPair {
     }
 }
 
-/// Resolves raw control and pending A/B evidence without any storage or carrier action.
-///
-/// Pending state is classified with the expected node and current trusted board
-/// recovery facts before it can become a [`FirstWriteBoot::FirstWritePending`] result.
 pub fn arbitrate_first_write(
     control_a: &[u8],
     control_b: &[u8],

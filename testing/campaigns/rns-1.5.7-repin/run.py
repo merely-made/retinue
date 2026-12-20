@@ -1,9 +1,3 @@
-"""Reproduce the bounded local RNS 1.5.7 qualification, retaining each gate's log.
-
-Run with the oracle venv and CARGO_TARGET_DIR set. Output directories must be new;
-failed runs are evidence and must not be overwritten. No hardware gates are included.
-"""
-
 import argparse
 from datetime import datetime, timezone
 from importlib.metadata import version
@@ -14,17 +8,20 @@ import subprocess
 import sys
 import time
 
+CLI_DESCRIPTION = """Reproduce the bounded local RNS 1.5.7 qualification, retaining each gate's log.
+
+Run with the oracle venv and CARGO_TARGET_DIR set. Output directories must be new;
+failed runs are evidence and must not be overwritten. No hardware gates are included.
+"""
+
 REPO = Path(__file__).resolve().parents[3]
 ORACLE = REPO / "crates/retinue/oracle"
 sys.path.insert(0, str(ORACLE))
 from run_live import GATES
 
-# Interface-batch routing gates: announce ingress, rate, gravity and interface modes.
 ROUTING_GATES = ("interop_held_path_response.py", "interop_ingress_burst.py",
                  "interop_announce_rate.py", "interop_gravity.py", "interop_interface_modes.py")
 
-# Serial carriers over pty pairs the gates open themselves (no hardware): (name, script, args).
-# Only macOS is supported: the carriers open a pty slave unconfigured there.
 SERIAL_GATES = (
     ("serial-hdlc", "interop_serial_hdlc.py", []),
     ("serial-hdlc-flood", "interop_serial_hdlc.py", ["--flood"]),
@@ -33,11 +30,6 @@ SERIAL_GATES = (
     ("rnode-air", "interop_rnode_air.py", []),
 )
 
-# Datagram carriers (UDP, AutoInterface): (name, script, args). `datagram` runs anywhere
-# (loopback and offline vectors). `datagram-lan` needs en1 with IPv4 and an fe80 address,
-# and a macOS application firewall that admits the oracle Python and the example binaries.
-# `datagram-root` also needs feth pairs made as root, each feth holding only its assigned
-# link-local (interop_auto_feth.py says how and refuses otherwise).
 DATAGRAM_GATES = (
     ("udp", "interop_udp.py", []),
     ("auto-vectors", "interop_auto_vectors.py", ["--check"]),
@@ -48,39 +40,29 @@ DATAGRAM_LAN_GATES = (
 )
 DATAGRAM_ROOT_GATES = (("auto-feth", "interop_auto_feth.py", []),)
 
-# Interface batch 2, one lane per unit: (name, script, args). Every gate takes free
-# ephemeral ports, so lanes may run in parallel.
-
-# V1: shared instance (A6) and tunnel synthesis (B6), on loopback TCP.
 LOCAL_GATES = (
     ("shared-instance", "interop_shared_instance.py", []),
     ("tunnel", "interop_tunnel.py", []),
 )
 
-# V2: path requests by interface mode and recursive discovery (A4), on loopback TCP.
 DISCOVERY_GATES = (("path-discovery", "interop_path_discovery.py", []),)
 
-# V3: inbound priority lanes (B4) and per-interface statistics (C2), on loopback TCP.
 INGRESS_GATES = (
     ("inbound-priority", "interop_inbound_priority.py", []),
     ("interface-stats", "interop_interface_stats.py", []),
 )
 
-# V4: Pipe (C4), KISS on TCP (C5) and listen addresses (C7), on loopback and child stdio.
 STREAM_GATES = (
     ("pipe", "interop_pipe.py", []),
     ("tcp-kiss", "interop_tcp_kiss.py", []),
     ("listen-device", "interop_listen_device.py", []),
 )
 
-# V5: AX.25 KISS (B13) over ptys, RNode over TCP (B10) and telemetry (B11) over loopback;
-# macOS only, as the serial lane.
 RADIO_GATES = (
     ("ax25-kiss", "interop_ax25_kiss.py", []),
     ("rnode-tcp", "interop_rnode_tcp.py", []),
 )
 
-# V6: link MTU autoconfiguration (L1) and RNS config sections (B5), on loopback TCP.
 MTU_GATES = (
     ("link-mtu", "interop_link_mtu.py", []),
     ("transit-mtu", "interop_transit_mtu.py", []),
@@ -93,7 +75,7 @@ BATCH2_COUNTS = {"local": 2, "discovery": 1, "ingress": 2, "stream": 3, "radio":
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("lane", choices=("live", "outrider", "resource", "routing", "serial",
                                          "datagram", "datagram-lan", "datagram-root",
                                          *BATCH2_LANES))

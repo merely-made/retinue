@@ -1,8 +1,3 @@
-//! Two-RNode acceptance for Retinue's Tulle interface.
-//!
-//! Establishes a reliable stream, performs a bidirectional exchange, then
-//! publishes and fetches a multi-packet resource over the same two radios.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -187,9 +182,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     stream.shutdown().await?;
     println!("reliable: request queued");
     let mut receipt = Vec::new();
-    // A multi-frame stream needs several half-duplex data/proof turns. Keep the
-    // acceptance deadline above the channel's RF retransmit horizon rather than
-    // reusing the one-link-setup deadline.
     tokio::time::timeout(Duration::from_secs(120), stream.read_to_end(&mut receipt)).await??;
     let reliable_received = reliable_server.await??;
     if reliable_received != expected_reliable || receipt != b"reliable receipt" {
@@ -197,8 +189,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     println!("reliable: {reliable_len}-byte request and receipt passed");
 
-    // Let the reliable link's final proofs and close packet clear both serial
-    // queues before broadcasting the next destination announce.
     tokio::time::sleep(Duration::from_secs(3)).await;
 
     let resource_name = DestinationName::new("retinue", ["headed-resource"]);

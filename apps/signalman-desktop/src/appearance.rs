@@ -1,9 +1,3 @@
-//! Application appearance over Tabard's choice store and authoring workshop.
-//!
-//! Appearance never changes installation, station, collection or message
-//! authority. The applied presentation is held until an explicit saved choice
-//! succeeds, even when the editor saves that same definition identity.
-
 use std::path::PathBuf;
 
 use tabard::theme::choice::{
@@ -76,8 +70,6 @@ impl AppearanceState {
         let mut protected = protected_files;
         protected.push(selection.clone());
         state.workshop.set_protected_export_paths(protected);
-        // Missing preferences retain the exact existing Signalman appearance.
-        // The shared file store is installed for the first explicit selection.
         let existing = selection.exists();
         match FileThemeChoiceStore::load_strict(selection) {
             Ok(store) => {
@@ -176,8 +168,6 @@ impl AppearanceState {
         Ok(())
     }
 
-    /// Views request choices; the native dispatch tail owns I/O and publishes
-    /// the selected presentation only after the shared store accepts it.
     pub fn request_select(&mut self, id: &str, mode: Option<Mode>) -> Result<(), String> {
         let (choice, _) = self.candidate(id, mode)?;
         self.pending_choice = Some(choice);
@@ -273,8 +263,6 @@ impl AppearanceState {
         }
     }
 
-    /// Ordinary typing, graph gestures and worker events retain the host's
-    /// layout and caret. Only a changed appearance/editor sheet reskins it.
     pub fn take_stylesheet_change(&mut self) -> Option<String> {
         let sheet = self.stylesheet();
         if self.installed_sheet.as_ref() == Some(&sheet) {

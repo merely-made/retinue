@@ -32,7 +32,6 @@ fn the_board_is_recorded_at_its_cadence_and_at_the_approved_one_after() {
     let at = |secs: u64| start + Duration::from_secs(secs);
     let mut feed = Feed::new(route.clone(), 9, start);
 
-    // The first tick records; ticks inside the cadence do not.
     assert_eq!(feed.tick(counts(4), at(0)), Ok(true));
     assert_eq!(feed.tick(counts(5), at(2)), Ok(false));
     assert_eq!(feed.tick(counts(5), at(298)), Ok(false));
@@ -44,14 +43,12 @@ fn the_board_is_recorded_at_its_cadence_and_at_the_approved_one_after() {
     assert_eq!((second.sequence, second.uptime_ms), (2, 300_000));
     assert_eq!(second.measures[1].value, 6.0);
 
-    // A request is news for the window and changes nothing else.
     let id = ask(&route, "agent.one", 60);
     assert_eq!(feed.tick(counts(6), at(302)), Ok(true));
     assert_eq!(feed.tick(counts(6), at(304)), Ok(false));
     assert_eq!(route.cadence(), Some(cadence(300)));
     assert_eq!(route.latest().unwrap().sequence, 2);
 
-    // Approved, the shorter cadence is the one the next ticks use.
     route.approve(id).unwrap();
     assert_eq!(route.cadence(), Some(cadence(60)));
     assert_eq!(feed.tick(counts(7), at(358)), Ok(true), "the request left the list");
@@ -77,7 +74,6 @@ fn an_approved_cadence_is_saved_and_a_refused_one_is_not() {
     assert_eq!(route.approve(approved).unwrap().every, cadence(900));
     assert!(route.pending().is_empty());
 
-    // The same station opened again, and another board beside it.
     let again = Mounted::local("home", BOARD, root.path()).unwrap();
     assert_eq!(again.cadence(), Some(cadence(900)));
     assert!(again.pending().is_empty(), "waiting requests are not kept");
@@ -98,7 +94,6 @@ fn a_saved_cadence_the_station_does_not_offer_is_not_used() {
     let route = Mounted::local("home", BOARD, root.path()).unwrap();
     assert_eq!(route.cadence(), Some(cadence(300)));
 
-    // A record that cannot be read is refused, not replaced.
     std::fs::write(root.path().join(CADENCES_FILE), b"broken").unwrap();
     assert!(Mounted::local("home", BOARD, root.path()).is_err());
     assert_eq!(std::fs::read(root.path().join(CADENCES_FILE)).unwrap(), b"broken");
@@ -130,14 +125,12 @@ fn custody_and_the_route_are_one_declaration() {
     let authority = authority(&settings);
     let declared = authority.declared();
     let custody = station_custody::declaration();
-    // Everything custody needs is still stated, and the route beside it.
     assert_eq!(declared.custody, custody.custody);
     assert!(custody.routes.iter().all(|route| declared.routes.contains(route)));
     assert_eq!(declared.routes.len(), custody.routes.len() + 1);
     assert_eq!(declared.offers.len(), 1);
     assert_eq!(declared.offers[0].route.as_str(), ROUTE);
     assert_eq!(declared.offers[0].label, "home");
-    // The provider's hello adds nothing to what custody's hello stated.
     let offer = offer(&settings).unwrap();
     assert_eq!(&offering(declared.clone(), &offer.route, &offer.label), declared);
 }

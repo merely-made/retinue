@@ -1,37 +1,11 @@
-//! An A/B slot record format for settings a board must not lose.
-//!
-//! A board keeps its device identity in flash. Writing that in place is not
-//! atomic: a power cut part-way through leaves a record that is neither the old
-//! one nor the new one. So the board keeps two slots and alternates. A write
-//! goes to whichever slot is not currently authoritative, and only becomes
-//! authoritative once its checksum validates and its sequence exceeds the other
-//! slot's. A torn write fails its checksum and the previous slot still stands.
-//!
-//! ```text
-//! 0..4    magic "RHS0"
-//! 4..6    version, u16 LE
-//! 6..8    body length, u16 LE
-//! 8..12   sequence, u32 LE
-//! 12..16  CRC-32 of bytes 0..12 followed by the body, u32 LE
-//! 16..    body, opaque to this module
-//! ```
-//!
-//! The body is bytes. This module does not know that a device identity lives in
-//! it, in the same way `selvage` does not know what a UI snapshot contains.
-
 use core::fmt;
 
-/// Marks a slot that holds a record. Erased flash reads as `0xFF`, so a blank
-/// slot is distinguishable from a corrupt one.
 pub const MAGIC: [u8; 4] = *b"RHS0";
 
-/// The only record version this module reads or writes.
 pub const VERSION: u16 = 1;
 
-/// Bytes ahead of the body.
 pub const HEADER_LEN: usize = 16;
 
-/// Which of the two slots a record came from, or goes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Slot {
     A,
@@ -39,7 +13,6 @@ pub enum Slot {
 }
 
 impl Slot {
-    /// The other slot.
     pub fn other(self) -> Self {
         match self {
             Slot::A => Slot::B,
@@ -48,34 +21,22 @@ impl Slot {
     }
 }
 
-/// Why a slot did not yield a record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlotError {
-    /// Erased flash. Expected on a board that has never been written.
     Blank,
-    /// Fewer bytes than a header.
     Truncated,
-    /// Not erased, and not a record either.
     BadMagic,
-    /// A record written by a version this build does not read.
     UnsupportedVersion(u16),
-    /// The declared body runs past the end of the slot.
     BadLength,
-    /// Header and body do not match the checksum. The expected outcome of a
-    /// write interrupted by power loss.
     BadCrc,
 }
 
-/// Why a record could not be written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncodeError {
-    /// The body is longer than the length field can describe.
     BodyTooLong,
-    /// The destination cannot hold the header, the body, and word padding.
     SlotTooSmall { needed: usize, available: usize },
 }
 
-/// A record read out of a slot.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Record<'a> {
     pub sequence: u32,
@@ -90,32 +51,17 @@ impl fmt::Debug for Record<'_> {
     }
 }
 
-/// What a pair of slots says to do next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Selection<'a> {
-    /// The authoritative record, if either slot holds a valid one.
     pub active: Option<(Slot, Record<'a>)>,
-    /// The slot the next write goes to. Never the active one.
     pub next: Slot,
-    /// The sequence the next write carries.
     pub next_sequence: u32,
 }
 
-/// Bytes [`encode`] will write for a body of this length, including the padding
-/// that keeps the total a multiple of four.
-///
-/// The nRF52 flash controller writes whole words, so a caller handing this
-/// result to `NorFlash::write` gets an aligned length without doing the
-/// arithmetic itself. It is `const` so a caller can size a buffer with it.
 pub const fn encoded_len(body_len: usize) -> usize {
     (HEADER_LEN + body_len + 3) & !3
 }
 
-/// Write a record into `out`, returning the number of bytes used.
-///
-/// Padding to the next word boundary is written as `0xFF`, matching erased
-/// flash. It sits past the declared body length, so [`decode`] ignores it and
-/// the checksum does not cover it.
 pub fn encode(sequence: u32, body: &[u8], out: &mut [u8]) -> Result<usize, EncodeError> {
     let body_len = u16::try_from(body.len()).map_err(|_| EncodeError::BodyTooLong)?;
     let needed = encoded_len(body.len());
@@ -141,7 +87,6 @@ pub fn encode(sequence: u32, body: &[u8], out: &mut [u8]) -> Result<usize, Encod
     Ok(needed)
 }
 
-/// Read a record out of one slot.
 pub fn decode(slot: &[u8]) -> Result<Record<'_>, SlotError> {
     if slot.len() < HEADER_LEN {
         return Err(SlotError::Truncated);
@@ -178,18 +123,10 @@ pub fn decode(slot: &[u8]) -> Result<Record<'_>, SlotError> {
     Ok(Record { sequence, body })
 }
 
-/// Decide which slot is authoritative and where the next write goes.
-///
-/// The sequence counter is not checked for wraparound because it cannot wrap:
-/// the nRF52840 endures on the order of 10,000 erase cycles per page, so two
-/// alternating slots die after roughly 20,000 writes, and a `u32` turns over
-/// after four billion.
 pub fn select<'a>(a: &'a [u8], b: &'a [u8]) -> Selection<'a> {
     let decoded_a = decode(a).ok();
     let decoded_b = decode(b).ok();
 
-    // On a tie, A wins: a torn write fails its checksum rather than landing on
-    // the same sequence, so equal sequences mean a duplicate, not a race.
     let active = match (decoded_a, decoded_b) {
         (Some(ra), Some(rb)) if rb.sequence > ra.sequence => Some((Slot::B, rb)),
         (Some(ra), Some(_)) => Some((Slot::A, ra)),
@@ -212,10 +149,6 @@ pub fn select<'a>(a: &'a [u8], b: &'a [u8]) -> Selection<'a> {
     }
 }
 
-/// CRC-32 as used by IEEE 802.3, computed a bit at a time.
-///
-/// A table would cost 1 KiB of flash to save microseconds on a record read once
-/// per boot. The board has neither the need nor the room to spare.
 struct Crc32(u32);
 
 impl Crc32 {
@@ -407,7 +340,6 @@ mod tests {
         assert_eq!(slot, Slot::A);
         assert_eq!(record.sequence, 9);
         assert_eq!(record.body, b"survivor");
-        // The next write retries the slot that lost its record.
         assert_eq!(selection.next, Slot::B);
         assert_eq!(selection.next_sequence, 10);
     }
@@ -446,7 +378,6 @@ mod tests {
 
     #[test]
     fn checksum_matches_the_published_vector() {
-        // "123456789" is the standard CRC-32 check value.
         let mut crc = Crc32::new();
         crc.update(b"123456789");
         assert_eq!(crc.finish(), 0xCBF4_3926);

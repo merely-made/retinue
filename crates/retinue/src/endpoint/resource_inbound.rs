@@ -1,5 +1,3 @@
-//! Whatever arrives next on a `ResourceSession`: a request, a data packet or a Resource.
-
 use alloc::vec::Vec;
 
 use std::io;
@@ -15,38 +13,20 @@ use super::entropy::next_iv;
 use super::resource_requests::ReceivedRawRequest;
 use super::resource_session::{Pace, ResourceSession, resource_receive_ended};
 
-/// One link data packet, kept so the receiver can prove it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReceivedLinkData {
-    /// The decrypted payload.
     pub data: Vec<u8>,
     packet: Packet,
 }
 
-/// What [`ResourceSession::next_inbound`] delivered.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SessionInbound {
-    /// A request, in a packet or a request Resource.
     Request(ReceivedRawRequest),
-    /// One best-effort link data packet.
     Data(ReceivedLinkData),
-    /// One complete application Resource.
     Resource(Vec<u8>),
 }
 
 impl ResourceSession {
-    /// Wait for whatever the peer sends next, as an RNS destination with a packet
-    /// callback, request handlers and Resources dispatches one link (an LXMF propagation
-    /// node takes `/get` requests and submissions on the same link).
-    ///
-    /// `idle` is the longest wait with nothing heard; past it the call fails with
-    /// [`io::ErrorKind::TimedOut`]. A failed or refused Resource is dropped and the wait
-    /// goes on. A Resource still arriving when a request or packet returns first is kept
-    /// for the next call, as RNS keeps a link's transfers apart from its packets. Requests are bounded as in [`receive_raw_request`]; the accept hook from
-    /// [`set_accept`] sees request advertisements too, flagged `FLAG_REQUEST`.
-    ///
-    /// [`receive_raw_request`]: Self::receive_raw_request
-    /// [`set_accept`]: Self::set_accept
     pub async fn next_inbound(&mut self, idle: Duration) -> io::Result<SessionInbound> {
         let max_request = self.max_request_size;
         let make = self.receivers(None, true);
@@ -139,13 +119,11 @@ impl ResourceSession {
         }
     }
 
-    /// Prove a data packet received on this session, as RNS's `packet.prove()` does.
     pub fn prove(&self, received: &ReceivedLinkData) {
         self.shared
             .send_on(self.iface, self.link.prove_packet(&received.packet));
     }
 
-    /// Send one best-effort data packet on this session's link.
     pub fn send_data(&self, data: &[u8]) {
         self.shared
             .send_on(self.iface, self.link.data_packet(data, &next_iv()));

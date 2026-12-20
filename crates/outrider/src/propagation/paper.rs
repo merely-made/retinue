@@ -1,6 +1,3 @@
-//! Paper messages: a propagation-shaped message carried as an `lxm://` URI, for a QR code
-//! or any other channel outside Reticulum.
-
 use retinue::endpoint::Endpoint;
 use retinue::hash::{AddressHash, NameHash};
 use retinue::identity::PrivateIdentity;
@@ -10,9 +7,7 @@ use crate::announce::delivery_destination;
 use crate::codec::{LxmfPayload, prepare};
 
 pub const URI_SCHEMA: &str = "lxm";
-/// What a version-40 QR code holds at error correction L.
 const QR_MAX_STORAGE: usize = 2953;
-/// The largest paper message: what fits the QR code after the scheme, as base64. 2210 bytes.
 pub const PAPER_MDU: usize = (QR_MAX_STORAGE - URI_SCHEMA.len() - "://".len()) * 6 / 8;
 
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -22,13 +17,9 @@ pub struct PreparedPaper {
     pub message_id: [u8; 32],
     pub packed_message: Vec<u8>,
     pub message: PropagationMessage,
-    /// The recipient ratchet the message was sealed to, `None` for its identity key.
     pub ratchet_id: Option<NameHash>,
 }
 
-/// Build, sign and seal one message for paper delivery to the delivery destination
-/// `recipient`, to its advertised ratchet when `endpoint` has heard one, as stock packs a
-/// paper message (`LXMessage.py` 451-463). Refused when it would not fit [`PAPER_MDU`].
 pub fn prepare_paper(
     endpoint: &Endpoint,
     sender: &PrivateIdentity,
@@ -45,8 +36,6 @@ pub fn prepare_paper(
     })
 }
 
-/// [`prepare_paper`] with the sealing supplied by the caller, which returns the token and
-/// the ratchet it used, for a host that knows the recipient only by its key.
 pub fn prepare_paper_with(
     sender: &PrivateIdentity,
     recipient: AddressHash,
@@ -75,7 +64,6 @@ pub fn prepare_paper_with(
 }
 
 impl PropagationMessage {
-    /// `lxm://` and the message in unpadded URL-safe base64. Refused past [`PAPER_MDU`].
     pub fn to_uri(&self) -> Result<String, PropagationError> {
         let bytes = self.encode();
         if bytes.len() > PAPER_MDU {
@@ -96,11 +84,6 @@ impl PropagationMessage {
         Ok(uri)
     }
 
-    /// Read an `lxm://` URI, scheme in any case. Like stock, every `/` after the scheme is
-    /// dropped and missing padding is restored; ASCII whitespace, such as a scanner's
-    /// trailing newline or a line wrap, is dropped too, as stock's lenient base64 decoder
-    /// drops it (`LXMRouter.py` 2611-2627). Other characters outside the alphabet, which
-    /// stock would also drop, are refused.
     pub fn from_uri(uri: &str, max_message_bytes: usize) -> Result<Self, PropagationError> {
         let prefix = URI_SCHEMA.len() + "://".len();
         let body = uri
@@ -130,7 +113,6 @@ impl PropagationMessage {
     }
 }
 
-/// A base64 digit, URL-safe or standard: stock's decoder takes both.
 fn sextet(digit: u8) -> Option<u8> {
     match digit {
         b'A'..=b'Z' => Some(digit - b'A'),

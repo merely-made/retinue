@@ -1,13 +1,5 @@
-//! Reticulum's quantized proof-of-work costs and digest thresholds.
-//!
-//! Adapted from RNS 1.6.0 `RNS/Stamps.py`, Copyright (c) 2016-2026 Mark Qvist,
-//! under the Reticulum License reproduced in this crate's LICENSE. The integer
-//! lookup table is a protocol constant: deriving it with platform logarithms would
-//! change acceptance at exact thresholds.
-
 use sha2::{Digest, Sha256};
 
-/// A finite stamp cost quantized to 1/256, clamped to stock's global cap of 100.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct StampCost(u16);
 
@@ -24,7 +16,6 @@ impl StampCost {
         })
     }
 
-    /// Stock's half-up quantization. Non-finite inputs are refused.
     pub fn from_f64(value: f64) -> Option<Self> {
         if !value.is_finite() {
             return None;
@@ -56,8 +47,6 @@ impl StampCost {
         f64::from(self.0) / f64::from(Self::SCALE)
     }
 
-    /// The stock threshold comparison is inclusive. It is deliberately independent
-    /// of the displayed stamp value, which floors a normalized mantissa.
     pub fn accepts_digest(self, digest: &[u8; 32]) -> bool {
         if self.0 == 0 {
             return true;
@@ -89,9 +78,7 @@ impl core::fmt::Display for StampCost {
     }
 }
 
-/// Stock's floored value on the 1/256 grid. The all-zero digest has value 256.
 pub fn value_of_digest(digest: &[u8; 32]) -> f64 {
-    // Count full zero bytes, followed by the first nonzero byte's leading zeros.
     let full = digest.iter().take_while(|byte| **byte == 0).count();
     if full == 32 {
         return 256.0;

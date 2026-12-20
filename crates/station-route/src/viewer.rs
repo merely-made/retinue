@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! One admitted application's endpoint on the station.
-
 use std::collections::BTreeMap;
 
 use chirograph::{
@@ -23,17 +15,12 @@ use crate::cadence::{self, CADENCE_INTENT};
 use crate::projection::{self, EPOCH, Kind};
 use crate::station::StationRoute;
 
-/// A projection this viewer has read.
 struct Open {
     version: ProtocolVersion,
-    /// The revision this viewer was last shown or told of.
     announced: Revision,
-    /// The card bytes its last snapshot disclosed.
     resources: BTreeMap<ContentHash, Vec<u8>>,
 }
 
-/// What one application reads and asks through. It can ask for a cadence; it
-/// cannot record a reading, and it cannot approve.
 pub struct Viewer {
     pub(crate) station: StationRoute,
     app: String,
@@ -49,7 +36,6 @@ impl Viewer {
         }
     }
 
-    /// The name this viewer's requests are recorded under.
     pub fn app(&self) -> &str {
         &self.app
     }

@@ -1,4 +1,3 @@
-//! Line-oriented stock comparison for quantized costs, thresholds and delivery announces.
 use outrider::{DeliveryAnnounce, NodePolicy, PropagationAnnounce, StampCost};
 use retinue::stamp::value_of_digest;
 use std::io::{self, BufRead};

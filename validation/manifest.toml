@@ -1,14 +1,5 @@
-# Design derived from Prns, github.com/KenAKAFrosty/Prns, Copyright (c) 2026 The Prns
-# Authors, MIT OR Apache-2.0 (MIT elected). The discipline is theirs; no Prns text is
-# copied here. See THIRD_PARTY_NOTICES.md and
-# design_docs/2026-08-10_prns_donor_ledger.md.
-
 version = 1
 
-# This is an inventory and evidence registry, not a second assertion suite.
-# Assertions remain in the Rust tests, oracle scripts, and hardware procedures
-# that own them.  Discovery is deliberately derived from Git so that adding a
-# new manifest or capture helper cannot silently evade the ledger.
 [discovery]
 owned_manifest_globs = [
     "Cargo.toml",
@@ -25,9 +16,6 @@ validation_asset_globs = [
     "fuzz/Cargo.toml",
     "fuzz/Cargo.lock",
     "fuzz/fuzz_targets/*.rs",
-    # Per-target seed directories. Globbed by wildcard rather than named one by one, so a
-    # new target's corpus cannot enter the tree unregistered -- which is exactly what the
-    # first addition after this glob was written did.
     "fuzz/seeds/*/*",
     "testing/*.py",
     "testing/transport-conformance/Cargo.toml",
@@ -58,10 +46,6 @@ tier = "pr"
 command = ["python3", "validation/security/unsafe_audit.py"]
 asset_globs = ["validation/security/*.py", "validation/security/*.toml"]
 
-# FS5. The seizure paragraph is a design target, and a target with no check drifts. This
-# refuses a settings-record field that ships without a public/pseudonymous classification,
-# and fails on any persisted name matching a forbidden pattern. Its report is the flash
-# inventory the paragraph is compared against.
 [[suite]]
 id = "flash-classification"
 tier = "pr"
@@ -74,21 +58,12 @@ tier = "scheduled"
 command = ["python3", "validation/run_fuzz.py", "--seconds", "900"]
 asset_globs = ["fuzz/Cargo.toml", "fuzz/Cargo.lock", "fuzz/fuzz_targets/*.rs", "fuzz/seeds/retinue-node-ingest/*", "validation/run_fuzz.py"]
 
-# The board's LXMF ingress. Separate from the node target because it is a different
-# trust boundary: this parser runs on firmware with a kilobyte-scale stack, and the bytes
-# it reads are chosen by a stranger. Its bounds on nesting depth and container counts are
-# new and have never been attacked by anything but hand-written cases.
 [[suite]]
 id = "outrider-lxmf-decode-fuzz"
 tier = "scheduled"
 command = ["python3", "validation/run_fuzz.py", "--target", "outrider-lxmf-decode", "--seconds", "900"]
 asset_globs = ["fuzz/Cargo.toml", "fuzz/Cargo.lock", "fuzz/fuzz_targets/*.rs", "fuzz/seeds/outrider-lxmf-decode/*", "validation/run_fuzz.py"]
 
-# FS2's authorization boundary. The third distinct trust boundary in the tree, and the one
-# with the most to lose: everything an attacker can reach on a field node arrives here, and
-# the node holds no secret that could authorize anything if they got past it. The target
-# asserts three properties rather than only absence of panics -- no unallowlisted key is ever
-# accepted, no command is ever accepted twice, and every attempt is counted.
 [[suite]]
 id = "retinue-command-accept-fuzz"
 tier = "scheduled"
@@ -100,27 +75,18 @@ id = "host-workspace"
 tier = "pr"
 command = ["cargo", "test"]
 
-# Portable offline corpus tests. Imported vector provenance and the independent
-# peer's generated fixture are verified by this isolated workspace, which does
-# not build the production protocol/firmware workspaces.
 [[suite]]
 id = "transport-conformance"
 tier = "local"
 command = ["cargo", "test", "--manifest-path", "testing/transport-conformance/Cargo.toml", "--locked"]
 asset_globs = ["testing/transport-conformance/Cargo.toml", "testing/transport-conformance/Cargo.lock", "testing/transport-conformance/metadata.toml", "testing/transport-conformance/src/*.rs", "testing/transport-conformance/src/simulation/*.rs", "testing/transport-conformance/scenarios/*.toml", "testing/transport-conformance/vectors/*"]
 
-# Authored channel/retention model with actual RaptorQ reconstruction. The
-# experiments record modeled slots/bytes and in-process saved-state resume;
-# they explore the prototype without RF benchmarks or application admission.
 [[suite]]
 id = "transport-retained-repair"
 tier = "local"
 command = ["cargo", "run", "--manifest-path", "testing/transport-conformance/Cargo.toml", "--locked", "--offline", "--", "--simulate"]
 asset_globs = ["testing/transport-conformance/src/simulation/*.rs", "testing/transport-conformance/scenarios/*.toml", "testing/transport-conformance/scenarios/*.cddl", "testing/transport-conformance/retained_live.py"]
 
-# Live independent peer replay requires a populated pinned-tool cache or an
-# explicitly selected local JDK. Bootstrap and capture are explicit operations;
-# unavailable tooling is an infrastructure error, never conformance success.
 [[suite]]
 id = "transport-conformance-openrq"
 tier = "local"
@@ -183,9 +149,6 @@ tier = "local"
 command = ["python3", "-u", "apps/signalman/capture/capture_airmsg.py"]
 asset_globs = ["apps/signalman/capture/*.py"]
 
-# This is a physical serial bridge helper, not an executable validation suite.
-# It is intentionally registered as an expiring exemption rather than silently
-# disappearing from the derived asset inventory.
 [[asset_exemption]]
 path = "testing/rnode_host.py"
 reason = "Physical RNode bridge helper; board receipt owns execution."

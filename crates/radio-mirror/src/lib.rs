@@ -1,14 +1,5 @@
 #![forbid(unsafe_code)]
 
-//! Browser realization of `radio-face`.
-//!
-//! - [`framebuffer`]: any `embedded-graphics` color into RGBA bytes; no
-//!   radio-face or wasm types, so it can split out as its own crate.
-//! - [`mirror`]: a simulated radio whose pages and buttons are the firmware's
-//!   own `render` and `Controller`.
-//! - `input` (feature `json`): JSON documents for the status types.
-//! - `web` (wasm32 only): `wasm-bindgen` exports over the above.
-
 extern crate alloc;
 
 pub mod framebuffer;

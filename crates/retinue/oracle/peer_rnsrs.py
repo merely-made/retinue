@@ -1,4 +1,24 @@
-"""Peer gate: rns-rs's daemon as the transport node between Retinue and stock RNS.
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+import posixpath
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+from ingress_harness import Child, free_port, verdict
+from oracle_version import require_rns
+
+CLI_DESCRIPTION = """Peer gate: rns-rs's daemon as the transport node between Retinue and stock RNS.
 
 rns-rs (https://github.com/lelloman/rns-rs) is a Reticulum-licensed Rust port. This
 driver runs its built `rnsd` as an untouched external process and reads none of its
@@ -23,25 +43,6 @@ Run from the oracle/ directory:
 A pass is a local TCP receipt for rns-rs as a transport node. It says nothing about
 rns-rs as an endpoint, LXMF, radio carriers, IFAC, ratchets or loss.
 """
-from __future__ import annotations
-
-import argparse
-import base64
-import hashlib
-import json
-import os
-import posixpath
-import re
-import shutil
-import subprocess
-import sys
-import tempfile
-import threading
-import time
-from pathlib import Path
-
-from ingress_harness import Child, free_port, verdict
-from oracle_version import require_rns
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
@@ -52,7 +53,6 @@ PAYLOAD_LEN = 2_500_000
 
 
 def default_ssh() -> str:
-    # Git for Windows' ssh cannot reach the Windows agent pipe; the system one can.
     system = Path(os.environ.get("SystemRoot", "")) / "System32" / "OpenSSH" / "ssh.exe"
     return str(system) if system.is_file() else "ssh"
 
@@ -86,7 +86,6 @@ def leaf_config(port: int) -> Path:
 
 
 class Hub:
-    """A transport node listening on 127.0.0.1:port, from one of three implementations."""
 
     def __init__(self, kind: str, args, port: int, reverse_to: int | None = None) -> None:
         self.kind, self.args, self.remote_dir, self.tmp = kind, args, None, None
@@ -96,7 +95,6 @@ class Hub:
         elif kind == "stock":
             self.tmp = Path(tempfile.mkdtemp(prefix="retinue-rnsrs-stockhub-"))
             (self.tmp / "config").write_text(hub_config(port, None), encoding="utf-8")
-            # Unbuffered, or the piped start line arrives only when the daemon exits.
             self.proc = Child([str(Path(sys.executable).with_name("rnsd")), "--config", str(self.tmp), "-v"],
                               "hub", {"PYTHONUNBUFFERED": "1"})
             up = self.proc.wait_for(r".*Started rnsd.*", 40)
@@ -124,14 +122,12 @@ class Hub:
         return (done.stdout + done.stderr).strip()
 
     def tool(self, name: str, *arguments: str) -> str:
-        """Run one of rns-rs's utilities against the hub's shared instance."""
         binary = posixpath.join(posixpath.dirname(self.args.rnsd), name)
         return self.remote(f"{binary} --config {self.remote_dir} {' '.join(arguments)}")
 
     def close(self) -> None:
         self.proc.kill()
         if self.remote_dir:
-            # The bracket keeps pkill from matching the shell that carries this command.
             self.remote(f"pkill -f '[r]nsd --config {self.remote_dir}'; rm -rf {self.remote_dir}")
         if self.tmp:
             shutil.rmtree(self.tmp, ignore_errors=True)
@@ -298,7 +294,6 @@ def run_all(args) -> int:
     for case in args.case or CASES:
         for kind in CASES[case]:
             print(f"\n{'=' * 72}\nCASE {case} / hub {kind}\n{'=' * 72}", flush=True)
-            # One process per case: stock RNS owns process-global state.
             done = subprocess.run([sys.executable, "-u", __file__, "--ssh", args.ssh,
                                    "--ssh-host", args.ssh_host, "--rnsd", args.rnsd, "--one", case, kind],
                                   cwd=HERE, capture_output=True, text=True, errors="replace")
@@ -317,7 +312,7 @@ def run_all(args) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION.splitlines()[0])
     parser.add_argument("--ssh-host", required=True, help="Unix host that holds the built rns-rs daemon")
     parser.add_argument("--rnsd", required=True, help="path of rns-rs's rnsd on that host")
     parser.add_argument("--ssh", default=default_ssh(), help="ssh executable")

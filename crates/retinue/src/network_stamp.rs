@@ -1,23 +1,13 @@
-//! Network stamp wire primitives, adapted from stock RNS 1.6.1.
-//!
-//! RNS Stamps.py, Destination.py, Transport.py and Link.py, copyright 2016-2026
-//! Mark Qvist, under the Reticulum License. See this crate's LICENSE and NOTICE.
-
 use crate::hash::AddressHash;
 use crate::identity::Identity;
 use crate::stamp::{StampCost, detached_valid};
 use alloc::vec::Vec;
 
-/// Detached destination and path-request stamp length on the RNS 1.6 wire.
 pub const STAMP_LEN: usize = 14;
-/// RNS extension marker, reserved at MessagePack object boundaries.
 pub const EXT_MARKER: u8 = 0xc1;
-/// Destination extension: marker, flags, stamp, fractional/integer link cost.
 pub const ANNOUNCE_EXT_LEN: usize = 18;
-/// Path extension: marker, flags, stamp.
 pub const PATH_EXT_LEN: usize = 16;
 
-/// A recognized signed destination extension. The announce signature covers it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NetworkStamp {
     pub stamp: [u8; STAMP_LEN],
@@ -27,7 +17,6 @@ pub struct NetworkStamp {
 impl NetworkStamp {
     pub fn decode(app_data: &[u8]) -> Option<Self> {
         let ext = app_data.get(app_data.len().checked_sub(ANNOUNCE_EXT_LEN)?..)?;
-        // The high bit is reserved for a future extended format.
         if ext[0] != EXT_MARKER || ext[17] & 0x80 != 0 {
             return None;
         }
@@ -70,8 +59,6 @@ pub fn path_material(destination: AddressHash, tag: &[u8]) -> Vec<u8> {
     material
 }
 
-/// A bounded, cancellation-aware search. Every candidate must be fresh CSPRNG output
-/// supplied by the caller. No candidate is returned when the budget or stop condition wins.
 pub fn generate_detached(
     material: &[u8],
     cost: StampCost,
@@ -92,8 +79,6 @@ pub fn generate_detached(
     None
 }
 
-/// Mine the X25519 half of a link's fresh ephemeral keyset against its destination
-/// and Ed25519 public half. The key bytes carry the stamp, with no extra wire field.
 pub fn generate_link_seed(
     destination: AddressHash,
     mut seed: [u8; 64],
@@ -121,16 +106,6 @@ pub fn generate_link_seed(
     None
 }
 
-/// Operator-selected network stamp policy. Defaults match RNS 1.6.2: stamp emitted
-/// announces, path requests and every link request, and enforce admission. Stock 1.6.2
-/// enforces a link stamp at the destination's link cost, or the default cost when none
-/// was announced, so an unstamped link request to stock is refused.
-///
-/// `generation_timeout` bounds path and link request stamps, as RNS's `pr_stamp_timeout`
-/// and `lr_stamp_timeout` do. A destination stamp is generated once and runs to
-/// completion, as in RNS, stopped only by shutdown, a policy change or `max_attempts`;
-/// the endpoint's [`DestinationStampStore`](crate::endpoint::DestinationStampStore)
-/// keeps it across restarts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NetworkStampPolicy {
     pub stamp_destinations: bool,
@@ -145,14 +120,10 @@ pub struct NetworkStampPolicy {
     pub link_cost: StampCost,
     pub generation_timeout: core::time::Duration,
     pub max_attempts: u64,
-    /// Maximum cached local/peer destination stamp metadata rows.
     pub destination_capacity: usize,
-    /// Maximum simultaneous destination, path and link generation jobs.
     pub generation_capacity: usize,
 }
 impl NetworkStampPolicy {
-    /// RNS 1.6.1's transition defaults: stamp announces, path requests and requested
-    /// link requests, enforce nothing.
     pub fn rns_1_6_1() -> Self {
         Self {
             always_stamp_links: false,
@@ -161,8 +132,6 @@ impl NetworkStampPolicy {
         }
     }
 
-    /// The defaults of a named stock RNS release: `"1.6.0"`, `"1.6.1"` or `"1.6.2"`.
-    /// Later releases are not guessed at.
     pub fn for_rns(version: &str) -> Option<Self> {
         match version.trim() {
             "1.6.0" => Some(Self::rns_1_6_0()),
@@ -172,9 +141,6 @@ impl NetworkStampPolicy {
         }
     }
 
-    /// RNS 1.6.0's transition defaults: link stamps when a peer asks for them, no
-    /// destination or path-request stamps, no enforcement. Retinue's tests and oracle
-    /// peers written for 1.6.0 keep these explicitly.
     pub fn rns_1_6_0() -> Self {
         Self {
             stamp_destinations: false,

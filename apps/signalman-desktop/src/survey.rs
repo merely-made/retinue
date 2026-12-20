@@ -1,10 +1,3 @@
-//! The desktop application's optional physical-port boundary.
-//!
-//! A normal owner survey asks Linkboy for every unowned serial port. An
-//! explicitly attached station owns `SIGNALMAN_STATION_PORT`, so the installer
-//! never probes that port during startup or a Rescan. For a focused maintenance
-//! run, `SIGNALMAN_SERIAL_PORTS` can further name a comma-separated allowlist.
-
 use signalman::DeviceCandidate;
 
 pub fn devices() -> Vec<DeviceCandidate> {

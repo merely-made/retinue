@@ -1,5 +1,3 @@
-//! `LinkStream`, the byte stream over a link, and its best-effort driver.
-
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -24,74 +22,44 @@ use super::interface::InterfaceId;
 use super::runtime::{track, track_drainable};
 use super::shared::{LinkEntry, LinkKind, Shared};
 
-/// RNS's link MDU (`Link.py` 73, 512-514): the largest plaintext whose CBC-padded token and
-/// minimal header fit `mtu` with RNS's one-byte IFAC reserve. 431 at MTU 500. A longer
-/// access code is accounted for by the interface's frame limit, which counts it.
 const fn link_mdu(mtu: usize) -> usize {
     const IFAC_MIN_SIZE: usize = 1;
     let room = mtu.saturating_sub(IFAC_MIN_SIZE + crate::packet::HEADER_MIN_LEN + TOKEN_OVERHEAD);
     (room / 16 * 16).saturating_sub(1)
 }
 
-/// Largest plaintext per link data packet at Reticulum's MTU.
 pub(super) const WRITE_CHUNK: usize = link_mdu(crate::packet::MTU);
 
-/// Largest single-packet link plaintext (data, request or response) at the MTU negotiated
-/// for this link (`Link.py` 493, 512-514, 849), so the interface driver never has to reject
-/// a packet after `AsyncWrite` already accepted its bytes.
 pub(super) fn write_chunk_for_mtu(mtu: u32) -> usize {
     link_mdu(mtu as usize).max(1)
 }
 
-/// In-memory buffer for a stream's inbound side.
 pub(super) const DUPLEX_BUF: usize = 64 * 1024;
 
-/// Packets or chunks queued for one link's driver or stream relay. Past this the router
-/// drops further link traffic and counts it, instead of buffering without bound: a reliable
-/// driver recovers by retransmission, and a best-effort stream fails with an error.
 pub(super) const LINK_QUEUE: usize = 256;
 
-/// A bidirectional byte stream over a link.
-///
-/// Delegates [`AsyncRead`]/[`AsyncWrite`] to an internal duplex; a relay task chunks writes
-/// into encrypted link data packets and the endpoint router feeds decrypted inbound data
-/// back in. Dropping the stream ends its relay.
 pub struct LinkStream {
     pub(super) inner: DuplexStream,
-    /// Set by the reliable driver before it drops its duplex half on a terminal failure.
     pub(super) receive_error: Option<Arc<Mutex<Option<StreamFault>>>>,
-    /// Set when the link watchdog dropped the link: its end is then a timeout.
     pub(super) lost: Arc<AtomicBool>,
-    /// The link id, exposed for diagnostics.
     pub(super) link_id: AddressHash,
-    /// The interface this link arrived on (inbound) or was opened over (outbound).
     pub(super) iface: InterfaceId,
 }
 
 impl LinkStream {
-    /// The id of the link carrying this stream.
     pub fn link_id(&self) -> AddressHash {
         self.link_id
     }
 
-    /// The interface this link arrived on. It lives on the stream because the reliable accept
-    /// path surfaces a bare `LinkStream`.
     pub fn interface(&self) -> InterfaceId {
         self.iface
     }
 }
 
-/// Why a reliable stream ended badly. Its driver records this before dropping its duplex
-/// half, so the reader sees an error instead of a clean end of stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum StreamFault {
-    /// A received frame could not be decoded.
     Decode(StreamDecodeError),
-    /// A sent packet went unproved through every try, so the link was closed (RNS tears a
-    /// link down when its channel times out).
     Unacknowledged,
-    /// A best-effort link's reader fell so far behind that received bytes were dropped,
-    /// so the link was closed rather than leave a hole in the stream.
     Overrun,
 }
 
@@ -173,8 +141,6 @@ impl AsyncWrite for LinkStream {
     }
 }
 
-/// Build a [`LinkStream`] for a live link on `iface`, wiring the inbound feed and the
-/// outbound relay, and register the link so the router can route to it.
 pub(super) fn register_stream(
     shared: &Arc<Shared>,
     link: Link,
@@ -210,20 +176,15 @@ pub(super) fn register_stream(
         ((), true)
     });
 
-    // Inbound: decrypted data from the router to the stream's read side.
     let inbound_started = track(shared, async move {
         while let Some(bytes) = inbound_rx.recv().await {
             if write_half.write_all(&bytes).await.is_err() {
                 break;
             }
         }
-        // The link was torn down. Shut down explicitly: the outbound relay still holds the
-        // duplex's read half, so dropping this one would not give the reader EOF.
         let _ = write_half.shutdown().await;
     });
 
-    // Outbound: the stream's writes as encrypted link data packets. Drainable, since it ends
-    // on its own once the stream is dropped.
     let out_link = link;
     let iv_shared = Arc::clone(shared);
     let out_lost = Arc::clone(&lost);
@@ -231,14 +192,11 @@ pub(super) fn register_stream(
         let mut buf = vec![0u8; write_chunk];
         loop {
             let read = read_half.read(&mut buf).await;
-            // The watchdog dropped the link and sent its close: the writer gets a broken pipe.
             if out_lost.load(Ordering::Acquire) {
                 break;
             }
             match read {
                 Ok(0) | Err(_) => {
-                    // Closing the link gives the peer EOF, which ends a read-to-end
-                    // response (gemini, say). A close is final, so drop the entry too.
                     iv_shared.send_on(iface, out_link.close_packet(&next_iv()));
                     iv_shared.remove_link(link_id);
                     break;

@@ -1,9 +1,3 @@
-//! Public companion device-info response, pinned to MeshCore 1.17.1's
-//! `docs/companion_protocol.md` at d92964352441e53b93e8667b802e04f6e072b39e.
-//! This names the firmware release separately from the serial API version.
-//! The BLE PIN field is intentionally neither retained nor displayed.
-//! Formerly the `tucket` crate; MeshCore's MIT notice travels in `apps/signalman/NOTICE`.
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeviceInfo<'a> {
     pub protocol_version: u8,
@@ -13,7 +7,6 @@ pub struct DeviceInfo<'a> {
 }
 
 impl<'a> DeviceInfo<'a> {
-    /// Decode one complete DEVICE_INFO payload, excluding serial framing.
     pub fn decode(frame: &'a [u8]) -> Option<Self> {
         if frame.first() != Some(&13) || *frame.get(1)? < 3 {
             return None;
@@ -57,8 +50,8 @@ mod tests {
     fn frame() -> [u8; 82] {
         let mut frame = [0; 82];
         frame[0] = 13;
-        frame[1] = 10; // API version, not firmware release 10.
-        frame[4..8].copy_from_slice(&[1, 2, 3, 4]); // Not exposed by DeviceInfo.
+        frame[1] = 10;
+        frame[4..8].copy_from_slice(&[1, 2, 3, 4]);
         frame[8..16].copy_from_slice(b"d9296435");
         frame[20..29].copy_from_slice(b"Heltec V4");
         frame[60..67].copy_from_slice(b"v1.17.1");
@@ -96,7 +89,6 @@ mod tests {
 
     #[test]
     fn official_build_suffix_matches_release_but_other_versions_do_not() {
-        // Observed from the official V4 USB binary on 2026-09-30.
         let info = DeviceInfo {
             protocol_version: 13,
             build: "14-Aug-2026",

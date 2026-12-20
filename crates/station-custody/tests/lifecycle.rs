@@ -1,7 +1,3 @@
-//! The station-claim lifecycle against an in-process board running the real control runtime
-//! and shared carrier behind the literal USB framing. A fake authority (an in-memory persona)
-//! stands in for djinn; no serial port, no djinn and no real authority root are touched.
-
 #[path = "lifecycle/board.rs"]
 mod board;
 
@@ -34,13 +30,11 @@ fn provider() -> InMemoryProvider {
     InMemoryProvider::from_seed([0x4a; 32])
 }
 
-/// The controller identity the fake authority releases for `SCOPE`, for the board's grant.
 fn controller() -> PrivateIdentity {
     let material = ReticulumControllerMaterial::derive(&provider(), SCOPE).unwrap();
     PrivateIdentity::from_secret_bytes(&material.secret_bytes())
 }
 
-/// Relay on, sync 0x12, every radio field away from the board's boot profile.
 fn candidate() -> PublicConfigurationV1 {
     let mut phy = selvage::PhyProfile::meshtastic_long_fast(904_375_000);
     phy.bandwidth_hz = 125_000;
@@ -84,7 +78,6 @@ async fn bench(operator: Option<&PrivateIdentity>) -> Bench {
 }
 
 impl Bench {
-    /// The tool's carrier, and the board serving the other end until the tool lets go.
     fn transport(
         &self,
     ) -> (
@@ -134,7 +127,6 @@ impl Bench {
 const COUNTER: &str = "first-owner-controller-counter.json";
 const SEQUENCE: &str = "first-owner-controller-sequence.json";
 
-/// The token, raw or as hex in either case, appears nowhere in these bytes.
 fn assert_no_token(what: &str, bytes: &[u8]) {
     let raw = token();
     let hex: String = raw.iter().map(|b| format!("{b:02x}")).collect();
@@ -172,7 +164,6 @@ async fn apply_then_commit_moves_known_good_and_leaks_no_token() {
     drop(board);
     assert_eq!((bench.spent(COUNTER), bench.spent(SEQUENCE)), (4, 2));
 
-    // The search finds the token when it is there, raw or as hex.
     assert!(std::panic::catch_unwind(|| assert_no_token("control", &token())).is_err());
     assert!(
         std::panic::catch_unwind(|| assert_no_token(
@@ -206,7 +197,6 @@ async fn a_relay_on_sync_0x12_candidate_reaches_the_board_radio_exactly() {
     let sent = &record.candidate;
     assert!(sent.relay_announces && sent.relay_packets);
     assert_eq!((sent.sync_word.as_str(), sent.max_hops), ("0x12", 8));
-    // The board's own applied line says the same, read over the wire.
     let during = record.applied_during.expect("applied line after the apply");
     assert_eq!(record.applied_matches_candidate, Some(true));
     assert_eq!(
@@ -243,7 +233,6 @@ async fn apply_then_revert_restores_known_good() {
     assert_no_token("output", bench.lines.join("\n").as_bytes());
 }
 
-/// What every expiry run shows over the wire, whichever refusal came back.
 fn assert_expiry_evidence(record: &LifecycleRecord, refusal: &str) {
     let expiry = record.expiry.as_ref().expect("expiry evidence");
     assert_eq!(expiry.refusal, refusal);
@@ -280,8 +269,6 @@ async fn an_expired_candidate_is_shown_by_invalid_commit_and_the_earlier_radio()
 #[tokio::test]
 async fn a_board_yet_to_expire_answers_transaction_expired_and_the_line_is_read_again() {
     let mut bench = bench(None).await;
-    // The board rolls back 800 ms late, as a V4 does while its radio is not quiet; the late
-    // commit lands about 500 ms past the deadline, before that.
     bench.board.lock().await.expiry_hold = Duration::from_millis(800);
     let mut plan = plan(Then::Expire, 1_000);
     plan.expiry_margin = Duration::from_millis(500);
@@ -310,7 +297,6 @@ async fn a_radio_not_restored_within_the_margin_fails_the_run() {
 async fn a_replayed_counter_earns_silence_and_the_record_is_not_rewound() {
     let mut bench = bench(None).await;
     bench.run(&plan(Then::Revert, 60_000)).await.unwrap();
-    // Roll the counter record back behind the board, as a restored backup would.
     std::fs::write(bench.root.path().join(COUNTER), br#"{"last_used":1}"#).unwrap();
     let failure = bench.run(&plan(Then::Commit, 60_000)).await.unwrap_err();
     assert_eq!(failure.step, "status-before");
@@ -324,12 +310,10 @@ async fn a_replayed_counter_earns_silence_and_the_record_is_not_rewound() {
         "{}",
         failure.message
     );
-    // The spent counter stays spent; the sequence was never touched.
     assert_eq!((bench.spent(COUNTER), bench.spent(SEQUENCE)), (2, 2));
     assert!(!bench.board.lock().await.armed());
 }
 
-/// Another controller's signed frame, for interjecting between the tool's steps.
 fn signed_frame(signer: &PrivateIdentity, counter: u64, request: &Request) -> Vec<u8> {
     let wire = sign_request(request, signer, AddressHash::from_bytes(NODE.0), counter).unwrap();
     let mut frame = vec![0_u8; radio_hand::control::MAX_CONTROL_COMMAND_FRAME_LEN];
@@ -373,7 +357,6 @@ fn operator_change(operator: &PrivateIdentity) -> Vec<Vec<u8>> {
 async fn a_stale_generation_is_refused_and_the_next_invocation_succeeds() {
     let operator = PrivateIdentity::from_secret_bytes(&[0x0b; 64]);
     let mut bench = bench(Some(&operator)).await;
-    // Between the tool's status read and its apply, an operator commits generation 2.
     bench.board.lock().await.interject = Some((1, operator_change(&operator)));
     let failure = bench.run(&plan(Then::Commit, 60_000)).await.unwrap_err();
     assert_eq!(failure.step, "apply");
@@ -418,8 +401,6 @@ async fn dying_between_apply_and_commit_leaves_a_candidate_that_expires_then_run
             &mut holder,
             &mut report,
         );
-        // The process dies at its next await after the apply answered; dropping the tool's
-        // end of the carrier lets the board loop finish.
         let tool = async {
             tokio::select! {
                 _ = run => panic!("the run must not finish"),
@@ -433,7 +414,6 @@ async fn dying_between_apply_and_commit_leaves_a_candidate_that_expires_then_run
         "the candidate is left armed"
     );
     tokio::time::sleep(Duration::from_millis(1_500)).await;
-    // What the board's own deadline timer does, with nothing on its host link.
     bench.board.lock().await.expire_if_due().await;
     assert!(
         !bench.board.lock().await.armed(),

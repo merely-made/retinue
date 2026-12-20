@@ -1,12 +1,3 @@
-//! Bounded host admission using per-key virtual arrival deadlines.
-//!
-//! Endpoint owns packets and queues. This module owns only rate budgets and counters.
-//! The former Prns-influenced implementation is retained in Git history and the donor
-//! ledger. The replacement follows the Retinue-owned contract in that ledger. Interface
-//! bursts are not reference scheduler parity. The destination announce rate follows RNS
-//! (`Transport.py` 2298-2338): `destination_*` default to RNS `default_ar_*` (3600 s, 5, 0)
-//! and count violations, where they were once a token budget defaulting to 1 s, 0, 0.
-
 use alloc::vec::Vec;
 
 use std::collections::HashMap;
@@ -15,52 +6,25 @@ use std::time::Duration;
 use crate::endpoint::AnnounceRate;
 use crate::hash::AddressHash;
 
-/// Interface-local burst and held-announce policy.
-///
-/// Endpoint-wide through [`set_announce_ingress_policy`](crate::endpoint::Endpoint::set_announce_ingress_policy),
-/// or per interface through
-/// [`set_interface_ingress_policy`](crate::endpoint::Endpoint::set_interface_ingress_policy)
-/// (RNS `ingress_control` and `ic_*`, `Reticulum.py` 904-927). An interface override uses
-/// only the burst and hold fields; the row capacities and the `destination_*` rule stay
-/// endpoint-wide.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AnnounceIngressPolicy {
-    /// Whether unknown-destination announces may be held during an interface burst. False
-    /// is RNS `ingress_control = no`, as every serial-family interface runs.
     pub enabled: bool,
-    /// Number of interface rows retained. Least-recently-observed rows are evicted first.
     pub interface_capacity: usize,
-    /// Number of destination rate rows retained. Least-recently-allowed rows are evicted first.
     pub destination_capacity: usize,
-    /// Maximum verified announcements one interface may hold while it bursts
-    /// (`Interface.py` 72, 270-276).
     pub held_capacity: usize,
-    /// An interface is new, and therefore judged at the stricter rate, for this long.
     pub new_interface_age: Duration,
-    /// Burst threshold for a new interface.
     pub new_interface_hz: u64,
-    /// Burst threshold once an interface has aged past [`Self::new_interface_age`].
     pub established_interface_hz: u64,
-    /// Maximum accumulated interface rate-debt horizon.
     pub frequency_window: Duration,
-    /// Minimum interface cooldown after excess traffic.
     pub burst_hold: Duration,
-    /// Initial delay before a held announce may be released.
     pub burst_penalty: Duration,
-    /// Minimum separation between held-announcement releases on one interface.
     pub held_release_interval: Duration,
-    /// The relay rule a transport endpoint applies to one destination's path-updating
-    /// announces, unless the ingress interface sets its own [`AnnounceRate`]: RNS
-    /// `default_ar_target` (`Reticulum.py` 651-666, 968-971). Zero disables it.
     pub destination_target: Duration,
-    /// Violations tolerated before the destination's relays are blocked.
     pub destination_grace: u16,
-    /// Extra block time after a destination exceeds its grace.
     pub destination_penalty: Duration,
 }
 
 impl Default for AnnounceIngressPolicy {
-    /// RNS's defaults (`Interface.py` 70-92).
     fn default() -> Self {
         let rate = AnnounceRate::default();
         Self {
@@ -83,7 +47,6 @@ impl Default for AnnounceIngressPolicy {
 }
 
 impl AnnounceIngressPolicy {
-    /// The endpoint-wide destination announce rate, or `None` when disabled.
     pub(crate) fn destination_rate(&self) -> Option<AnnounceRate> {
         (!self.destination_target.is_zero()).then_some(AnnounceRate {
             target: self.destination_target,
@@ -93,17 +56,11 @@ impl AnnounceIngressPolicy {
     }
 }
 
-/// The endpoint-visible accounting for one incoming interface.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AnnounceIngressCounters {
-    /// Verified announce packets observed from this interface.
     pub observed: u64,
-    /// Unknown-route announces retained while this interface was bursting.
     pub held: u64,
-    /// Held announces released back to the router.
     pub released: u64,
-    /// Verified announces dropped because the interface's held queue was full, or because
-    /// they were too far away to hold.
     pub held_dropped: u64,
 }
 
@@ -125,12 +82,10 @@ struct InterfaceBudget {
     last_used: u64,
     arrival: u64,
     resume: u64,
-    /// End of the current burst's hold (RNS `ic_burst_active` while `now` is before it).
     burst_until: u64,
     counters: AnnounceIngressCounters,
 }
 
-/// RNS's announce rate entry (`Transport.py` 2306-2333), less its unused timestamp list.
 #[derive(Debug)]
 struct DestinationRate {
     last_used: u64,
@@ -167,10 +122,8 @@ impl AnnounceAdmission {
         self.policy
     }
 
-    /// Replace the policy, returning the interfaces whose rows a smaller capacity evicted.
     pub(crate) fn set_policy(&mut self, policy: AnnounceIngressPolicy) -> Vec<u32> {
         self.policy = policy;
-        // Keep accounting and in-flight cooldowns; reset only rate debt.
         for row in self.interfaces.values_mut() {
             row.arrival = row.last_used;
         }
@@ -193,7 +146,6 @@ impl AnnounceAdmission {
         Some(oldest)
     }
 
-    /// Give `id` a row, returning the interface whose row it evicted, if any.
     pub(crate) fn attach_interface(&mut self, id: u32, now: u64) -> Option<u32> {
         if self.policy.interface_capacity == 0 || self.interfaces.contains_key(&id) {
             return None;
@@ -219,10 +171,6 @@ impl AnnounceAdmission {
         self.interfaces.remove(&id);
     }
 
-    /// Charge one verified announce to interface `id`, under `policy` (its override, else
-    /// the endpoint's). Every announce counts toward the burst (`Transport.py` 1812,
-    /// `Interface.py` 303-305), but only one for an unknown destination is held (1814-1825).
-    /// Also returns the interface whose row a new one for `id` evicted.
     pub(crate) fn observe_interface(
         &mut self,
         id: u32,
@@ -287,7 +235,6 @@ impl AnnounceAdmission {
         }
     }
 
-    /// When interface `id` may next release a held announce, under `policy` as above.
     pub(crate) fn release_due(
         &mut self,
         id: u32,
@@ -314,7 +261,6 @@ impl AnnounceAdmission {
             .map(|r| r.counters)
             .unwrap_or_default()
     }
-    /// Whether interface `id` is in an announce burst at `now` (`Interface.py` 98-180).
     #[cfg_attr(
         not(feature = "tokio"),
         allow(dead_code, reason = "used by the endpoint")
@@ -341,10 +287,6 @@ impl AnnounceAdmission {
         }
     }
 
-    /// Whether a path-updating announce for `key` may be relayed under `rate` (RNS
-    /// `Transport.py` 2303-2333): an arrival sooner than the target after the last relayed
-    /// one is a violation, a later one forgives one, and past the grace the destination is
-    /// blocked until `last + target + penalty`. A blocked announce is still learned.
     pub(crate) fn observe_destination(
         &mut self,
         key: AddressHash,
@@ -426,8 +368,6 @@ mod tests {
         assert!(!a.bursting(1, 2 + hold), "the burst ends with its hold");
     }
 
-    /// A storm of re-announces for known destinations trips the burst for the next unknown
-    /// one, as RNS counts every valid announce (`Interface.py` 303-305).
     #[test]
     fn known_announces_are_charged_but_never_held() {
         let mut a = AnnounceAdmission::new(AnnounceIngressPolicy::default());

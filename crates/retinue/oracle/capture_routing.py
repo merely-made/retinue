@@ -1,12 +1,3 @@
-"""Observe how an RNS transport node propagates announces between two interfaces.
-
-Topology:  retinue-A  <-TCP->  RNS(enable_transport=Yes, TCPServer)  <-TCP->  retinue-B
-
-Both retinue announce loggers connect to the RNS transport node. If RNS forwards announces
-between its client interfaces, A sees B's announce (and vice versa) with hops incremented.
-
-Run from the oracle/ directory:  ./.venv/Scripts/python.exe -u capture_routing.py
-"""
 from __future__ import annotations
 import os, re, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
@@ -30,7 +21,6 @@ def run_logger(label, addr, sink):
 
 def main() -> int:
     print(f"RNS {RNS.__version__}\n")
-    # RNS transport node with a TCP server the retinue loggers dial into.
     port = 45999
     cfg = Path(tempfile.mkdtemp(prefix="retinue-tn-"))
     (cfg / "config").write_text(
@@ -54,7 +44,6 @@ def main() -> int:
     except Exception:
         a.kill(); b.kill()
 
-    # Did A see B's announce and vice versa?
     a_dest = next((l.split()[2] for lab, l in sink if lab == "a" and l.startswith("SELF")), None)
     b_dest = next((l.split()[2] for lab, l in sink if lab == "b" and l.startswith("SELF")), None)
     a_saw_b = any(lab == "a" and b_dest and b_dest in l and "RECV_ANNOUNCE" in l for lab, l in sink)

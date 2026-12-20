@@ -1,10 +1,3 @@
-"""One stock RNS instance, driven over stdin with JSON-line commands.
-
-Uses only the public RNS API. Emits JSON-line events on stdout, each stamped with
-wall-clock time.time(). Argv[1] is a JSON object:
-  {"configdir": str, "transport": bool, "interfaces": [ {"type": "server"|"client",
-   "port": int, "bitrate": int|null}, ... ], "loglevel": int}
-"""
 from __future__ import annotations
 import json, os, sys, threading, time
 
@@ -61,14 +54,13 @@ class Node:
         write_config(cfg)
         self.rns = RNS.Reticulum(configdir=cfg["configdir"])
         self.identity = RNS.Identity()
-        self.dests = {}          # name -> IN destination
-        self.link = None         # most recent link (either role)
+        self.dests = {}
+        self.link = None
         self.links = []
         emit("ready", rns_version=RNS.__version__,
              transport_id=RNS.Transport.identity.hash.hex(),
              transport=bool(cfg["transport"]))
 
-    # ---- link plumbing -------------------------------------------------
     def _attach(self, link, role):
         self.link = link
         self.links.append(link)
@@ -89,7 +81,6 @@ class Node:
              teardown_reason=link.teardown_reason,
              activated_at=link.activated_at)
 
-    # ---- commands ------------------------------------------------------
     def cmd_dest(self, c):
         d = RNS.Destination(self.identity, RNS.Destination.IN, RNS.Destination.SINGLE, APP, c["name"])
         d.accepts_links(bool(c.get("accept_links", True)))

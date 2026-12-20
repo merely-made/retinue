@@ -1,8 +1,4 @@
-# Unanchored: crates/station-custody, apps/signalman-desktop and the other
-# excluded crates are their own workspaces and build beside themselves.
 target/
-# Exact-commit validation records are local evidence artifacts.  A record is
-# valid only for the clean commit it names, so it is never source-controlled.
 /validation/results/
 /testing/receipts/
 /testing/iroh-control/results/
@@ -12,38 +8,20 @@ target/
 /validation/**/__pycache__/
 /fuzz/target/
 /fuzz/artifacts/
-# `apps/signalman-desktop` roots its own workspace (it is `exclude`d from this
-# one), so its build directory is a second `target/` the root-anchored rule
-# above does not cover.
 /apps/signalman-desktop/target
 
-# The oracle's Python venv. Recreate on Python 3.11+ with oracle/requirements.txt (currently rns==1.6.2);
-# see oracle/README.md. The fixtures it produces ARE committed, so tests need no Python.
 oracle/.venv/
-# Python's bytecode cache for the local Reticulum oracle drivers.
 crates/retinue/oracle/__pycache__/
 
-# Weave's local merge state is machine-local generated data.
 .weave/
 
-# Hardware receipts can contain MAC addresses and serial-port observations.
 design_docs/2026-07-28_v4_on_device_ui_acceptance.md
 
-# Coordinated-disclosure records. An upstream security finding's board, source
-# path, reproduction, and impact stay out of a public repository until the
-# maintainer has had a report and a disclosure state is recorded. See
-# design_docs/2026-08-10_prns_donor_ledger.md section 5.
 design_docs/private/
 
-# Station identities. Postilion mints these beside the working directory, so running
-# signalman from the repo root drops one here. They are private keys: never committed.
 *.id
 
-# Per-session build output and cargo homes that sessions create in the repo
-# root. Never versioned; 2026-09-02 found ten target-*/ and three
-# cargo-home-*/ directories, 10,403 files, one -A away from a commit.
 target-*/
 cargo-home-*/
 
-# Not tracked: what cargo resolved is a git note on each commit (scripts/record-resolved.sh).
 Cargo.lock

@@ -1,11 +1,3 @@
-//! Serial carriers over a host tty: RNS's SerialInterface (HDLC), KISSInterface (a KISS
-//! TNC) and AX25KISSInterface (AX.25 UI frames through a KISS TNC) (`SerialInterface.py`
-//! 63-230; `KISSInterface.py` 84-394; `AX25KISSInterface.py` 67-394).
-//!
-//! [`attach`] attaches one endpoint interface for the life of the carrier. A port that
-//! fails is reopened every 5 s under the same [`InterfaceId`], and packets offered while it
-//! is down are dropped, as RNS drops them while offline.
-
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
@@ -25,15 +17,10 @@ use crate::announce_admission::AnnounceIngressPolicy;
 use crate::endpoint::{Endpoint, InterfaceId, InterfaceSink, OutboundPackets};
 use crate::ifac::Ifac;
 
-/// The largest frame either framing deframes: the packet MTU plus the largest IFAC
-/// (`SerialInterface.py` 85).
 pub const HW_MTU: usize = 564;
-/// A partial frame is discarded after this long without bytes (`SerialInterface.py` 98, 193).
 pub const IDLE_RESET: Duration = Duration::from_millis(100);
-/// Delay between attempts to reopen a failed port (`SerialInterface.py` 217-228).
 pub const REOPEN: Duration = Duration::from_secs(5);
 
-/// Parity, as RNS's `parity` key: none, even, or odd.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Parity {
     #[default]
@@ -42,16 +29,12 @@ pub enum Parity {
     Odd,
 }
 
-/// Port settings with RNS's defaults: 9600 baud, 8N1, no flow control (`SerialInterface.py`
-/// 76-80, 122-136).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SerialConfig {
     pub path: PathBuf,
     pub speed: u32,
-    /// 5 to 8.
     pub databits: u8,
     pub parity: Parity,
-    /// 1 or 2.
     pub stopbits: u8,
 }
 
@@ -67,19 +50,13 @@ impl SerialConfig {
     }
 }
 
-/// How packets are framed on the line.
 #[derive(Debug)]
 pub enum Framing {
-    /// RNS SerialInterface: HDLC, as on TCP.
     Hdlc,
-    /// RNS KISSInterface: KISS DATA frames to a TNC.
     Kiss(KissTnc),
-    /// RNS AX25KISSInterface: each packet behind an AX.25 UI header. Build it with
-    /// [`Framing::ax25`].
     Ax25(Ax25Tnc),
 }
 
-/// A KISS TNC carrying AX.25 UI frames: no ID beacon, deframing up to [`ax25::MAX_FRAME`].
 #[derive(Debug)]
 pub struct Ax25Tnc {
     tnc: KissTnc,
@@ -87,14 +64,11 @@ pub struct Ax25Tnc {
 }
 
 impl Framing {
-    /// AX.25 framing for `header`'s station (`AX25KISSInterface.py` 60-65).
     pub fn ax25(header: Ax25Header, config: TncConfig) -> Self {
         let tnc = KissTnc::new(config, None).with_frame_limit(ax25::MAX_FRAME);
         Self::Ax25(Ax25Tnc { tnc, header })
     }
 
-    /// Time the device gets after open before traffic (`SerialInterface.py` 144-150;
-    /// `KISSInterface.py` 178-180).
     fn settle(&self) -> Duration {
         match self {
             Self::Hdlc => Duration::from_millis(500),
@@ -102,8 +76,6 @@ impl Framing {
         }
     }
 
-    /// RNS's bitrate for the carrier: the line speed, or the KISS guess
-    /// (`AX25KISSInterface.py` 69).
     fn bitrate(&self, speed: u32) -> u64 {
         match self {
             Self::Hdlc => u64::from(speed),
@@ -119,27 +91,19 @@ impl Framing {
     }
 }
 
-/// What a serial carrier is doing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CarrierStatus {
-    /// Opening the port, or waiting out the settle time.
     Opening,
     Online,
-    /// The port failed or would not open; it is retried after [`REOPEN`].
     Down(String),
 }
 
-/// An attached serial carrier. Spawn `run`; it ends when the endpoint closes.
 pub struct SerialCarrier<F> {
     pub id: InterfaceId,
     pub status: watch::Receiver<CarrierStatus>,
     pub run: F,
 }
 
-/// Attach a serial carrier to `endpoint`.
-///
-/// Like every RNS serial-family interface, the carrier is exempt from announce ingress
-/// control (`SerialInterface.py` 230) and declares its bitrate.
 pub fn attach(
     endpoint: &Endpoint,
     config: SerialConfig,
@@ -171,7 +135,6 @@ pub fn attach(
     Ok(SerialCarrier { id, status, run })
 }
 
-/// Open, run until the port fails, wait out [`REOPEN`] dropping offered packets, repeat.
 async fn run<T, F>(
     mut open: F,
     mut outbound: OutboundPackets,
@@ -206,7 +169,6 @@ async fn run<T, F>(
     }
 }
 
-/// Drop offered packets until `deadline`. False if the endpoint closed meanwhile.
 async fn idle_until(deadline: Instant, outbound: &mut OutboundPackets) -> bool {
     loop {
         tokio::select! {
@@ -216,7 +178,6 @@ async fn idle_until(deadline: Instant, outbound: &mut OutboundPackets) -> bool {
     }
 }
 
-/// Move frames until the endpoint closes (`Ok`) or the port fails (`Err`).
 async fn run_port<T>(
     mut io: T,
     outbound: &mut OutboundPackets,
@@ -245,7 +206,6 @@ where
         tokio::select! {
             packet = outbound.recv(), if ready => {
                 let Some(packet) = packet else { return Ok(()) };
-                // A packet IFAC cannot seal is the endpoint's fault, not the port's.
                 let Ok(bytes) = outbound.encode(&packet) else { continue };
                 let wire = match framing {
                     Framing::Hdlc => hdlc::frame(&bytes),
@@ -278,8 +238,6 @@ where
                     }
                 }
                 for frame in frames {
-                    // An undecodable or wrongly sealed frame is dropped; only a closed
-                    // endpoint ends the carrier.
                     if let Ok(false) = sink.deliver_frame(&frame) {
                         return Ok(());
                     }

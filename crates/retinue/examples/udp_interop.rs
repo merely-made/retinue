@@ -1,13 +1,3 @@
-//! Retinue's side of `oracle/interop_udp.py`: the datagram script over an RNS UDPInterface.
-//!
-//! ```text
-//! udp_interop LISTEN FORWARD [--ifac] [--reuse] [--request DEST]
-//! ```
-//!
-//! LISTEN and FORWARD are `ip:port`. With `--request` it first asks once for a path to
-//! the stock destination DEST (hex), for the broadcast echo check. On stdin closing it
-//! prints its carrier counters and exits.
-
 #[path = "datagram/script.rs"]
 mod script;
 

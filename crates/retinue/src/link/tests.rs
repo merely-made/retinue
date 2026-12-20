@@ -27,7 +27,6 @@ fn request(dest_hex: &str, payload_hex: &str) -> Packet {
     }
 }
 
-/// Captured: RNS proved back to this link id for a 64-byte request retinue sent it.
 #[test]
 fn link_id_matches_the_captured_proof_address() {
     let p = request(
@@ -41,8 +40,6 @@ fn link_id_matches_the_captured_proof_address() {
     );
 }
 
-/// Captured: RNS reported this link id for the 67-byte request it sent retinue. The
-/// trailer must NOT feed the hash, and this is the case that proves it.
 #[test]
 fn link_id_ignores_the_trailer() {
     let p = request(
@@ -60,12 +57,10 @@ fn link_id_ignores_the_trailer() {
 
 #[test]
 fn captured_trailers_decode() {
-    // What an RNS initiator sends: AES-256, asking for 8192.
     let req = LinkTrailer::decode(&[0x20, 0x20, 0x00]).unwrap();
     assert_eq!(req.mode, LinkMode::Aes256Cbc);
     assert_eq!(req.mtu, 8192);
 
-    // What the responder answers: AES-256, settling on 500 (= Reticulum.MTU).
     let proof = LinkTrailer::decode(&[0x20, 0x01, 0xf4]).unwrap();
     assert_eq!(proof.mode, LinkMode::Aes256Cbc);
     assert_eq!(proof.mtu, 500);
@@ -105,9 +100,6 @@ fn a_short_payload_is_an_error() {
     assert!(link_id(&p).is_err());
 }
 
-/// Initiator and responder, both retinue, must agree on the link id and the session
-/// key, and then talk. This checks the two sides are mutually consistent; the oracle
-/// gates check each side against RNS.
 #[test]
 fn initiator_and_responder_agree() {
     let dest_identity = PrivateIdentity::from_secret_bytes(&[0x11; 64]);
@@ -119,19 +111,15 @@ fn initiator_and_responder_agree() {
         mtu: 500,
     };
 
-    // Initiator opens.
     let (pending, request) = PendingLink::open(dest_hash, peer, &[0x33; 64], trailer);
 
-    // Responder accepts and proves.
     let (responder_link, proof) = accept(&request, &dest_identity, &[0x99; 64], trailer).unwrap();
 
-    // Initiator verifies the proof and establishes.
     let initiator_link = pending.prove(&proof).unwrap();
 
     assert_eq!(initiator_link.id(), responder_link.id());
     assert_eq!(initiator_link.id(), pending.link_id());
 
-    // The shared key round-trips: what one encrypts, the other decrypts.
     let msg = b"across the link";
     let packet = initiator_link.data_packet(msg, &[0x01; 16]);
     assert_eq!(
@@ -183,15 +171,11 @@ fn receive_classifies_link_traffic() {
     malformed_close.payload.truncate(16);
     assert_eq!(link.receive(&malformed_close), Some(Inbound::Unknown));
 
-    // A packet for a different link id is not ours.
     let mut foreign = link.keepalive_packet(KEEPALIVE_REQUEST);
     foreign.destination = AddressHash::from_bytes([0xAB; 16]);
     assert_eq!(link.receive(&foreign), None);
 }
 
-/// Link-data proofs use RNS's keys in both directions: the initiator signs with the
-/// ephemeral key from its request, the responder with its destination identity, and
-/// each side validates the other's with no IDENTIFY.
 #[test]
 fn link_data_proofs_use_the_link_keys() {
     let dest_identity = PrivateIdentity::from_secret_bytes(&[0x11; 64]);
@@ -238,7 +222,6 @@ fn link_data_proofs_use_the_link_keys() {
         Some(to_initiator.full_hash())
     );
 
-    // Neither side takes its own proof, or a stranger's, for the peer's.
     assert_eq!(initiator.validate_proof(&up), None);
     assert_eq!(responder.validate_proof(&down), None);
     let stranger = PrivateIdentity::from_secret_bytes(&[0x55; 64]);
@@ -248,10 +231,6 @@ fn link_data_proofs_use_the_link_keys() {
     );
 }
 
-/// Gold test: retinue builds the exact link-data proof RNS 1.3.8 emitted for a packet
-/// we sent it (captured in `rns_link_proof.json`), and validates RNS's own proof back.
-/// Ed25519 is deterministic, so signing the same full hash with the same identity
-/// reproduces RNS's signature byte for byte — this pins the whole proof wire.
 #[test]
 fn data_proof_matches_rns_capture() {
     let doc: serde_json::Value =
@@ -269,7 +248,6 @@ fn data_proof_matches_rns_capture() {
         .unwrap();
     let prover = PrivateIdentity::from_secret_bytes(&seed);
 
-    // Generate: our proof packet is RNS's wire bytes exactly.
     let proof = data_proof_packet(link_id, &full_hash, &prover);
     assert_eq!(
         hex::encode(proof.encode()),
@@ -277,7 +255,6 @@ fn data_proof_matches_rns_capture() {
         "proof packet must equal RNS's wire bytes",
     );
 
-    // Validate: retinue accepts RNS's proof against RNS's identity, recovering the hash.
     let pubbytes: [u8; 64] = hex::decode(doc["prover_identity_public_hex"].as_str().unwrap())
         .unwrap()
         .try_into()
@@ -289,7 +266,6 @@ fn data_proof_matches_rns_capture() {
         "validates and recovers the proven hash",
     );
 
-    // A tampered signature is rejected, and a proof for a different link is not ours.
     let mut bad = proof.clone();
     *bad.payload.last_mut().unwrap() ^= 0x01;
     assert_eq!(
@@ -304,8 +280,6 @@ fn data_proof_matches_rns_capture() {
     );
 }
 
-/// Gold test: retinue signs a link IDENTIFY to RNS 1.3.8's exact signature (captured in
-/// link_identify.json), which also confirms retinue's identity-pubkey derivation matches.
 #[test]
 fn identify_signature_matches_rns_capture() {
     let doc: serde_json::Value =
@@ -336,8 +310,6 @@ fn identify_signature_matches_rns_capture() {
     );
 }
 
-/// An initiator's identify round-trips over a real link: the responder recovers the
-/// initiator's identity, and a tampered packet is rejected.
 #[test]
 fn identify_round_trips_over_a_link() {
     let dest_identity = PrivateIdentity::from_secret_bytes(&[0x11; 64]);
@@ -371,8 +343,6 @@ fn identify_round_trips_over_a_link() {
     );
 }
 
-/// A transport hop or destination lowers the signalled MTU without changing the link id,
-/// and leaves a bare request or a smaller request alone.
 #[test]
 fn clamping_a_request_keeps_its_link_id() {
     let dest_identity = PrivateIdentity::from_secret_bytes(&[0x11; 64]);
@@ -407,7 +377,6 @@ fn clamping_a_request_keeps_its_link_id() {
     assert!(clamp_request_mtu(&mut undecodable, 255).is_err());
 }
 
-/// The initiator holds the link to the MTU it asked for, whatever the proof echoes.
 #[test]
 fn an_initiator_never_adopts_more_than_it_requested() {
     let dest_identity = PrivateIdentity::from_secret_bytes(&[0x11; 64]);
@@ -437,7 +406,6 @@ fn an_initiator_never_adopts_more_than_it_requested() {
     assert_eq!(pending.prove(&lower).unwrap().mtu(), 247);
 }
 
-/// A relay accepts only the destination's own signature over the proof, trailer included.
 #[test]
 fn a_transport_hop_checks_the_proof_signature() {
     let dest_identity = PrivateIdentity::from_secret_bytes(&[0x11; 64]);
@@ -465,8 +433,6 @@ fn a_transport_hop_checks_the_proof_signature() {
     assert!(!proof_is_signed_by(&data, &peer));
 }
 
-/// A request is exactly 64 or 67 bytes (`Link.py` 187) and signals an enabled mode that the
-/// proof echoes (`Link.py` 149, 225-227, 367).
 #[test]
 fn a_responder_refuses_malformed_requests_and_disabled_modes() {
     let dest_identity = PrivateIdentity::from_secret_bytes(&[0x11; 64]);
@@ -505,8 +471,6 @@ fn a_responder_refuses_malformed_requests_and_disabled_modes() {
     assert_eq!(respond(&request, aes128), Err(Error::BadLinkMode));
 }
 
-/// A proof is exactly 96 or 99 bytes and signals the mode that was requested
-/// (`Link.py` 396-405).
 #[test]
 fn an_initiator_refuses_malformed_proofs_and_other_modes() {
     let dest_identity = PrivateIdentity::from_secret_bytes(&[0x11; 64]);
@@ -520,8 +484,6 @@ fn an_initiator_refuses_malformed_proofs_and_other_modes() {
     let (_, proof) = accept(&request, &dest_identity, &[0x99; 64], trailer).unwrap();
     assert!(pending.prove(&proof).is_ok());
 
-    // Without a trailer the proof signs the keys alone, signals the default mode, and leaves
-    // the link at `Reticulum.MTU` (`Link.py` 422).
     let mut bare = proof.clone();
     bare.payload.truncate(LINK_PROOF_LEN - TRAILER_LEN);
     let mut signed = pending.link_id().as_slice().to_vec();

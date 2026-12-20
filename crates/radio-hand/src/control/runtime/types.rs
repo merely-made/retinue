@@ -1,12 +1,7 @@
-//! Durable scratch, applier seam, prepared transitions, and runtime errors.
-
 use super::*;
 
 pub const MIN_DURABLE_SLOT_BYTES: usize = crate::store::encoded_len(MAX_DURABLE_BODY);
-/// Longest a controller may leave a candidate unconfirmed. A longer request is refused as
-/// invalid arguments; the bound keeps a lost controller from parking a node on a candidate.
 pub const MAX_PROVISIONAL_LIFETIME_MS: u64 = 10 * 60 * 1_000;
-/// Shortest useful lifetime: below this a commit cannot arrive over any real carrier.
 pub const MIN_PROVISIONAL_LIFETIME_MS: u64 = 1_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DurableScratchError {
@@ -59,14 +54,6 @@ impl<'a> DurableScratch<'a> {
         })
     }
 }
-/// Applies a sealed durable configuration without blocking the executive.
-///
-/// Returning an error means the live configuration is uncertain; the runtime restores
-/// known-good or poisons itself when that recovery cannot be established. The
-/// board applier is the trusted regulatory boundary: it must apply
-/// [`PublicConfigurationV1::effective_reticulum_phy`] with its hardware ceiling,
-/// or route the requested profile through `Executive::apply_profile`.
-/// It must never pass the requested profile directly to lower-level radio service.
 #[allow(async_fn_in_trait)]
 pub trait ConfigApplier {
     type Error;
@@ -129,7 +116,6 @@ pub enum RuntimeError<S, A = Infallible, Q = Infallible> {
     ReadbackMismatch,
 }
 impl<S, Q> RuntimeError<S, Infallible, Q> {
-    /// Re-types an error from a path that cannot fail to apply into a path that can.
     pub fn widen_apply<A>(self) -> RuntimeError<S, A, Q> {
         match self {
             Self::NoDurableState => RuntimeError::NoDurableState,

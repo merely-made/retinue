@@ -1,31 +1,19 @@
-//! The crate's error type.
-
 use std::io;
 
-/// What can go wrong talking to a SAM bridge.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Error {
-    /// The socket to the bridge failed or closed.
     Io(io::Error),
-    /// The bridge answered with something that is not the expected reply.
     Protocol(String),
-    /// The bridge refused: its `RESULT` value (`CANT_REACH_PEER`, `DUPLICATED_DEST`,
-    /// `INVALID_KEY`, `TIMEOUT`, `I2P_ERROR`, ...) and `MESSAGE`, if any.
     Refused {
-        /// The `RESULT` value.
         result: String,
-        /// The `MESSAGE` value.
         message: Option<String>,
     },
-    /// A reply line exceeded the bound this client reads.
     LineTooLong,
-    /// A value given to this client cannot be written onto a SAM line.
     InvalidInput(&'static str),
 }
 
 impl Error {
-    /// The bridge's `RESULT` value, for a refusal.
     pub fn result(&self) -> Option<&str> {
         match self {
             Self::Refused { result, .. } => Some(result),

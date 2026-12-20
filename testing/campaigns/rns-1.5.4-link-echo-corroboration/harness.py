@@ -1,10 +1,3 @@
-"""Orchestration helpers: spawn node.py children, and an HDLC-aware TCP proxy that
-records every frame in both directions and can withhold or inject frames.
-
-The orchestrator does not import RNS. Frame decoding below is the independently
-written wire layout from Retinue's own reference (header, hops, optional transport
-id, destination, context, data), used only to label captured frames.
-"""
 from __future__ import annotations
 import hashlib, json, os, queue, shutil, socket, subprocess, sys, tempfile, threading, time
 from pathlib import Path
@@ -15,7 +8,6 @@ DEFAULT_OUTPUT_ROOT = Path(__file__).resolve().parents[3] / "testing/receipts/rn
 
 
 def prepare_output(root, prefix):
-    """Require the intended oracle and reserve a fresh result directory."""
     version = subprocess.check_output(
         [PY, "-c", "from importlib.metadata import version; print(version('rns'))"],
         text=True,
@@ -63,20 +55,15 @@ def frame(raw: bytes) -> bytes:
 
 
 class Proxy:
-    """Listen on `port`, connect to 127.0.0.1:`upstream` per accepted client.
-
-    Direction "up" = client -> upstream server; "down" = server -> client.
-    `hold(pred)` withholds the next frame matching pred in a direction.
-    """
 
     def __init__(self, name, upstream, log):
         self.name, self.upstream, self.log = name, upstream, log
         self.port = free_port()
-        self.frames = []           # (t, direction, raw)
+        self.frames = []
         self.lock = threading.Lock()
         self.socks = {}
         self.send_locks = {"up": threading.Lock(), "down": threading.Lock()}
-        self.holds = []            # [direction, pred, slot(list)]
+        self.holds = []
         self.srv = socket.socket(); self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.srv.bind(("127.0.0.1", self.port)); self.srv.listen(1)
         threading.Thread(target=self._accept, daemon=True).start()
@@ -132,7 +119,6 @@ class Proxy:
             self.socks[direction].sendall(frame(raw))
 
     def hold(self, direction, pred, persistent=False):
-        """Withhold the next matching frame (or every one, if persistent)."""
         slot = []
         with self.lock: self.holds.append([direction, pred, slot, persistent])
         return slot
@@ -177,7 +163,6 @@ class Node:
         self.p.stdin.write(json.dumps(c) + "\n"); self.p.stdin.flush()
 
     def wait(self, ev, timeout=30, pred=lambda e: True):
-        # Search already-seen events first, then block on new ones.
         deadline = time.time() + timeout
         seen = getattr(self, "_consumed", 0)
         while True:
@@ -206,7 +191,6 @@ class Node:
 
 
 class Run:
-    """A results directory with a JSONL event log."""
 
     def __init__(self, tag, output):
         if not tag or Path(tag).name != tag or tag in (".", ".."):

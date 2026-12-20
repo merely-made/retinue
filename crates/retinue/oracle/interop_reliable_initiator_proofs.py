@@ -1,22 +1,3 @@
-"""Reliable-stream proof gate, Retinue as initiator: stock RNS sends, Retinue proves.
-
-Retinue (`Endpoint::open_reliable`) opens a link to a stock RNS destination. The RNS
-responder sends ten stream messages through the public `Channel.send`, waiting for
-`Channel.is_ready_to_send` between them as a Buffer writer would, the last one carrying
-EOF. Retinue proves every Channel packet it receives. RNS marks a packet's receipt
-DELIVERED only when it validates that proof against the link initiator's key.
-
-Must hold: RNS got all ten messages onto the wire; every one of their packet receipts
-(`Envelope.packet.receipt`, the receipt of the packet's latest transmission) reaches
-DELIVERED; Retinue read exactly the bytes and EOF; the Retinue process exits zero.
-
-Without accepted proofs RNS's Channel window never reopens: RNS retransmits its first
-messages, gives up after its retry limit and tears the link down, so fewer than ten
-messages are sent and none is DELIVERED.
-
-Build: cargo build -p retinue --examples --all-features --locked
-Run:   python -u interop_reliable_initiator_proofs.py   (CARGO_TARGET_DIR as for the build)
-"""
 from __future__ import annotations
 
 import sys
@@ -30,7 +11,7 @@ MESSAGES = 10
 CHUNK = 400
 LENGTH = MESSAGES * CHUNK
 SEED = 0x7B3
-STREAM_SEED = bytes([0x5B] * 64)  # RNS_STREAM_SEED in examples/library_oracle/main.rs
+STREAM_SEED = bytes([0x5B] * 64)
 PAYLOAD = payload(LENGTH, SEED)
 
 
@@ -45,7 +26,7 @@ def main() -> int:
         start_rns(port)
         finished = threading.Event()
         state: dict[str, object] = {"envelopes": []}
-        keep: list[object] = []  # RNS objects must live until the verdict.
+        keep: list[object] = []
         identity = RNS.Identity.from_bytes(STREAM_SEED)
         sink = RNS.Destination(identity, RNS.Destination.IN, RNS.Destination.SINGLE,
                                "retinue", "reliable-sink")
@@ -59,7 +40,6 @@ def main() -> int:
                 return
             state["link"] = link
             channel = link.get_channel()
-            # Registers the stream message type, so Retinue's EOF frame is understood.
             keep.append(RNS.Buffer.create_reader(0, channel))
             print("  RNS: inbound link up", flush=True)
 

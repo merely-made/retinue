@@ -1,7 +1,3 @@
-//! Every table operation against both containers, with the same assertions: each body is
-//! generic over the store and instantiated once per container. A body that fills its table
-//! also runs at each driver's real size: the board's array at 16, the desktop's map at 4096.
-
 use core::fmt::Debug;
 use std::vec::Vec;
 
@@ -17,8 +13,6 @@ const TTL: u64 = 100;
 const IDLE: u64 = 50;
 const TIMEOUT: u64 = 80;
 
-/// The board's table size: `Node`'s default `ROUTES`, which bounds its routes, bridges and
-/// return paths.
 #[cfg(feature = "alloc")]
 const BOARD: usize = routes_of(core::marker::PhantomData::<crate::node::Node>);
 
@@ -29,7 +23,6 @@ const fn routes_of<const P: usize, const A: usize, const L: usize, const R: usiz
     R
 }
 
-/// Route lifetimes by mode: roaming routes live a third as long.
 fn ttl(mode: InterfaceMode) -> u64 {
     if mode == InterfaceMode::Roaming {
         TTL / 3
@@ -42,7 +35,6 @@ fn key(n: u8) -> AddressHash {
     AddressHash::from_bytes([n; 16])
 }
 
-/// The `n`th key: [`key`] below 256, and a distinct key for every `n` below 2^24.
 fn nth(n: usize) -> AddressHash {
     let [low, mid, high, ..] = n.to_le_bytes();
     let mut bytes = [low; 16];
@@ -80,13 +72,9 @@ fn reverse(at: u64) -> ReverseEntry<u64> {
     }
 }
 
-/// A store the generic bodies can make, copy and compare.
 trait TestStore<V>: Store<V> + Default + Clone + PartialEq + Debug {}
 impl<V, S: Store<V> + Default + Clone + PartialEq + Debug> TestStore<V> for S {}
 
-/// Run a generic body against the bounded array and, with `std`, the map. With a desktop
-/// size named, the body takes its capacity and also runs over the array at the board's size
-/// and over the map at that one.
 macro_rules! both {
     ($name:ident, $entry:ty) => {
         mod $name {
@@ -136,7 +124,6 @@ macro_rules! both {
     };
 }
 
-/// A table of `cap` entries, keyed `nth(1)` to `nth(cap)`.
 fn filled<V: Copy, S: TestStore<V>>(cap: usize, make: impl Fn(usize) -> V) -> S {
     let mut store = S::default();
     for n in 1..=cap {
@@ -182,9 +169,6 @@ fn full_routes_drop_never_used_then_least_recently_used<S: TestStore<RouteEntry<
         used: Some(31),
         ..route(1, 10)
     };
-    // 1 and 2 used at 30 and 20; 3 never used, learned at 3; 4 never used, roaming, learned
-    // at 4, so it expires first though it was learned last. Any further slots hold routes
-    // used later than all four.
     let mut store: S = filled(cap, |n| match n {
         1 => RouteEntry {
             used: Some(30),
@@ -367,7 +351,6 @@ fn routes_mode_shortens_their_life<S: TestStore<RouteEntry<u64>>>() {
     assert!(find_live(&store, &key(2), live(TTL / 3)).is_some());
 }
 
-/// Lifetimes as [`ttl`], with a linger of 50 on interface 1 and none elsewhere.
 #[derive(Clone, Copy)]
 struct Lingering;
 
@@ -435,7 +418,6 @@ fn routes_forget_an_interface<S: TestStore<RouteEntry<u64>>>(cap: usize) {
     assert!(store.get(&key(1)).is_none() && store.get(&key(3)).is_none());
 }
 
-/// The board's ties go to the earliest slot, and its removals swap the last slot in.
 #[test]
 fn the_array_keeps_the_boards_order() {
     the_array_keeps_the_boards_order_at::<CAP>();
@@ -474,7 +456,6 @@ fn the_array_keeps_the_boards_order_at<const N: usize>() {
     assert_eq!(keys, kept, "retain keeps order");
 }
 
-/// A full array refuses a new key rather than growing.
 #[test]
 fn a_full_array_refuses_a_new_key() {
     a_full_array_refuses_a_new_key_at::<CAP>();
@@ -490,7 +471,6 @@ fn a_full_array_refuses_a_new_key_at<const N: usize>() {
     let mut store: BoundedVec<Keyed<LinkBridge<u64>>, N> = filled(N, |_| bridge(0, None));
     let refused = Store::insert(&mut store, nth(N + 5), bridge(1, None));
     assert_eq!(refused, Err(bridge(1, None)));
-    // A capacity above the array's bound cannot make room either.
     let over = record_bridge(&mut store, nth(N + 5), bridge(1, None), N + 1, IDLE);
     assert_eq!(over, BridgeRecord::Refused);
 }
@@ -523,6 +503,5 @@ fn bridge_at_instant(at: std::time::Instant) -> LinkBridge<std::time::Instant> {
     }
 }
 
-// After `both!`, which they use.
 mod bridges;
 mod forward;

@@ -1,15 +1,3 @@
-"""Can a real RNS node route through a retinue transport node?
-
-Topology:  RNS-leaf  <->  retinue transport node (routing)  <->  retinue-responder
-
-The retinue responder announces a destination; the retinue transport node forwards the
-announce to the RNS leaf (header-type-2, stamped with the node's id). RNS learns the
-destination via the retinue node and opens a link to it. If the retinue node forwards RNS's
-link request to the responder and the proof + data back, retinue is a working transport node
-in a real RNS mesh.
-
-Run from the oracle/ directory:  ./.venv/Scripts/python.exe -u interop_transport_node.py
-"""
 from __future__ import annotations
 import atexit, os, re, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
@@ -18,7 +6,6 @@ import RNS
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 HUB_PORT = 46030
-# The retinue responder's fixed identity (RESPONDER_SEED in examples/link_peer.rs).
 RESPONDER_SEED = bytes([0x42] * 64)
 got = {}
 done = threading.Event()
@@ -38,7 +25,6 @@ def spawn(example, env_extra, sink, label):
 def main() -> int:
     print(f"RNS {RNS.__version__}\n")
     sink = []
-    # 1. retinue transport node.
     hub = spawn("transport_node", {"RETINUE_PORT": str(HUB_PORT)}, sink, "hub")
     deadline = time.time() + 120
     while time.time() < deadline and not any("TRANSPORT_NODE_UP" in l for l in sink):
@@ -46,14 +32,10 @@ def main() -> int:
             print("hub exited"); return 1
         time.sleep(0.3)
     time.sleep(0.5)
-    # 2. retinue responder behind the hub.
     resp = spawn("link_peer", {"RETINUE_ROLE": "responder", "RETINUE_ADDR": f"127.0.0.1:{HUB_PORT}"},
                  sink, "resp")
-    # Let the responder attach, but bring up the RNS leaf while its six-announcement burst
-    # is still running. Waiting for the burst to nearly finish made this gate scheduler-racy.
     time.sleep(0.5)
 
-    # 3. RNS leaf: connect to the retinue hub, learn the responder, open a link, send data.
     cfg = Path(tempfile.mkdtemp(prefix="retinue-rnsleaf-"))
     (cfg / "config").write_text(
         "[reticulum]\n  enable_transport = No\n  share_instance = No\n  panic_on_interface_error = No\n"

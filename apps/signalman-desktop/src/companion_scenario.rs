@@ -1,6 +1,3 @@
-//! Native companion acceptance over real controls and actual journal facts.
-//! This lane creates no identities/messages and leaves hardware activation to
-//! the production Connect callback. Its script must supply identified ports.
 use crate::{
     DesktopState,
     appearance_host::Context,

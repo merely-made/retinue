@@ -1,8 +1,5 @@
-//! PCM shaping between host formats and Pipit's 8 kHz mono.
-
 use super::{AudioError, VOICE_SAMPLE_RATE};
 
-/// Downmix interleaved host PCM and resample it to Pipit's 8 kHz mono input.
 pub fn normalize_interleaved(
     interleaved: &[f32],
     channels: u16,
@@ -63,8 +60,6 @@ pub(super) fn resample_mono(
             .collect());
     }
 
-    // A box average is deliberately used for downsampling host audio. It is a
-    // small anti-alias filter, unlike simply selecting every sixth 48 kHz frame.
     let scale = input_rate as f64 / output_rate as f64;
     Ok((0..output_len)
         .map(|index| {

@@ -1,15 +1,3 @@
-"""Capture the RNode host<->device serial protocol from RNS 1.3.8, black-box.
-
-A pyserial tee: serial.Serial is wrapped so every byte RNS's RNodeInterface writes to or
-reads from the real device is logged, timestamped and direction-tagged. RNS itself is run
-as a black box (its source is never read); the log records the boundary conversation:
-the KISS-framed init/SetHardware sequence (frequency, bandwidth, spreading factor, coding
-rate, TX power), the device's state readbacks, and one transmitted data frame.
-
-Run from oracle/ with the RNode on the given port:
-    ./.venv/Scripts/python.exe -u capture_rnode_serial.py COM5
-"""
-
 import json
 import sys
 import time
@@ -44,7 +32,7 @@ pyserial.Serial = TeeSerial
 
 import tempfile
 
-import RNS  # noqa: E402  (imported after the tee is installed)
+import RNS
 
 cfg = Path(tempfile.mkdtemp(prefix="retinue-rnode-"))
 (cfg / "config").write_text(
@@ -62,11 +50,10 @@ cfg = Path(tempfile.mkdtemp(prefix="retinue-rnode-"))
 
 print(f"starting RNS with RNodeInterface on {PORT} (915 MHz, BW125, SF8, CR5, 7 dBm)")
 RNS.Reticulum(configdir=str(cfg))
-time.sleep(10.0)  # let the interface fully come online (it revalidates config ~8s in)
+time.sleep(10.0)
 init_marker = len(LOG)
 print(f"init complete: {init_marker} logged serial events")
 
-# One small transmission, so the data-frame KISS format is in the capture too.
 ident = RNS.Identity()
 dest = RNS.Destination(
     ident, RNS.Destination.IN, RNS.Destination.SINGLE, "retinue", "rnodecap"

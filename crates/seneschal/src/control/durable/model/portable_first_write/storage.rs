@@ -1,5 +1,3 @@
-//! Power-cut-safe ordering of pending and ordinary-control A/B writes.
-
 use crate::store::{self, Slot};
 
 use super::super::{
@@ -9,9 +7,6 @@ use super::super::{
 };
 use super::{FirstWriteStatus, PairEvidence};
 
-/// Separate pending and ordinary-control A/B storage.  Board adapters decide
-/// partitions and flash alignment; this portable contract decides their safe
-/// ordering.
 pub trait FirstWriteStore {
     type Error;
     fn read_control(&mut self, slot: Slot, out: &mut [u8]) -> Result<(), Self::Error>;
@@ -22,8 +17,6 @@ pub trait FirstWriteStore {
     fn program_pending(&mut self, slot: Slot, record: &[u8]) -> Result<(), Self::Error>;
 }
 
-/// Fixed caller-owned scratch.  It keeps all first-write operations usable by
-/// a core-only board image without an allocator.
 pub struct FirstWriteScratch<'a> {
     control_a: &'a mut [u8],
     control_b: &'a mut [u8],
@@ -40,9 +33,6 @@ pub enum FirstWriteScratchError {
 }
 
 impl<'a> FirstWriteScratch<'a> {
-    /// Makes scratch only when every store read buffer has the same exact slot
-    /// length. The record page may be larger, but never smaller, so a board
-    /// adapter can safely copy any of its A/B slots into these buffers.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         control_a: &'a mut [u8],
@@ -95,7 +85,6 @@ pub enum FirstWriteStorageError<E> {
     InvalidPending(FirstWriteError),
 }
 
-/// A local encoding failure before any erase/program operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FirstWritePreparationError {
     Durable(DurableError),
@@ -118,7 +107,6 @@ pub enum AbandonOutcome {
     Abandoned,
 }
 
-/// Reads and classifies both storage pairs without changing boot arbitration.
 pub fn inspect_first_write<S: FirstWriteStore>(
     store: &mut S,
     scratch: &mut FirstWriteScratch<'_>,
@@ -136,7 +124,6 @@ pub fn inspect_first_write<S: FirstWriteStore>(
     ))
 }
 
-/// Classifies raw A/B bytes with full blank/valid/corrupt evidence.
 pub fn first_write_status(
     control_a: &[u8],
     control_b: &[u8],
@@ -158,7 +145,6 @@ pub fn first_write_status(
     FirstWriteStatus { control, pending }
 }
 
-/// Stages only the pending pair, and only on an entirely blank board.
 pub fn stage_first_write<S: FirstWriteStore>(
     store: &mut S,
     scratch: &mut FirstWriteScratch<'_>,
@@ -221,9 +207,6 @@ pub fn stage_first_write<S: FirstWriteStore>(
     }
 }
 
-/// Commits an exact valid pending state to ordinary control before any pending
-/// cleanup.  A cleanup fault is returned as a durable-commit outcome, not as a
-/// claim that the control write failed.
 pub fn resume_first_write<S: FirstWriteStore>(
     store: &mut S,
     scratch: &mut FirstWriteScratch<'_>,
@@ -258,10 +241,6 @@ pub fn resume_first_write<S: FirstWriteStore>(
             super::super::encode_durable(&pending, scratch.record_body).map_err(|error| {
                 FirstWriteStorageError::Preparation(FirstWritePreparationError::Durable(error))
             })?;
-        // The outer record may be CRC-valid even though its durable body is
-        // malformed. Preserve its sequence ordering so this repair wins A/B
-        // selection. At MAX, overwrite the selected malformed slot at MAX:
-        // equal-sequence selection deterministically keeps that same slot.
         let selection = store::select(scratch.control_a, scratch.control_b);
         let (slot, sequence) = match selection.active {
             Some((slot, record)) if record.sequence == u32::MAX => (slot, u32::MAX),
@@ -330,8 +309,6 @@ pub fn resume_first_write<S: FirstWriteStore>(
     Ok(ResumeOutcome::Committed)
 }
 
-/// Erases staged work only while ordinary control is proven blank.  It never
-/// removes stale pending data after a valid control record exists.
 pub fn abandon_first_write<S: FirstWriteStore>(
     store: &mut S,
     scratch: &mut FirstWriteScratch<'_>,

@@ -1,10 +1,3 @@
-"""Prove pinned stock LXMF submits to and syncs from Outrider's node, judged by stock state.
-
-The stock sender's message must reach SENT (the node proved or completed it), the stock
-receiver must get it in one sync, and a second sync on the same link must be offered
-nothing: the node honoured the delete acknowledgement.
-"""
-
 from __future__ import annotations
 
 import os

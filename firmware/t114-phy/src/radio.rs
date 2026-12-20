@@ -1,10 +1,3 @@
-//! This board's SX1262: how it is wired, and how to read its registers.
-//!
-//! All of it is T114-specific, which is why it is here rather than in `radio-hand`. The
-//! SPI is bit-banged in software because the T114 routes the radio to pins the nRF52840's
-//! SPIM cannot serve alongside the display's, and the interrupt line is polled rather than
-//! sensed so nothing depends on GPIO wakeups surviving the SoftDevice bootloader boundary.
-
 use core::convert::Infallible;
 
 use embassy_nrf::gpio::{Input, Output};
@@ -18,7 +11,6 @@ use lora_phy::sx126x::Sx126x;
 use radio_hand::executive::ChipDiagnostics;
 use selvage::EVENT_DIAGNOSTIC;
 
-/// Software SPI over three GPIOs.
 pub struct T114Spi<'d> {
     pub sck: Output<'d>,
     pub mosi: Output<'d>,
@@ -85,7 +77,6 @@ impl SpiBus<u8> for T114Spi<'_> {
     }
 }
 
-/// The radio's reset, interrupt, and busy lines.
 pub struct T114Interface<'d> {
     pub reset: Output<'d>,
     pub dio1: Input<'d>,
@@ -110,9 +101,6 @@ impl InterfaceVariant for T114Interface<'_> {
     }
 
     async fn await_irq(&mut self) -> Result<(), RadioError> {
-        // SX1262 holds DIO1 high until its IRQ flags are cleared. Polling the level avoids
-        // depending on GPIO sense wakeups across the T114's SoftDevice bootloader boundary
-        // and cannot miss the latched event.
         while self.dio1.is_low() {
             Timer::after_millis(1).await;
         }
@@ -139,10 +127,6 @@ impl InterfaceVariant for T114Interface<'_> {
     }
 }
 
-/// The board's own SX1262 registers.
-///
-/// Chip-specific — `sx126x_diagnostics` is on the SX126x kind, not on `LoRa` — so the shared
-/// executive reaches it through [`ChipDiagnostics`] rather than calling it directly.
 pub struct Sx126xDiagnostics;
 
 impl<SPI, IV, C, DLY> ChipDiagnostics<Sx126x<SPI, IV, C>, DLY> for Sx126xDiagnostics

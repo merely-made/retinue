@@ -1,7 +1,3 @@
-//! retinue sends a >74-part resource advertising only the first 74 hashes, and logs every
-//! request RNS makes, so we can read how RNS solicits the rest of the hashmap (RESOURCE_HMU)
-//! and how the exhausted flag works. Driven by `oracle/capture_large_send.py`.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -16,7 +12,7 @@ use retinue::resource::{self, Advertisement, MAPHASH_LEN};
 
 const DEST_SEED: [u8; 64] = [0x11; 64];
 const EPHEMERAL_SEED: [u8; 64] = [0x33; 64];
-const ADV_HASHES: usize = 74; // RNS HASHMAP_MAX_LEN
+const ADV_HASHES: usize = 74;
 
 fn iv(n: u8) -> [u8; 16] {
     let t = SystemTime::now()
@@ -65,7 +61,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     send(&mut iface, &link.rtt_packet(0.05, &iv(1))).await;
     tokio::time::sleep(Duration::from_millis(400)).await;
 
-    // A 40 KB uncompressed resource: 87 parts.
     let data: Vec<u8> = (0..40000u32)
         .map(|i| (i.wrapping_mul(131).wrapping_add(7)) as u8)
         .collect();
@@ -73,8 +68,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let token = link.seal(&resource::content(&data, &random_hash), &iv(2));
     let (full_adv, parts) = resource::advertise(&data, &token, random_hash, false);
     println!("PARTS {} (advertising first {})", parts.len(), ADV_HASHES);
-    // Print map hashes around the advertised/un-advertised boundary, and the resource hash,
-    // so we can identify what an exhausted-flag request references.
     for i in [72usize, 73, 74, 75, 86] {
         if let Some(p) = parts.get(i) {
             println!(
@@ -91,10 +84,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(|p| (resource::map_hash(p, &random_hash), p.clone()))
         .collect();
 
-    // Advertise with a truncated hashmap (first 74 hashes), parts count = full.
     let mut adv = full_adv.clone();
     adv.hashmap.truncate(ADV_HASHES * MAPHASH_LEN);
-    let _ = Advertisement::parse(&adv.pack()); // sanity
+    let _ = Advertisement::parse(&adv.pack());
     send(
         &mut iface,
         &link.sealed_packet(CTX_RESOURCE_ADV, &adv.pack(), &iv(3)),
@@ -129,7 +121,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 hashes.len() / 4,
                 hex::encode(&pt[1 + 32..(1 + 32 + 16).min(pt.len())])
             );
-            // Serve any requested parts we recognise.
             let mut sent = 0;
             for mh in hashes.chunks(4) {
                 if let Ok(k) = <[u8; 4]>::try_from(mh)

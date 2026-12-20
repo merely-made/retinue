@@ -1,5 +1,3 @@
-//! What a running AutoInterface reports, and the handle that stops it.
-
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -13,16 +11,12 @@ use tokio::sync::watch;
 use super::state::State;
 use crate::endpoint::InterfaceId;
 
-/// An adopted interface as [`AutoHandle::status`] reports it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AdoptedStatus {
     pub name: String,
     pub index: u32,
     pub link_local: Ipv6Addr,
-    /// False while none of our own tokens has come back for 6.5 s: multicast is not
-    /// reaching the link. Stock only logs this (`AutoInterface.py` 462-480).
     pub carrier_up: bool,
-    /// Whether any own token has come back since adoption.
     pub echoed: bool,
 }
 
@@ -38,10 +32,8 @@ pub struct PeerStatus {
 pub struct AutoCounters {
     pub rx: u64,
     pub tx: u64,
-    /// Datagrams dropped as the same bytes from another peer within 0.75 s.
     pub mif_duplicates: u64,
     pub oversize: u64,
-    /// New peers ignored because the interface already had [`super::MAX_PEERS`].
     pub peers_refused: u64,
 }
 
@@ -52,8 +44,6 @@ pub struct AutoStatus {
     pub counters: AutoCounters,
 }
 
-/// A running AutoInterface. Dropping it, or [`Self::close`], stops discovery and detaches
-/// every peer interface.
 pub struct AutoHandle {
     state: Arc<State>,
     stop: watch::Sender<bool>,

@@ -1,5 +1,3 @@
-//! The event loop and the handler for each scheduled item.
-
 use retinue::announce::{ANNOUNCE_NONCE_LEN, AnnounceBlob};
 use retinue::node::Action;
 use retinue::packet::{Packet, PacketType};
@@ -53,8 +51,6 @@ impl<'a, const P: usize, const A: usize, const L: usize, const R: usize> Sim<'a,
         Ok(())
     }
 
-    /// Poll a node at its earliest deadline (rebroadcast, link, resource), as the
-    /// firmware's channel node does between its regular beats.
     fn arm_wake(&mut self, t: u64, n: usize) {
         let Some(at) = self.nodes[n].node.next_deadline() else {
             return;
@@ -67,7 +63,6 @@ impl<'a, const P: usize, const A: usize, const L: usize, const R: usize> Sim<'a,
     }
 
     fn on_wake(&mut self, t: u64, n: usize) -> Result<(), SimError> {
-        // A wake superseded by an earlier one is spent.
         if self.nodes[n].wake != Some(t) {
             return Ok(());
         }
@@ -100,8 +95,6 @@ impl<'a, const P: usize, const A: usize, const L: usize, const R: usize> Sim<'a,
             });
             return Ok(());
         };
-        // Requests `open_link` dropped as overdue happened first, so they are recorded
-        // before the send that freed their slots, each with the state between the two.
         let actions = self.checked(t, from, actions)?;
         let (expired, actions): (Vec<_>, Vec<_>) = actions
             .into_iter()

@@ -1,14 +1,3 @@
-//! Two-witness probe: one RNode floods, two independent RNodes listen.
-//!
-//! This separates the two explanations for the bulk-frame loss recorded in
-//! `design_docs/2026-07-26_rnode_bulk_frame_loss.md`. If both witnesses miss
-//! the same sequence numbers, the sender never put those frames on the air.
-//! If each witness misses a different set, the frames were transmitted and
-//! the loss is on the receive side or in the channel.
-//!
-//! Usage:
-//! `cargo run --features serial-async --example rnode_witness_probe -- COM5 COM6 COM7 [count] [frame_len] [bw_khz] [pace_ms]`
-
 use std::time::Duration;
 
 use tulle::airtime::AirtimeBudget;
@@ -35,8 +24,6 @@ fn listen(
     tokio::spawn(async move {
         let mut seen = vec![false; count as usize];
         let mut heard = 0u32;
-        // Ends on the first silence longer than STALL_TIMEOUT, or once every
-        // sequence number has been accounted for.
         while let Ok(Some(frame)) = tokio::time::timeout(STALL_TIMEOUT, radio.recv()).await {
             if frame.frame.len() >= 4 {
                 let seq = u32::from_be_bytes(frame.frame[..4].try_into().unwrap());

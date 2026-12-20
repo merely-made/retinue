@@ -1,5 +1,3 @@
-//! Press sequences through the mirror against `Controller` driven directly.
-
 use radio_face::{
     Action, Button, Controller, Fault, HostSnapshot, InputEvent, InputProfile, LocalStatus,
     PressClassifier, Screen, Surface, Text, WakeSource,
@@ -10,7 +8,6 @@ fn host() -> HostSnapshot {
     input::host_from_json(include_str!("../fixtures/receipts-host.json")).unwrap()
 }
 
-/// Steps the mirror and a bare controller in lockstep; returns the screens seen.
 fn lockstep(
     profile: InputProfile,
     local: LocalStatus,
@@ -48,17 +45,17 @@ fn lockstep(
 
 const TWO_BUTTON: &[&str] = &[
     "a-short", "a-short", "a-short", "a-short", "a-short", "a-short", "a-short", "b-short",
-    "a-long", "a-short", // verify, then any key returns
-    "chord", "a-short", "a-short", "b-short", // menu → verify
-    "b-short", // leave verify
-    "chord", "b-short", "b-short", // brightness twice
-    "a-short", "b-short", // detail
-    "b-long",  // close menu
-    "chord", "a-short", "a-short", "a-short", "b-short", // display off
-    "a-short", // wake, consumed
-    "b-long", "chord", // off, wake
-    "chord", "a-short", "a-short", "a-short", "a-short", "b-short", // reboot
-    "chord", "a-short", "a-short", "a-short", "a-short", "a-short", "b-short", // back
+    "a-long", "a-short",
+    "chord", "a-short", "a-short", "b-short",
+    "b-short",
+    "chord", "b-short", "b-short",
+    "a-short", "b-short",
+    "b-long",
+    "chord", "a-short", "a-short", "a-short", "b-short",
+    "a-short",
+    "b-long", "chord",
+    "chord", "a-short", "a-short", "a-short", "a-short", "b-short",
+    "chord", "a-short", "a-short", "a-short", "a-short", "a-short", "b-short",
 ];
 
 #[test]
@@ -88,12 +85,12 @@ fn two_button_sequence_with_host_matches_the_controller() {
 #[test]
 fn one_button_sequence_without_host_matches_the_controller() {
     let script = [
-        "a-short", "a-short", "a-short", "a-short", "a-short", // four pages wrap
-        "a-long", "a-short", "a-long", // menu, detail
-        "a-long", "a-short", "a-short", "a-long",  // menu, display off
-        "a-short", // wake
-        "a-long", "a-short", "a-short", "a-short", "a-long", // back
-        "b-short", "b-long", "chord", // not on a one-button board
+        "a-short", "a-short", "a-short", "a-short", "a-short",
+        "a-long", "a-short", "a-long",
+        "a-long", "a-short", "a-short", "a-long",
+        "a-short",
+        "a-long", "a-short", "a-short", "a-short", "a-long",
+        "b-short", "b-long", "chord",
     ];
     let seen = lockstep(
         InputProfile::OneButton,
@@ -139,21 +136,21 @@ fn raw_edges_go_through_the_firmware_classifier() {
     let mut controller = Controller::default();
     let edges = [
         (Button::A, true, 0),
-        (Button::A, false, 100), // short
+        (Button::A, false, 100),
         (Button::B, true, 200),
-        (Button::B, false, 300), // short
+        (Button::B, false, 300),
         (Button::A, true, 1_000),
-        (Button::A, false, 1_700), // long: verify
+        (Button::A, false, 1_700),
         (Button::B, true, 2_000),
-        (Button::B, false, 2_050), // leave
+        (Button::B, false, 2_050),
         (Button::A, true, 3_000),
-        (Button::B, true, 3_010), // chord ...
+        (Button::B, true, 3_010),
         (Button::A, false, 4_000),
-        (Button::B, false, 4_010), // ... menu
+        (Button::B, false, 4_010),
         (Button::A, true, 5_000),
         (Button::A, false, 5_100),
         (Button::B, true, 6_000),
-        (Button::B, false, 6_700), // long: close menu
+        (Button::B, false, 6_700),
     ];
     let mut events = Vec::new();
     for (button, pressed, now) in edges {

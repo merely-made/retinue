@@ -1,5 +1,3 @@
-//! The controller's internal steps: pauses, transitions, deadlines and checks.
-
 use super::{
     Controller, ControllerError, ControllerState, CoverageEvidence, CoveragePolicy, Excursion,
     InterruptionPolicy, PauseOutcome, PersonalityId, ReturnReason, StopCapability, Transition,

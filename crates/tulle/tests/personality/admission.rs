@@ -1,5 +1,3 @@
-//! Excursion admission: pins, deferral bounds, session loss, and configuration.
-
 use tulle::personality::{
     Acknowledgement, Controller, ControllerConfig, ControllerError, ControllerEvent,
     ControllerState, CoverageEvidence, CoveragePolicy, Excursion, InstalledPersonalitySet,

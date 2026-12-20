@@ -1,20 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! A sited station's readings key (station route plan, SR2, D4).
-//!
-//! One Personae child per station, for signing the readings the station
-//! records and nothing else. The master's attestation of that child travels
-//! beside each reading, so whoever knows the owner's wallet key can check
-//! that a signing key belongs to this station without holding any secret.
-//!
-//! It is no part of the station's credential (D6): djinn releases it in a
-//! call of its own, so a grant that does not reach the readings namespace
-//! costs the station its route and nothing else.
-
 use std::fmt;
 use std::sync::Arc;
 
@@ -23,16 +6,12 @@ use p2panda_core::cbor::{decode_cbor_strict, encode_cbor};
 use personae::carry::DeviceId;
 use personae::{IdentityError, IdentityProvider};
 
-/// The wallet namespace readings keys are derived under.
 pub(crate) const READINGS_NAMESPACE: &str = "mere/signalman/station-readings/v1/";
 
-/// The salt of the readings key of the station with this device id.
 pub(crate) fn readings_salt(device_id: DeviceId) -> Vec<u8> {
     [READINGS_NAMESPACE.as_bytes(), device_id.as_uuid().as_bytes()].concat()
 }
 
-/// Signs the readings one station records, where `keys` holds the key: in
-/// djinn for a real station (dramatis persona document D106).
 #[derive(Clone)]
 pub struct SitedStationReadingSigner {
     device_id: DeviceId,
@@ -51,12 +30,6 @@ impl fmt::Debug for SitedStationReadingSigner {
 }
 
 impl SitedStationReadingSigner {
-    /// The readings key of station `device_id`, from a provider holding it:
-    /// what [`crate::DjinnStationAuthority::readings_keys`] returns, or a
-    /// wallet in tests.
-    ///
-    /// # Errors
-    /// When the provider does not hold that key or cannot attest it.
     pub fn derive(
         provider: Arc<dyn IdentityProvider>,
         device_id: DeviceId,
@@ -70,28 +43,18 @@ impl SitedStationReadingSigner {
         })
     }
 
-    /// The station this key signs for.
     pub const fn device_id(&self) -> DeviceId {
         self.device_id
     }
 
-    /// The Ed25519 public key its signatures verify against.
     pub fn public_key(&self) -> [u8; 32] {
         self.public_key
     }
 
-    /// The master's attestation of this key, as it travels beside a reading.
-    ///
-    /// # Errors
-    /// When the attestation cannot be encoded.
     pub fn attestation(&self) -> Result<Vec<u8>, ReadingKeyError> {
         encode_cbor(&self.attestation).map_err(|_| ReadingKeyError::Malformed)
     }
 
-    /// An Ed25519 signature over exactly `message`.
-    ///
-    /// # Errors
-    /// When the key's holder refuses or signs with another key.
     pub fn sign(&self, message: &[u8]) -> Result<[u8; 64], IdentityError> {
         let (key, signature) = self.keys.sign_derived(&readings_salt(self.device_id), message)?;
         if key != self.public_key {
@@ -103,17 +66,11 @@ impl SitedStationReadingSigner {
     }
 }
 
-/// Why a key is not the readings key of the station it was offered for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReadingKeyError {
-    /// The attestation is not one strictly encoded item.
     Malformed,
-    /// The attestation does not hold for this station's readings key; the
-    /// fault says which step of the check failed.
     InvalidAttestation(CheckFault),
-    /// The attestation is by another wallet.
     IssuerMismatch,
-    /// The attestation is of another key.
     KeyMismatch,
 }
 
@@ -132,13 +89,6 @@ impl fmt::Display for ReadingKeyError {
 
 impl std::error::Error for ReadingKeyError {}
 
-/// Checks that `key` is the readings key of station `device_id` under the
-/// wallet whose public key is `issuer`, from the attestation carried beside a
-/// signed reading. It does not check any reading's signature.
-///
-/// # Errors
-/// When the attestation is malformed, does not hold for that station's
-/// readings key, is by another wallet, or is of another key.
 pub fn verify_reading_key(
     attestation: &[u8],
     key: &[u8; 32],
@@ -173,7 +123,6 @@ mod tests {
     use crate::SitedStationCredential;
     use crate::authority::{declaration, station_salts};
 
-    /// The glue a station's host writes: the readings key as a route's signer.
     struct Signer(SitedStationReadingSigner);
 
     impl ReadingSigner for Signer {
@@ -223,13 +172,11 @@ mod tests {
         assert_eq!(signed.open().unwrap(), ("home".to_string(), reading));
         assert_eq!(signed.key, readings(0x5a, device_id).public_key());
         let issuer = issuer(0x5a);
-        // The credential names the same wallet a verifier checks against.
         let credential =
             SitedStationCredential::derive_for_device(Arc::new(wallet(0x5a)), device_id).unwrap();
         assert_eq!(credential.issuer_public_key(), issuer);
         verify_reading_key(&signed.attestation, &signed.key, issuer, device_id).unwrap();
 
-        // The same proof offered for another station, wallet or key.
         assert!(matches!(
             verify_reading_key(&signed.attestation, &signed.key, issuer, DeviceId::new()),
             Err(ReadingKeyError::InvalidAttestation(_))
@@ -264,8 +211,6 @@ mod tests {
         assert_ne!(key, readings(0x5a, DeviceId::new()).public_key());
         assert_eq!(first.device_id(), device_id);
 
-        // Its namespace is declared, and no salt of the station's one release
-        // falls under it: opening a station never asks for the readings key.
         let salt = readings_salt(device_id);
         assert!(salt.starts_with(READINGS_NAMESPACE.as_bytes()));
         let declared = SaltUse::wallet(SaltPattern::Prefix(READINGS_NAMESPACE.into()));

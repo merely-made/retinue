@@ -1,14 +1,3 @@
-//! Qualified vendor releases fetched on demand and verified against the tracked manifest.
-//!
-//! The repository pins each release's length and sha256 (protocol_parity D5); neither vendor
-//! signs its files, so the pinned hash is what vouches for them, and a file replaced upstream
-//! is refused. Bytes are fetched only when an owner asks to install, never at catalog load.
-//!
-//! A fetch is hashed while it is read, capped at the declared length, written under a
-//! temporary name and renamed into the cache only after it verifies. The cache is keyed by
-//! sha256, and a cached file is verified again before every use. The HTTPS client sits behind
-//! [`Fetch`], so tests and embedders supply their own.
-
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -19,16 +8,12 @@ use crate::package::{
     FlashPackage, FlashPackageManifest, PackageError, PackagePart, PartSource, sha256_hex,
 };
 
-/// One response to an https GET.
 pub struct FetchResponse {
-    /// The URL that answered, after any redirects. It must still be https.
     pub final_url: String,
-    /// The length the server declared, when it declared one.
     pub content_length: Option<u64>,
     pub body: Box<dyn Read>,
 }
 
-/// An HTTPS client. Implementations follow redirects only to https URLs.
 pub trait Fetch: Send + Sync {
     fn get(&self, url: &str) -> Result<FetchResponse, io::Error>;
 }
@@ -67,7 +52,6 @@ pub enum DownloadError {
     Package(#[from] PackageError),
 }
 
-/// Where downloaded releases are kept: `<root>/<sha256>/<file name>`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FirmwareCache {
     root: PathBuf,
@@ -78,7 +62,6 @@ impl FirmwareCache {
         Self { root: root.into() }
     }
 
-    /// An explicit override or the current user's platform cache directory.
     pub fn default_dir() -> PathBuf {
         if let Some(path) = std::env::var_os("SIGNALMAN_FIRMWARE_CACHE") {
             return path.into();
@@ -93,7 +76,6 @@ impl FirmwareCache {
         &self.root
     }
 
-    /// The cached file for a downloaded part.
     pub fn entry_path(&self, part: &PackagePart) -> Result<PathBuf, DownloadError> {
         let url = download_url(part)?;
         if part.sha256.len() != 64 || !part.sha256.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -107,7 +89,6 @@ impl FirmwareCache {
             .join(file_name(url)))
     }
 
-    /// The verified cached bytes, if present. A cached file that no longer verifies is deleted.
     pub fn cached(&self, part: &PackagePart) -> Result<Option<(PathBuf, Vec<u8>)>, DownloadError> {
         let entry = self.entry_path(part)?;
         let path = match cache_directory::entry(&self.root, &entry, false) {
@@ -141,7 +122,6 @@ impl FirmwareCache {
         }
     }
 
-    /// The cached bytes, or a fresh fetch when `fetcher` is given. Never fetches otherwise.
     pub fn obtain(
         &self,
         part: &PackagePart,
@@ -158,7 +138,6 @@ impl FirmwareCache {
         }
     }
 
-    /// Fetch, verify and cache one downloaded part. Nothing is left in the cache on refusal.
     pub fn fetch(
         &self,
         part: &PackagePart,
@@ -186,8 +165,6 @@ impl FirmwareCache {
         Ok((path, bytes))
     }
 
-    /// Keep bytes a person qualified by hand under `<sha256 of bytes>/<url's file name>`.
-    /// Nothing trusts the entry for that: every load verifies it against a manifest again.
     pub fn insert(&self, url: &str, bytes: &[u8]) -> Result<PathBuf, DownloadError> {
         if !crate::package::is_download_url(url) {
             return Err(DownloadError::NotHttps { url: url.into() });
@@ -206,7 +183,6 @@ impl FirmwareCache {
     }
 }
 
-/// Bytes read from one fetch, with their sha256, never more than `limit`.
 #[derive(Debug)]
 pub struct Fetched {
     pub final_url: String,
@@ -214,7 +190,6 @@ pub struct Fetched {
     pub sha256: String,
 }
 
-/// GET `url` over https only, hashing while reading and refusing a body longer than `limit`.
 pub fn fetch_capped(fetcher: &dyn Fetch, url: &str, limit: u64) -> Result<Fetched, DownloadError> {
     if !url.starts_with("https://") {
         return Err(DownloadError::NotHttps { url: url.into() });
@@ -265,9 +240,6 @@ pub fn fetch_capped(fetcher: &dyn Fetch, url: &str, limit: u64) -> Result<Fetche
     })
 }
 
-/// Load a package, reading local parts beside the manifest and downloaded parts through the
-/// cache. The whole package then verifies exactly as a local one does (length, sha256, layout);
-/// if it does not, its downloaded parts are removed from the cache.
 pub fn load_package(
     manifest_path: impl AsRef<Path>,
     cache: &FirmwareCache,
@@ -304,12 +276,10 @@ fn download_url(part: &PackagePart) -> Result<&str, DownloadError> {
     }
 }
 
-/// A validated download URL's last segment, which validation restricts to a plain name.
 fn file_name(url: &str) -> &str {
     url.rsplit('/').next().unwrap_or(url)
 }
 
-/// Write under a temporary name beside `path`, then rename into place.
 fn store(path: &Path, bytes: &[u8]) -> Result<(), DownloadError> {
     let directory = path
         .parent()

@@ -1,11 +1,7 @@
-//! Configurable stamp policy for the executor-neutral node.
-
 use super::Node;
 use crate::network_stamp::{self, NetworkStampPolicy};
 use crate::stamp::{StampCost, detached_valid};
 
-/// Bounded synchronous work for a default Node link attempt. Hosts may raise or
-/// lower it through NetworkStampPolicy and supply a clock-aware cancellation check.
 pub const DEFAULT_LINK_STAMP_ATTEMPTS: u64 = 65_536;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,16 +30,11 @@ impl<const PEERS: usize, const ACTIONS: usize, const LINKS: usize, const ROUTES:
         self.stamp_policy
     }
 
-    /// Set instance stamp policy. The shell provisions a destination stamp separately.
-    /// Mining in this clock-free layer is bounded by attempts; a host that needs a wall
-    /// clock timeout should mine with the cancellable network_stamp helpers instead.
     pub fn set_network_stamp_policy(&mut self, policy: NetworkStampPolicy) {
         self.stamp_policy = policy;
         self.retry_announce();
     }
 
-    /// Install a precomputed destination stamp only if it meets the configured target.
-    /// This lets constrained nodes use an externally mined public stamp.
     pub fn set_destination_stamp(&mut self, stamp: [u8; network_stamp::STAMP_LEN]) -> bool {
         if !detached_valid(
             &self.destination_stamp_material(),
@@ -111,8 +102,6 @@ impl<const PEERS: usize, const ACTIONS: usize, const LINKS: usize, const ROUTES:
             required,
             self.stamp_policy.max_attempts,
             |out| {
-                // The caller supplies a fresh unpredictable seed per attempt. Derive each
-                // candidate from that secret, with a domain and a non-repeating ordinal.
                 use sha2::{Digest, Sha256};
                 counter += 1;
                 let candidate = Sha256::new()

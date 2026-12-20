@@ -1,11 +1,6 @@
-//! Multi-segment Resources and requests sent as Resources, through the Endpoint API.
-
 use super::*;
 use retinue::resource::MAX_SEGMENT_SIZE;
 
-/// A Resource past one segment goes as two, each proved before the next is advertised.
-/// The first segment's proof is dropped, so the publisher recovers it from the kept proof
-/// with a cache request before the second segment can begin.
 #[tokio::test]
 async fn a_two_segment_resource_survives_a_lost_segment_proof() {
     let server_id = PrivateIdentity::from_secret_bytes(&[0x81; 64]);
@@ -46,7 +41,6 @@ async fn a_two_segment_resource_survives_a_lost_segment_proof() {
     assert!(cache_requests.load(Ordering::Acquire) >= 1);
 }
 
-/// A total past the receiver's cap is refused at the first segment's advertisement.
 #[tokio::test]
 async fn a_resource_past_the_size_cap_is_refused() {
     let server_id = PrivateIdentity::from_secret_bytes(&[0x83; 64]);
@@ -82,9 +76,6 @@ async fn a_resource_past_the_size_cap_is_refused() {
     assert_eq!(receiver.await.unwrap(), std::io::ErrorKind::InvalidData);
 }
 
-/// Requests and responses past one packet travel as Resources, the request named by its
-/// packed form's hash; one past the responder's `max_request_size` is rejected and the
-/// responder goes on to the next.
 #[tokio::test]
 async fn large_requests_and_responses_travel_as_resources() {
     tokio::time::timeout(Duration::from_secs(60), async {
@@ -108,7 +99,6 @@ async fn large_requests_and_responses_travel_as_resources() {
             let mut accepted = server.accept_resource().await.unwrap();
             accepted.session.set_config(quick(Duration::from_secs(30)));
             accepted.session.set_max_request_size(Some(4096));
-            // The oversized request is rejected unseen; the next one is served.
             let request = accepted.session.receive_request().await.unwrap();
             assert_eq!(request.request_id, expected_id);
             let echo = [request.request.data.as_slice(); 2].concat();
@@ -139,8 +129,6 @@ async fn large_requests_and_responses_travel_as_resources() {
     .expect("the exchange completes");
 }
 
-/// A request packet past the responder's `max_request_size` is ignored, as RNS ignores it
-/// (`Link.py` 999-1000), and the responder goes on to the next.
 #[tokio::test]
 async fn a_request_packet_past_max_request_size_is_ignored() {
     tokio::time::timeout(Duration::from_secs(30), async {

@@ -1,4 +1,3 @@
-//! Independent stock RNS 1.6.0 wire observations. No private material is retained.
 use retinue::announce::{self, AnnounceBlob};
 use retinue::network_stamp::{self, NetworkStamp};
 use retinue::packet::Packet;

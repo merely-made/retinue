@@ -1,9 +1,3 @@
-//! Signalman's durable message vocabulary.
-//!
-//! Transport reports facts; this module turns them into an append-only log and
-//! a deterministic read model. It deliberately does not own persistence or a
-//! contact book. Those are host adapters around this authority.
-
 mod book;
 mod content;
 mod error;

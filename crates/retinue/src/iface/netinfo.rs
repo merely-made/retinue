@@ -1,6 +1,3 @@
-//! Host interfaces and their addresses, as RNS's `netinfo` lists them for AutoInterface and
-//! the UDP `device` option (`netinfo.py` 57-79, 191-232).
-
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -12,24 +9,17 @@ use nix::net::if_::{InterfaceFlags, if_nametoindex};
 
 use crate::auto::descope;
 
-/// One host interface, with every address `getifaddrs` reported for it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NetIf {
     pub name: String,
-    /// From `if_nametoindex`: on macOS the scope in a `getifaddrs` link-local is not reliable
-    /// (`AutoInterface.py` 95-101).
     pub index: u32,
     pub up: bool,
     pub multicast: bool,
-    /// IPv4 addresses with their prefix length, in report order.
     pub v4: Vec<(Ipv4Addr, u8)>,
-    /// `fe80::` addresses with any KAME scope cleared ([`descope`]), in report order.
     pub link_local: Vec<Ipv6Addr>,
 }
 
 impl NetIf {
-    /// The subnet broadcast of the first IPv4 address, computed from its prefix as stock
-    /// does rather than read from `ifa_broadaddr` (`netinfo.py` 64-71; `UDPInterface.py` 50-54).
     pub fn broadcast_v4(&self) -> Option<Ipv4Addr> {
         let &(addr, prefix) = self.v4.first()?;
         let host = u32::MAX.checked_shr(u32::from(prefix)).unwrap_or(0);
@@ -37,8 +27,6 @@ impl NetIf {
     }
 }
 
-/// Every interface with at least one entry, in first-report order (`netinfo.py` 198-232).
-/// An interface whose index cannot be resolved is left out: nothing can bind to it.
 pub fn interfaces() -> io::Result<Vec<NetIf>> {
     let mut out: Vec<NetIf> = Vec::new();
     for entry in getifaddrs().map_err(io::Error::from)? {
@@ -73,17 +61,13 @@ pub fn interfaces() -> io::Result<Vec<NetIf>> {
     Ok(out)
 }
 
-/// A device's index and its first address of each family, in report order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeviceAddrs {
     pub index: u32,
     pub v4: Option<Ipv4Addr>,
-    /// Descoped if link-local; `index` is its scope.
     pub v6: Option<Ipv6Addr>,
 }
 
-/// What RNS reads from `ifaddresses(name)` for a listener's `device` (`TCPInterface.py`
-/// 469-487); `None` if the host has no such interface.
 pub fn first_addresses(name: &str) -> io::Result<Option<DeviceAddrs>> {
     let Ok(index) = if_nametoindex(name) else {
         return Ok(None);
@@ -106,7 +90,6 @@ pub fn first_addresses(name: &str) -> io::Result<Option<DeviceAddrs>> {
     Ok(Some(found))
 }
 
-/// The interface called `name`, if the host has one.
 pub fn find(name: &str) -> io::Result<Option<NetIf>> {
     Ok(interfaces()?.into_iter().find(|i| i.name == name))
 }

@@ -1,4 +1,12 @@
-"""Census a flaky live gate by FAILURE MODE rather than by rate.
+from __future__ import annotations
+
+import collections
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+USAGE_TEXT = """Census a flaky live gate by FAILURE MODE rather than by rate.
 
 Counting is the expensive instrument. Separating a 13% failure rate from a 7% one
 needs roughly 390 runs per arm, so a 30-run block cannot say anything at all -- and
@@ -23,26 +31,13 @@ Usage:
 Writes exemplar logs to `census/mode<N>.log`, numbered to match the printed table.
 """
 
-from __future__ import annotations
-
-import collections
-import re
-import subprocess
-import sys
-from pathlib import Path
-
 HERE = Path(__file__).resolve().parent
 CENSUS = HERE / "census"
 
-# The venv the gates themselves run under; see this directory's README.
 VENV = HERE / ".venv" / "Scripts" / "python.exe"
 if not VENV.exists():
     VENV = HERE / ".venv" / "bin" / "python"
 
-# Signals worth carrying into a fingerprint. Gate-agnostic: every live gate prints
-# verdict lines, and the rest are conditions any of them can hit. Add sparingly --
-# a signal that varies run to run without meaning anything splits one mode into
-# many and hides the grouping this tool exists to produce.
 SIGNALS = [
     ("done", re.compile(r"DONE ([\w= ]+)")),
     ("traceback", re.compile(r"Traceback")),
@@ -52,15 +47,8 @@ SIGNALS = [
     ("link_estab", re.compile(r"ESTABLISHED|LINK_ACCEPTED")),
 ]
 
-# Every "some label: PASS|FAIL" line a gate prints, in order. These are the gate's
-# own done-conditions, so they discriminate modes better than anything hand-picked.
 VERDICT = re.compile(r"^\s*([A-Za-z0-9 /_>-]+?):\s+(PASS|FAIL)\s*$", re.MULTILINE)
 
-# A run that died building is not a run of the gate. Gates launch retinue through
-# `cargo run --example`, and a shared target directory under heavy parallelism
-# manufactures failures outright -- stale rlibs, "found possibly newer version of
-# crate" -- that have nothing to do with the protocol. Classifying one of those as
-# a failure mode poisons the census, so they are discarded and counted separately.
 BUILD_FAILURE = re.compile(
     r"error\[E\d+\]|could not compile|found possibly newer version|"
     r"failed to run custom build|error: linking with|no such subcommand",
@@ -68,19 +56,6 @@ BUILD_FAILURE = re.compile(
 
 
 def concurrent_builders() -> str:
-    """Rough build load at census time.
-
-    Every gate here is timing-sensitive localhost networking, so a census taken on
-    a contended box measures the box as much as the gate. Recorded rather than
-    corrected: this number belongs beside any rate the tool prints, and a rate
-    measured under load must not be compared against one measured idle. Measured
-    2026-08-23 during the RNS 1.5.0 re-pin: 54 rustc and 14 cargo on 16 cores.
-    """
-    # A bare `tasklist` dumps the whole process table and TIMES OUT on this box
-    # (measured 2026-08-24: over 20s, so the first version of this function
-    # silently recorded "unknown" for every census). Ask for one image name at a
-    # time instead: ~11s filtered, ~6s through PowerShell. Slow either way, which
-    # is why it runs twice per census and not per run.
     def count(image: str) -> int | None:
         try:
             r = subprocess.run(
@@ -115,7 +90,7 @@ def fingerprint(log: str) -> tuple[str, ...]:
 
 def main() -> int:
     if len(sys.argv) < 2:
-        print(__doc__)
+        print(USAGE_TEXT)
         return 2
     gate = sys.argv[1]
     runs = int(sys.argv[2]) if len(sys.argv) > 2 else 120
@@ -167,8 +142,6 @@ def main() -> int:
         print(f"\nNo failures in {runs} runs. Bounded under {100.0 * 3 / runs:.1f}%"
               f" (rule of three, 95% confidence).")
     for n, (key, hits) in enumerate(ranked, start=1):
-        # Numbered to match the exemplar file, which is written here rather than
-        # at capture time so the two orderings cannot drift apart.
         (CENSUS / f"mode{n}.log").write_text(exemplar[key], encoding="utf-8")
         print(f"\nMODE {n}  x{len(hits)}   runs {hits}   (exemplar: census/mode{n}.log)")
         for part in key:

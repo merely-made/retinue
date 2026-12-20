@@ -1,5 +1,3 @@
-//! Node lanes: serve client links (fetches and submissions), and announce the node.
-
 use std::io;
 
 use retinue::destination::DestinationName;
@@ -23,49 +21,31 @@ use super::{
 };
 use crate::announce::delivery_destination;
 
-/// `[0xf5]` packed: the invalid-stamp signal a node sends on a link (`LXMRouter.py` 2327).
 const INVALID_STAMP_SIGNAL: [u8; 3] = [0x91, 0xcc, ERROR_INVALID_STAMP];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReceivedPropagationBatch {
-    /// The transfer, holding only the entries whose stamps passed.
     pub batch: PropagationBatch,
     pub mode: PayloadMode,
     pub interface: InterfaceId,
     pub packed_batch: Vec<u8>,
-    /// Entries refused for a stamp under the node's floor, or too short to hold one.
     pub rejected: usize,
     pub stored: StoreReceipt,
 }
 
-/// What one client link did on the node.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ServedFetch {
-    /// The identity the client proved, once it fetched.
     pub owner: Option<Identity>,
-    /// The last offer.
     pub offered: Vec<[u8; 32]>,
-    /// The messages the last response that was asked for any carried, in order.
     pub served: Vec<[u8; 32]>,
-    /// Messages served over the whole link.
     pub served_total: usize,
     pub acknowledged: usize,
-    /// How the last offer crossed the node's Retinue link.
     pub offer_mode: Option<PayloadMode>,
-    /// How the last message response crossed, or `None` when none was asked for. This
-    /// is a node-side carriage fact, not an inferred size tier.
     pub message_mode: Option<PayloadMode>,
-    /// Submissions on the same link.
     pub stored: StoreReceipt,
     pub rejected: usize,
 }
 
-/// Serve one client link as a stock node does (`LXMRouter.py` 1488-1560, 2303-2329): answer
-/// each `/get`, store submissions that arrive on the same link, until the link closes or
-/// stays silent for the policy's `link_idle`. A submission with a stamp under the floor
-/// ends the link: a packet is answered with 0xf5 first, and the identified sender of a
-/// Resource is throttled. A packet whose message the store refuses as too large is not
-/// proven, so its sender retries rather than counting it sent.
 pub async fn serve_fetch(
     endpoint: &Endpoint,
     accepted: AcceptedResource,
@@ -75,8 +55,6 @@ pub async fn serve_fetch(
     Ok(serve(endpoint, accepted, node, &clock, false).await?.0)
 }
 
-/// Serve a client link until its first submission, and return that submission. Requests
-/// before it are answered as [`serve_fetch`] answers them.
 pub async fn receive_submission(
     endpoint: &Endpoint,
     accepted: AcceptedResource,
@@ -139,10 +117,6 @@ fn is_end(error: &io::Error) -> bool {
     )
 }
 
-/// Decode, police and store one submission (`LXMRouter.py` 2303-2329, 2451-2523). Stock's
-/// packet path takes any number of entries and throttles no one; its Resource path takes
-/// one entry from a sender that is not a peer, and throttles an identified sender of a bad
-/// stamp.
 async fn admit(
     session: &ResourceSession,
     node: &PropagationNode,
@@ -151,14 +125,12 @@ async fn admit(
     clock: &(dyn Fn() -> f64 + Sync),
 ) -> Result<ReceivedPropagationBatch, PropagationError> {
     let resource = mode == PayloadMode::Resource;
-    // A packet is bounded by the link; only a Resource is held to the transfer ceiling.
     let max_bytes = if resource {
         node.policy().max_transfer_bytes
     } else {
         DEFAULT_MAX_PROPAGATION_BATCH_BYTES
     };
     let (mut batch, undecodable) = decode_submission(&packed_batch, max_bytes)?;
-    // This node has no peers, so every sender is a client.
     if resource && batch.entries.len() + undecodable > 1 {
         return Err(PropagationError::UnpeeredBatch);
     }
@@ -187,9 +159,6 @@ async fn admit(
     })
 }
 
-/// Decode `[timebase, [entry, ...]]`, counting an entry too short to hold a message and
-/// its stamp as invalid, as stock's validator does (`LXStamper.py` 84-96), rather than
-/// failing the transfer.
 fn decode_submission(
     packed: &[u8],
     max_bytes: usize,
@@ -203,7 +172,6 @@ fn decode_submission(
     let [transfer_time, Value::Array(packed_entries)] = parts.as_slice() else {
         return Err(PropagationError::InvalidBatch);
     };
-    // Any finite number, as for a client's batch (`LXMRouter.py` 2410).
     let transfer_time = number(transfer_time).map_err(|_| PropagationError::InvalidTransferTime)?;
     if packed_entries.len() > DEFAULT_MAX_PROPAGATION_ENTRIES {
         return Err(PropagationError::TooManyEntries);
@@ -226,8 +194,6 @@ fn decode_submission(
     Ok((batch, undecodable))
 }
 
-/// Answer one request. A request on another path goes unanswered, as RNS ignores a path
-/// with no handler; a malformed `/get` is answered with nil, as stock's handler is.
 async fn answer(
     session: &mut ResourceSession,
     node: &PropagationNode,
@@ -238,7 +204,6 @@ async fn answer(
     let Ok(data) = decode_fetch_request(&request.packed) else {
         return Ok(());
     };
-    // Which mode this response reports: the offer's, or the messages'.
     let mut carries = None;
     let response = match (request.peer, decode_get_request(&data)) {
         (None, _) => Value::from(ERROR_NO_IDENTITY),
@@ -274,9 +239,6 @@ fn add(total: &mut StoreReceipt, more: &StoreReceipt) {
     total.evicted += more.evicted;
 }
 
-/// Register the node's destination and announce it. Path responses rebuild the app data
-/// with the timebase of the moment (`LXMRouter.py` 193, 332-346); `announce.unix_time` is
-/// not used.
 pub fn register_propagation(
     endpoint: &Endpoint,
     announce: &PropagationAnnounce,
@@ -289,15 +251,12 @@ pub fn register_propagation(
     Ok(destination)
 }
 
-/// Announce the node with the timebase set to now, and make `announce` what later path
-/// responses carry, as stock re-reads its state at each announce.
 pub fn announce_propagation(
     endpoint: &Endpoint,
     announce: &PropagationAnnounce,
 ) -> Result<(), PropagationError> {
     let name = propagation_name();
     let app_data = announce_at(announce, unix_now())?;
-    // An unregistered node has no path responses to keep current.
     let _ = install_app_data(endpoint, &name, announce);
     endpoint.announce(&name, &app_data);
     Ok(())
@@ -320,7 +279,6 @@ fn install_app_data(
     announce: &PropagationAnnounce,
 ) -> Result<(), PropagationError> {
     let announce = announce.clone();
-    // `announce` encoded once already, so this cannot fail.
     endpoint.set_app_data_source(name, move |seconds| {
         announce_at(&announce, seconds).unwrap_or_default()
     })?;

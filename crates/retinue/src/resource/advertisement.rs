@@ -1,5 +1,3 @@
-//! The resource advertisement and its msgpack codec.
-
 use alloc::vec::Vec;
 
 use super::map_codec::{MapReader, MapWriter};
@@ -9,11 +7,6 @@ use super::{
 };
 use crate::{Error, Result};
 
-/// Build an advertisement for a transfer.
-///
-/// `token` is the sealed (and possibly compressed) transfer blob; `data` is the original
-/// uncompressed payload. `compressed` sets the compression flag. This computes the hashes,
-/// splits the token into parts, and returns the advertisement plus the parts to send.
 pub fn advertise(
     data: &[u8],
     token: &[u8],
@@ -42,35 +35,22 @@ pub fn advertise(
     (adv, parts)
 }
 
-/// A resource transfer advertisement. Every field round-trips exactly.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Advertisement {
-    /// `t`: size on the wire after compression.
     pub transfer_size: u64,
-    /// `d`: uncompressed data size.
     pub data_size: u64,
-    /// `n`: number of parts.
     pub parts: u64,
-    /// `h`: the resource hash.
     pub resource_hash: Vec<u8>,
-    /// `o`: the hash of the uncompressed data.
     pub original_hash: Vec<u8>,
-    /// `r`: a random hash for uniqueness.
     pub random_hash: Vec<u8>,
-    /// `f`: flags.
     pub flags: u64,
-    /// `m`: the hashmap, `MAPHASH_LEN` bytes per part.
     pub hashmap: Vec<u8>,
-    /// `i`: this segment's 1-based index.
     pub i: i64,
-    /// `l`: the resource's segment count.
     pub l: i64,
-    /// `q`: the request id a request or response Resource carries, or nil.
     pub q: Option<Vec<u8>>,
 }
 
 impl Advertisement {
-    /// Parse an advertisement from its msgpack map.
     pub fn parse(bytes: &[u8]) -> Result<Self> {
         let mut r = MapReader::new(bytes);
         let n = r.map_header()?;
@@ -120,7 +100,6 @@ impl Advertisement {
         })
     }
 
-    /// Serialise to the msgpack map, in RNS's key order.
     pub fn pack(&self) -> Vec<u8> {
         let mut w = MapWriter::new(11);
         w.str_key(b't');
@@ -151,12 +130,10 @@ impl Advertisement {
         w.finish()
     }
 
-    /// The number of parts named in the hashmap.
     pub fn hashmap_parts(&self) -> usize {
         self.hashmap.len() / MAPHASH_LEN
     }
 
-    /// Whether the data is preceded by metadata ([`FLAG_METADATA`]).
     pub fn has_metadata(&self) -> bool {
         self.flags & FLAG_METADATA != 0
     }

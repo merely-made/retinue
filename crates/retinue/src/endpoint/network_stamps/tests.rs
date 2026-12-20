@@ -188,8 +188,6 @@ impl DestinationStampStore for Arc<MemoryStore> {
     }
 }
 
-/// The default policy stamps; the destination stamp has no wall-clock budget, is
-/// stored once mined, and is reused after a restart without mining or rewriting.
 #[tokio::test]
 async fn a_destination_stamp_is_mined_once_stored_and_reused_after_restart() {
     let store = Arc::new(MemoryStore::default());

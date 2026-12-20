@@ -1,10 +1,3 @@
-//! Structural analysis of a real captured Meshtastic-compatible config stream.
-//!
-//! Proves the stock-companion protobuf reader parses genuine device output, and
-//! records the *structure* the device emits — the field numbers and wire types present in the
-//! FromRadio stream. Named application behavior is reconstructed separately through documented
-//! radio-bench experiments (see capture/PROVENANCE.md).
-
 use std::collections::BTreeMap;
 
 use signalman::radio_comms::companion::protobuf::{Reader, Value};
@@ -16,7 +9,6 @@ fn fixture_frames() -> Vec<Vec<u8>> {
 fn load_frames(name: &str) -> Vec<Vec<u8>> {
     let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
     let text = std::fs::read_to_string(path).unwrap();
-    // Tiny hand parse of the "frames": ["hex", ...] array (no serde dep in this crate).
     let start = text.find("\"frames\"").unwrap();
     let arr = &text[start..];
     arr.split('"')
@@ -31,9 +23,6 @@ fn load_frames(name: &str) -> Vec<Vec<u8>> {
         .collect()
 }
 
-/// Every FromRadio frame parses as a single-field protobuf message (a oneof payload_variant):
-/// one top-level field whose number selects which variant it carries. Most variants are nested
-/// messages (a config/info blob); a few are scalars (e.g. an id), which is itself observable.
 #[test]
 fn every_frame_is_a_single_field_oneof() {
     let frames = fixture_frames();
@@ -56,8 +45,6 @@ fn every_frame_is_a_single_field_oneof() {
     assert!(nested > 0 && scalar > 0, "a config stream has both kinds");
 }
 
-/// Summarize which top-level variant numbers appear and how often. This is the shape of the
-/// config stream as an observable fact; it names nothing.
 #[test]
 fn summarize_variant_numbers_present() {
     let frames = fixture_frames();
@@ -71,29 +58,22 @@ fn summarize_variant_numbers_present() {
     for (num, count) in &counts {
         println!("  field {num}: {count} frame(s)");
     }
-    // A config stream carries several distinct variants and ends with a completion marker,
-    // so more than one distinct top-level number must appear.
     assert!(
         counts.len() >= 3,
         "expected several distinct config variants"
     );
 
-    // The nested payloads must themselves be well-formed protobuf (they parse structurally).
     for frame in &frames {
         let Some(top) = Reader::new(frame).next() else {
             continue;
         };
         if let Value::Len(inner) = top.value {
-            // Descending must not panic and must consume cleanly for at least one field.
             let inner_fields: Vec<_> = Reader::new(inner).collect();
-            let _ = inner_fields; // structural well-formedness is the assertion (no panic)
+            let _ = inner_fields;
         }
     }
 }
 
-/// Exactly one frame in the stream carries a scalar variant — the completion marker (an id per
-/// the wire), structurally distinct from the many nested config/info messages. Its top-level
-/// field number is a stable, observable landmark, though its meaning is not asserted here.
 #[test]
 fn exactly_one_scalar_completion_variant_marks_the_config_end() {
     let frames = fixture_frames();
@@ -111,9 +91,6 @@ fn exactly_one_scalar_completion_variant_marks_the_config_end() {
     );
 }
 
-/// Live over-the-air packets a node received share one top-level variant number (the
-/// received-packet variant), distinct from the config variants, and nest an envelope several
-/// levels deep. The reader parses all of them; the shape is recorded as fact, unnamed.
 #[test]
 fn over_the_air_packets_share_one_deeply_nested_variant() {
     let frames = load_frames("meshtastic_airmsg.json");
@@ -125,12 +102,10 @@ fn over_the_air_packets_share_one_deeply_nested_variant() {
         assert_eq!(fields.len(), 1, "each received packet is one variant");
         top_numbers.insert(fields[0].number);
 
-        // The envelope nests at least three levels: variant -> packet -> payload -> app data.
         let Value::Len(packet) = fields[0].value else {
             panic!("received-packet variant is a nested message");
         };
         let packet_fields: Vec<_> = Reader::new(packet).collect();
-        // A nested sub-message exists somewhere in the packet (the decoded payload).
         let has_nested = packet_fields
             .iter()
             .any(|f| matches!(f.value, Value::Len(_)));
@@ -144,8 +119,6 @@ fn over_the_air_packets_share_one_deeply_nested_variant() {
     println!("received-packet variant field number: {top_numbers:?}");
 }
 
-/// Descend the received-packet envelope to the decoded sub-message and return its (tag, payload)
-/// — the scalar at field 1 and the bytes at field 2 of the nested message at path 2 > 4.
 fn decoded_tag_and_payload(frame: &[u8]) -> Option<(u64, Vec<u8>)> {
     let Value::Len(packet) = Reader::new(frame).find(|f| f.number == 2)?.value else {
         return None;
@@ -164,10 +137,6 @@ fn decoded_tag_and_payload(frame: &[u8]) -> Option<(u64, Vec<u8>)> {
     Some((tag, payload))
 }
 
-/// A real over-the-air text message, captured black-box, is walked to its payload by the
-/// reader, and that payload is the readable UTF-8 that was sent. This records the one directly
-/// observed semantic fact, the port under which a readable message rode, as a test. Other fields
-/// remain numbered until experiments give them useful names (capture/PROVENANCE.md).
 #[test]
 fn a_captured_text_message_decodes_to_readable_utf8() {
     let frames = load_frames("meshtastic_textmsg.json");
@@ -178,8 +147,6 @@ fn a_captured_text_message_decodes_to_readable_utf8() {
         let text = std::str::from_utf8(&payload).expect("the text payload is valid UTF-8");
         println!("observed text under tag {tag}: {text:?}");
         assert!(!text.is_empty());
-        // The tag under which a readable message was observed is small and distinct from the
-        // telemetry tag (67) seen elsewhere. (Directly observed; not a schema claim.)
         assert!(tag < 10, "the text tag is a small number, observed {tag}");
         assert_ne!(tag, 67, "distinct from the telemetry tag");
     }

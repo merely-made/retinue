@@ -1,18 +1,3 @@
-//! Signalman's message layer against stock LXMF, driven by
-//! `apps/signalman/oracle/stock_lxmf_round_trip.py`.
-//!
-//! It listens for a Reticulum TCP interface on loopback and prints
-//! `LISTENING <port>` and `DESTINATION <hex>`. It then reads `STOCK <hex>`,
-//! stock's delivery destination, from stdin, composes one Signalman text to
-//! stock, queues it in a `MessageBook`, sends the book's own payload, and prints
-//! `SENT <id>` and `TRANSPORT <LXMF hash>`. It then waits for one message from
-//! stock, reads it through `incoming_event`, and prints `RECEIVED <id>`, its
-//! `TITLE` and `CONTENT` as hex, and `RECEIVED_STATUS <label>`.
-//!
-//! `RETINUE_STOCK_RNS` names the stock release's stamp rules (1.6.2 by default)
-//! and `RETINUE_STOCK_COST`, when set, gives every network stamp one cost, as
-//! retinue's `crates/retinue/oracle/stock_rules.py` describes.
-
 use std::collections::HashMap;
 use std::io::BufRead;
 use std::sync::{Arc, Mutex};
@@ -31,7 +16,6 @@ use signalman::message::{
 const SEED: [u8; 64] = [0x5a; 64];
 const BODY: &str = "SIGNALMAN BODY";
 const STAMP_COST: f64 = 8.0;
-/// Stock mines a destination stamp before its announce goes out, which can take minutes.
 const WAIT: Duration = Duration::from_secs(600);
 
 fn policy() -> Result<NetworkStampPolicy, String> {
@@ -126,7 +110,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     .await
     .map_err(|_| "never heard stock's announce")?;
 
-    // 1. Signalman sends to stock, through the same journal path the app uses.
     let message = TextMessage::compose(local, MessagePeer::new(stock, None), now_ms(), BODY)?;
     let id = message.id;
     let mut book = MessageBook::default();
@@ -150,7 +133,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     book.apply(&sent_event(id, &Sent::handed_to_radio(receipt), now_ms()))?;
     println!("STATUS {}", book.get(id).ok_or("sent")?.status.label());
 
-    // 2. Stock sends to Signalman.
     let delivered = DeliveredCache::default();
     let received = tokio::time::timeout(WAIT, async {
         loop {
@@ -186,7 +168,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         record.status.label().replace(' ', "_")
     );
 
-    // Let the last proof leave before the interface goes.
     tokio::time::sleep(Duration::from_secs(2)).await;
     announcing.abort();
     hearing.abort();

@@ -1,11 +1,3 @@
-"""A stock submission larger than Outrider's store admits never reaches SENT.
-
-Judged by stock state: the node announces and enforces its store's limit, so a message
-over it is refused at its Resource advertisement, or left unproven on the packet path,
-rather than proven and dropped. The stock sender never sees SENT, the node stores
-nothing, and a stock sync is offered nothing; a message within the limit still lands.
-"""
-
 from __future__ import annotations
 
 import time
@@ -14,8 +6,6 @@ import LXMF
 
 from stock_node_harness import StockNodeHarness, record_states, verdict, wait
 
-# Bodies over the default store's 240-byte message limit: one fits a link packet, one
-# needs a Resource.
 OVERSIZE = {"packet": 60, "resource": 600}
 WATCH = 45
 

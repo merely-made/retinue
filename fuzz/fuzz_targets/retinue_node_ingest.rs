@@ -1,11 +1,6 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
-// Design derived from Prns, github.com/KenAKAFrosty/Prns, Copyright (c) 2026 The Prns
-// Authors, MIT OR Apache-2.0 (MIT elected). The discipline is theirs; no Prns text is
-// copied here. See THIRD_PARTY_NOTICES.md and
-// design_docs/2026-08-10_prns_donor_ledger.md.
-
 use libfuzzer_sys::fuzz_target;
 use retinue::announce::AnnounceBlob;
 use retinue::node::{Action, Actions, InterfaceId, Node};
@@ -60,9 +55,6 @@ fn mutate(frame: &mut [u8], bytes: &[u8]) {
 }
 
 fuzz_target!(|input: &[u8]| {
-    // This starts every testcase from the same identity, clock, address book, and live link.
-    // It therefore exercises the board ingress route rather than host randomness or task
-    // scheduling. Failure input stays directly reproducible by cargo-fuzz's copied corpus.
     let mut receiver = node(0x11, "receiver");
     let mut sender = node(0x22, "sender");
     let Some(link_id) = linked(&mut receiver, &mut sender) else {
@@ -74,23 +66,17 @@ fuzz_target!(|input: &[u8]| {
             continue;
         };
         let mut wire = match selector & 0b11 {
-            // Raw bytes pressure the frame decoder directly.
             0 => controls.to_vec(),
-            // A real announce means fuzzing reaches signature and address-book admission.
             1 => FIXTURE_ANNOUNCE.to_vec(),
-            // A live encrypted link packet reaches link data and resource context dispatch.
             2 => sender
                 .send(link_id, IFACE, controls, &[0xC3; 16])
                 .and_then(sent)
                 .map(|packet| packet.encode())
                 .unwrap_or_default(),
-            // Begin from a valid local announce so mutations preserve useful structure.
             _ => sender
                 .announce(&AnnounceBlob::from_wire([0xD4; 10]), None)
                 .encode(),
         };
-        // The first step remains unmodified to guarantee every corpus entry reaches a valid
-        // ingress branch; later steps progressively alter trusted packet shapes.
         if step != 0 {
             mutate(&mut wire, controls);
         }

@@ -1,14 +1,3 @@
-//! The Retinue half of `oracle/interop_tunnel.py`: dial a stock hub with tunnel synthesis,
-//! or listen as a transport for stock clients that synthesize; announce one destination
-//! once and echo inbound links.
-//!
-//! Environment: `RETINUE_HUB=host:port` to dial, or `RETINUE_LISTEN=<port>` (0 picks one) to
-//! listen as a transport.
-//!
-//! Prints `UP <transport id>`, `PUBKEY <transport public key>`, `DEST <destination>`, and
-//! `LABEL <interface label>` when dialing or `LISTENING <port>` when listening. Commands on
-//! stdin: `route <dest>`, `counters`.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -63,7 +52,6 @@ async fn main() -> Result<(), Error> {
     if let Ok(hub) = std::env::var("RETINUE_HUB") {
         let (host, port) = hub.rsplit_once(':').ok_or("RETINUE_HUB is host:port")?;
         let client = TcpClient::new(host, port.parse()?);
-        // The label `TcpClient` synthesizes its tunnel under.
         println!("LABEL TCPClientInterface[{host}:{port}]");
         ep.attach_tcp(client).await?;
     } else {

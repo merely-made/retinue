@@ -1,8 +1,3 @@
-//! File-backed voice clips and their receipt facts.
-//!
-//! Pipit owns the clip and Outrider owns its LXMF field. Signalman owns the
-//! operator-facing facts, file policy, and decoded material.
-
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -12,8 +7,6 @@ use outrider::voice::{AM_CUSTOM, FieldKey};
 use retinue::endpoint::PayloadMode;
 use serde::{Deserialize, Serialize};
 
-/// A caller-selected Pipit encoding. Signalman does not silently choose an
-/// airtime/quality tradeoff for the owner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum VoiceEncoding {
     ImaAdpcm,
@@ -51,8 +44,6 @@ impl VoiceEncoding {
     }
 }
 
-/// Facts read from the self-describing clip, rather than inferred from the
-/// file name or selected encoder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VoiceClipFacts {
     pub encoding: VoiceEncoding,
@@ -61,7 +52,6 @@ pub struct VoiceClipFacts {
     pub encoded_bytes: usize,
 }
 
-/// One checked Pipit clip suitable for a Signalman message log.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VoiceClip {
     encoded: Vec<u8>,
@@ -69,7 +59,6 @@ pub struct VoiceClip {
 }
 
 impl VoiceClip {
-    /// Read bounded signed 16-bit little-endian mono PCM and encode it once.
     pub fn encode_pcm16le_file(
         path: impl AsRef<Path>,
         encoding: VoiceEncoding,
@@ -138,8 +127,6 @@ impl VoiceClip {
         Ok(())
     }
 
-    /// Attach exactly one custom-codec audio field using Outrider's captured
-    /// LXMF vocabulary.
     pub fn attach(&self, payload: &mut LxmfPayload) -> Result<(), VoiceClipError> {
         self.validate()?;
         let attached = outrider::voice::attach(payload, FieldKey::AUDIO, &self.encoded)
@@ -150,7 +137,6 @@ impl VoiceClip {
         Ok(())
     }
 
-    /// Recover only Pipit under LXMF's honest custom-audio mode.
     pub fn from_payload(payload: &LxmfPayload) -> Result<Self, VoiceClipError> {
         let (mode, encoded) = outrider::voice::audio_at(payload, FieldKey::AUDIO)
             .ok_or(VoiceClipError::MissingAudioField)?;
@@ -172,8 +158,6 @@ impl VoiceClip {
         })
     }
 
-    /// Join clip and decode facts to the observed carrier mode. This is the
-    /// receipt a host can persist or show without reconstructing any field.
     pub fn receipt(
         &self,
         transfer_mode: PayloadMode,

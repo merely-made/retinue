@@ -1,47 +1,29 @@
-//! Bounded, radio-free lease admission for the resident listener.
-//!
-//! The scheduler accepts only caller-authenticated static assignments and peer
-//! coverage promises. It recommends a lease or a return to listening; the
-//! radio owner remains responsible for safe hardware boundaries and must
-//! acknowledge that listening was actually restored.
-
 use crate::profiles::ReceiveProfileId;
 
-/// Fixed bounds keep the decision core allocation-free and make oversized
-/// assignments a visible configuration error.
 pub const MAX_REQUIRED_PROFILES: usize = 16;
 pub const MAX_PERMITTED_COVERS: usize = 16;
 
-/// Stable local identity for the peer designated to keep one profile covered.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct PeerId(pub u8);
 
-/// One caller-authenticated, flock-wide keeper assignment for a required
-/// receive profile. Every board in the flock must use the same mapping.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct KeeperAssignment {
     pub profile: ReceiveProfileId,
     pub keeper: PeerId,
 }
 
-/// The bounded work an adapter declares before it may borrow the radio.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LeaseRequest {
-    /// Airtime and all non-response work the adapter intends to perform.
     pub speaking_ms: u64,
-    /// The worst-case acknowledgement or response window after that work.
     pub response_ms: u64,
 }
 
-/// A lease the caller may give to an adapter. Its deadline never moves.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LeaseGrant {
     pub deadline_ms: u64,
-    /// The latest time listening must be hardware-confirmed again.
     pub restore_by_ms: u64,
 }
 
-/// Why the radio owner must return to its listening plan.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RestoreCause {
     Completed,
@@ -49,27 +31,21 @@ pub enum RestoreCause {
     PeerCoverLost(ReceiveProfileId),
 }
 
-/// A return-to-listening obligation. This is a request, not evidence that the
-/// hardware has already entered RX.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RestoreRequest {
     pub cause: RestoreCause,
     pub restore_by_ms: u64,
 }
 
-/// The only decisions this model emits. `RestoreRequired` remains in effect
-/// until the radio owner calls [`Scheduler::acknowledge_listening`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SchedulerAction {
     KeepListening,
     LeaseGranted(LeaseGrant),
-    /// An existing lease remains active. This is never a new TX authorization.
     LeaseActive(LeaseGrant),
     RestoreRequired(RestoreRequest),
     RestoreOverdue(RestoreRequest),
 }
 
-/// Invalid static scheduler policy.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ConfigError {
     EmptyRequired,
@@ -83,14 +59,12 @@ pub enum ConfigError {
     ZeroRestoreBudget,
 }
 
-/// A caller-time failure. The caller supplies one monotonic millisecond clock.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TimeError {
     Regressed { previous_ms: u64, received_ms: u64 },
     Overflow,
 }
 
-/// A rejected peer coverage advertisement.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CoverError {
     Time(TimeError),
@@ -110,7 +84,6 @@ pub enum CoverError {
     },
 }
 
-/// Why a requested speaking lease was refused.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LeaseRefusal {
     Time(TimeError),
@@ -137,17 +110,6 @@ enum State {
     Restoring(RestoreRequest),
 }
 
-/// Allocation-free decision core for one board's required listening floor.
-///
-/// `required` and `keepers` are locally admitted static policy. A transport
-/// integration must authenticate the same keeper map on every flock member,
-/// as well as every peer advertisement, before it
-/// calls this type. A `PeerId` here is policy identity, not proof a radio peer
-/// is present. The owner must also collect a completed RX and finish an
-/// in-flight TX at a safe boundary before acting on `RestoreRequired`.
-/// Keeper custody never rotates in this slice: a split map may deliberately
-/// refuse every board's speaking lease, while a future rotation needs an
-/// authenticated replacement assignment rather than a peer advertisement.
 pub struct Scheduler<'a> {
     local_peer: PeerId,
     required: &'a [ReceiveProfileId],
@@ -160,7 +122,6 @@ pub struct Scheduler<'a> {
 }
 
 impl<'a> Scheduler<'a> {
-    /// Builds a scheduler over caller-owned static policy.
     pub fn new(
         local_peer: PeerId,
         required: &'a [ReceiveProfileId],
@@ -228,9 +189,6 @@ impl<'a> Scheduler<'a> {
         })
     }
 
-    /// Records an authenticated peer promise. `usable_after_ms` provides a
-    /// caller-selected recovery hold; it can delay a recovered peer's use but
-    /// can never extend its expiry.
     pub fn observe_cover(
         &mut self,
         now_ms: u64,
@@ -271,9 +229,6 @@ impl<'a> Scheduler<'a> {
         Ok(())
     }
 
-    /// Records an authenticated withdrawal or detected disappearance of the
-    /// designated keeper. It does not grant a replacement or add hysteresis;
-    /// a later advertisement may carry a recovery hold before re-admission.
     pub fn withdraw_cover(
         &mut self,
         now_ms: u64,
@@ -307,8 +262,6 @@ impl<'a> Scheduler<'a> {
         Ok(())
     }
 
-    /// Advances time and reports an outstanding restore obligation. Calling it
-    /// regularly is how the owner notices a deadline or peer expiry.
     pub fn poll(&mut self, now_ms: u64) -> Result<SchedulerAction, TimeError> {
         self.accept_now(now_ms)?;
         match self.state {
@@ -324,8 +277,6 @@ impl<'a> Scheduler<'a> {
         }
     }
 
-    /// Admits one bounded speaking lease only if every locally required profile
-    /// has a usable, designated peer cover through the restore deadline.
     pub fn request_lease(
         &mut self,
         now_ms: u64,
@@ -383,8 +334,6 @@ impl<'a> Scheduler<'a> {
         Ok(SchedulerAction::LeaseGranted(grant))
     }
 
-    /// Ends an ordinary adapter exchange. The owner must still restore hardware
-    /// and call [`Scheduler::acknowledge_listening`].
     pub fn finish_lease(&mut self, now_ms: u64) -> Result<SchedulerAction, TimeError> {
         self.accept_now(now_ms)?;
         match self.state {
@@ -402,7 +351,6 @@ impl<'a> Scheduler<'a> {
         }
     }
 
-    /// Hardware-confirmed return to the required listening plan.
     pub fn acknowledge_listening(&mut self, now_ms: u64) -> Result<SchedulerAction, TimeError> {
         self.accept_now(now_ms)?;
         match self.state {

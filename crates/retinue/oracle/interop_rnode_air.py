@@ -1,24 +1,3 @@
-"""RNode gate without hardware: stock RNodeInterface and Retinue each drive a fake RNode on
-`rnode_air`, which carries DATA between devices tuned alike (SF7, BW500).
-
-Scenarios, each judged on stock's state or on the air's byte log:
-
-- `main` (flow control, airtime locks and an ID beacon on both; the air answers each DATA
-  with READY after 200 ms): has_path, an ACTIVE link, a request answered and a multi-part
-  Resource COMPLETE on stock, with Retinue up although the air echoes its airtime locks
-  as a different value (RNS records them and never validates them); Retinue's ALOCK and ID frames equal stock's; the ID goes out an interval after
-  traffic and never twice without traffic between; Retinue never has two DATA frames
-  unacknowledged; on shutdown its device sees RADIO_STATE 00 then LEAVE FF.
-- `ifac` (`ifac_size = 64`): Resources complete both ways, and a request and its response
-  that each fill a link packet (507 bytes on the air) are answered.
-- `mismatch` (the air echoes TX power one lower): stock stays offline and Retinue faults.
-- `error` (the air answers Retinue's 3rd DATA with ERROR 0x02 and its 6th with RESET 0xF8):
-  Retinue reopens its port each time, detecting again within reconnect plus settle time.
-- `negative` (stock on SF7, Retinue on SF8): nothing crosses the air.
-
-    .venv/bin/python -u interop_rnode_air.py [SCENARIO]
-"""
-
 from __future__ import annotations
 
 import subprocess
@@ -33,7 +12,6 @@ from rnode_air_gate import (DATA, DETECT, ERROR, LEAVE, LT_ALOCK, RADIO_STATE, R
 
 STOCK, RETINUE = 0, 1
 CALLSIGN, ID_INTERVAL = "N0CALL", 5
-# RNS reconnects 5 s after a failure and waits 2 s after opening before it detects.
 RECONNECT, SETTLE = 5.0, 2.0
 
 
@@ -54,7 +32,6 @@ def main_scenario() -> dict[str, bool]:
         air.ports[RETINUE], "--flow-control", "--alock-st", "3350", "--alock-lt", "1000",
         "--id", f"{CALLSIGN}:{ID_INTERVAL}"])
     results = exercise_stock(retinue, resource_len=1300)
-    # An idle stretch long enough for a repeat, were the beacon to repeat on idle.
     time.sleep(2 * ID_INTERVAL + 2)
     retinue.close()
     time.sleep(1)
@@ -75,8 +52,6 @@ def main_scenario() -> dict[str, bool]:
            for dev in (STOCK, RETINUE)}
     results["ID frame bytes equal stock's"] = (
         bool(ids[STOCK]) and [f for _, f in ids[RETINUE][:1]] == [f for _, f in ids[STOCK][:1]])
-    # RNS re-arms the ID on any other traffic, so a busy link sends several; what must hold
-    # is the first one's delay, and that none follows another without traffic between.
     data = [(t, f[1:] == callsign) for t, f in air.host_frames(RETINUE, DATA)]
     first_data = next((t for t, is_id in data if not is_id), None)
     id_times = [t for t, is_id in data if is_id]
@@ -116,7 +91,6 @@ def ifac_scenario() -> dict[str, bool]:
         air.ports[RETINUE], "--ifac", "64", "--publish", "2000"])
     results = exercise_stock(retinue, resource_len=2000, publish_len=2000, request_len=400)
     retinue.close()
-    # A full link packet is 499 bytes, 507 with the access code: past the old 500 cap.
     for dev, name in ((STOCK, "stock"), (RETINUE, "Retinue")):
         sizes = [len(f) - 1 for _, f in air.host_frames(dev, DATA)]
         print(f"  {name} sent DATA frames up to {max(sizes, default=0)} bytes")
@@ -189,7 +163,7 @@ def main() -> int:
         import RNS
 
         code = report(f"RNODE AIR {sys.argv[1]}", SCENARIOS[sys.argv[1]]())
-        if RNS.Reticulum.get_instance() is not None:  # `error` runs without stock
+        if RNS.Reticulum.get_instance() is not None:
             RNS.exit(code)
         return code
     codes = [subprocess.run([sys.executable, "-u", __file__, name]).returncode

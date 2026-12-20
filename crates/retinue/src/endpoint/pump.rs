@@ -1,5 +1,3 @@
-//! Carrier pumps: one framed byte stream per interface, both directions in one task.
-
 use alloc::vec::Vec;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,25 +12,16 @@ use super::interface::{InterfaceId, open_frame};
 use super::queue::OutboundPackets;
 use super::shared::Shared;
 
-/// A write that makes no progress for this long ends the pump, as Backbone's egress dead time
-/// does (`BackboneInterface.py` 63-69, 476-499): a peer that stops reading must not keep its
-/// interface, and the routes through it, alive.
 pub(super) const DEAD_TIME: Duration = Duration::from_secs(12);
 
-/// How packets are framed on a stream (`TCPInterface.py` 55-67, 322-388).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Framing {
-    /// HDLC, as RNS's TCP, Local and Pipe interfaces.
     #[default]
     Hdlc,
-    /// KISS data frames on port 0, as a TCP client with `kiss_framing = yes`.
     Kiss,
 }
 
 impl Framing {
-    /// One packet on the wire: `FEND CMD_DATA escape(data) FEND` for KISS (`TCPInterface.py`
-    /// 322-327), a flag pair per frame for HDLC, which stock Pipe's strict parser needs
-    /// (`PipeInterface.py` 140-157).
     fn frame(self, wire: &[u8]) -> Vec<u8> {
         match self {
             Self::Hdlc => hdlc::frame(wire),
@@ -62,11 +51,6 @@ impl Deframer {
     }
 }
 
-/// KISS data frames off a stream (`TCPInterface.py` 361-388): the command's port nibble is
-/// masked and only DATA is kept. Unlike stock, a frame over `limit` or with a bad escape is
-/// dropped whole rather than truncated or passed through, as is one closed mid-escape, and
-/// every FEND starts a clean frame, so no escape state leaks into the next one. A FEND that
-/// closes one frame also opens the next, where stock needs a FEND pair.
 struct KissData {
     buf: Vec<u8>,
     limit: usize,
@@ -133,40 +117,22 @@ impl KissData {
     }
 }
 
-/// Why a pump ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PumpEnd {
-    /// The peer closed the stream.
     Eof,
-    /// A write made no progress for [`DEAD_TIME`].
     WriteStall,
-    /// Nothing was read for the carrier's [`Liveness::read_idle`].
     ReadIdle,
-    /// The stream failed.
     Error,
-    /// The endpoint closed the interface or stopped routing.
     Closed,
 }
 
-/// In-stream liveness for a carrier whose transport hides a dead peer, as an I2P tunnel does
-/// (`I2PInterface.py` 569-603): a keepalive written after a quiet spell, and an end when the
-/// peer has been silent too long.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Liveness {
-    /// Write [`Self::keepalive`] when nothing has been written for this long.
     pub(super) keepalive_after: core::time::Duration,
-    /// Bytes that carry no packet, such as an empty HDLC frame.
     pub(super) keepalive: &'static [u8],
-    /// End the pump when nothing has been read for this long.
     pub(super) read_idle: core::time::Duration,
 }
 
-/// Carry interface `id` over one byte stream until either direction ends, which ends both: a
-/// writer that fails must not leave the reader holding a half-dead interface.
-///
-/// Inbound frames are IFAC-opened and decoded; a full router queue is awaited rather than
-/// dropped, so TCP flow control slows a flooding peer. A queued packet that cannot be encoded
-/// is dropped and counted, and the pump carries on.
 pub(super) async fn run<R, W>(
     shared: &Shared,
     id: InterfaceId,
@@ -182,7 +148,6 @@ where
     run_live(shared, id, out, framing, None, reader, writer).await
 }
 
-/// [`run`], with the carrier's in-stream [`Liveness`] if it has one.
 async fn run_live<R, W>(
     shared: &Shared,
     id: InterfaceId,
@@ -200,7 +165,6 @@ where
     let (frame_limit, stats) = (out.frame_limit.clone(), out.stats.clone());
     let write = async {
         loop {
-            // `recv` only pops synchronously, so a timeout here never loses a packet.
             let next = match liveness {
                 Some(live) => tokio::time::timeout(live.keepalive_after, out.recv()).await,
                 None => Ok(out.recv().await),
@@ -263,8 +227,6 @@ where
     }
 }
 
-/// Carry one TCP connection: online while it lasts, then offline with the backlog discarded,
-/// since RNS sends nothing on an interface that is down (`Transport.py` 1449).
 pub(super) async fn carry_tcp(
     shared: &Shared,
     id: InterfaceId,
@@ -277,11 +239,6 @@ pub(super) async fn carry_tcp(
     carry(shared, id, online, out, framing, reader, writer).await
 }
 
-/// Carry one connection of a carrier that outlives it, as [`carry_tcp`] does.
-///
-/// Only an offline-to-online transition discards on entry: an interface registered online
-/// already holds what callers queued since attaching (an announce sent right after
-/// `attach_tcp_client`), and that must go out.
 pub(super) async fn carry<R, W>(
     shared: &Shared,
     id: InterfaceId,
@@ -298,7 +255,6 @@ where
     carry_live(shared, id, online, out, framing, None, reader, writer).await
 }
 
-/// [`carry`], with the carrier's in-stream [`Liveness`] if it has one.
 #[allow(
     clippy::too_many_arguments,
     reason = "carry's arguments plus one; internal"
@@ -362,7 +318,6 @@ mod tests {
             d.push(&[kiss::FEND, 0, 1, kiss::FESC, 9, 2, kiss::FEND])
                 .is_empty()
         );
-        // A dangling escape does not reach the next frame.
         assert!(d.push(&[kiss::FEND, 0, 1, kiss::FESC]).is_empty());
         assert_eq!(
             d.push(&kiss::encode(0, &[kiss::TFEND; 4])),

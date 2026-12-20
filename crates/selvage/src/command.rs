@@ -1,12 +1,8 @@
-//! Reassembly of direct-PHY commands from a fragmented host byte stream.
-
 use crate::{
     CMD_CONFIG, CMD_EXCURSION, CMD_OBSERVATION, CMD_TX, CMD_UI_SNAPSHOT, CONFIG_COMMAND_LEN,
     EXCURSION_COMMAND_LEN, MAX_COMMAND_LEN, MAX_RADIO_FRAME_LEN, MAX_UI_SNAPSHOT_LEN, WAKE_BYTE,
 };
 
-/// A complete command recovered from an arbitrarily fragmented host byte
-/// stream.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CommandKind {
     Transmit,
@@ -16,7 +12,6 @@ pub enum CommandKind {
     Excursion,
 }
 
-/// Result of feeding one byte to [`CommandStream`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CommandEvent {
     Pending,
@@ -25,11 +20,6 @@ pub enum CommandEvent {
     Unknown { marker: u8 },
 }
 
-/// Bounded direct-PHY command reassembler.
-///
-/// Transmit commands remain length-prefixed. UI snapshots use a zero-free,
-/// zero-delimited body so an interrupted snapshot can be rejected and the
-/// following wake-prefixed command still begins at a clean boundary.
 pub struct CommandStream {
     buffer: [u8; MAX_COMMAND_LEN],
     len: usize,

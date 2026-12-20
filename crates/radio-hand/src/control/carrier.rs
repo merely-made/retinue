@@ -1,17 +1,3 @@
-//! The signed control carrier a board loop calls: one complete command frame in, the runtime's
-//! journaled answer out, and the provisional deadline's rollback.
-//!
-//! Every frame is a complete `retinue::command` envelope. The verifier restored from the durable
-//! owner grants checks target, allowlist, counter window and signature; only then does the
-//! request reach the [`ControlRuntime`], which journals the accepted counter inside the board's
-//! [`QuietWindow`] before any response exists. Refusals are silent by design: an unverified
-//! frame earns no reply, and a board that cannot quiet its radio right now never advances the
-//! verifier, so an operator's counter is not desynchronized.
-//!
-//! The board decides when a quiet window may open ([`ControlBoard::quiet_ready`]); the guard it
-//! returns holds the board exclusively until it finishes or resets, so no other radio work can
-//! interleave with journaling or apply. Both the V4's modem loop and its node loop call this.
-
 use super::{
     COMMIT_TOKEN_LEN, ControlRuntime, ControlVerifier, DurableScratch, FirstWriteStatus,
     MAX_CONTROL_RESPONSE_FRAME_LEN, QuietWindow, Response, RuntimeError, decode_command_frame,
@@ -19,25 +5,17 @@ use super::{
 };
 use crate::link::HostLink;
 
-/// Largest KISS-escaped response the carrier writes.
 const MAX_RESPONSE_WIRE: usize = 2 + MAX_CONTROL_RESPONSE_FRAME_LEN * 2;
 
-/// What a board lends the carrier beyond its quiet window.
 pub trait ControlBoard: QuietWindow {
-    /// Whether a quiet window may be entered at this completed-event boundary.
     fn quiet_ready(&self) -> bool;
-    /// Commit-token bytes from the board's true entropy source.
     fn commit_entropy(&mut self, out: &mut [u8]) -> Result<(), NoEntropy>;
 }
 
-/// The board's true entropy source could not fill a commit token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NoEntropy;
 
-/// The resident verifier and the rule for when it must be rebuilt.
 pub struct ControlCarrier {
-    /// `None` means the in-memory verifier may be ahead of the journal and must be rebuilt
-    /// from durable grants and counters before it accepts another envelope.
     verifier: Option<ControlVerifier>,
 }
 
@@ -52,10 +30,6 @@ impl ControlCarrier {
         Self { verifier: None }
     }
 
-    /// Serve one complete, tagged command frame. Silence on every refusal.
-    ///
-    /// `now` is read only after verification, when the runtime needs board time for a
-    /// provisional deadline. Board milliseconds since boot, never wall time.
     #[allow(clippy::too_many_arguments)]
     pub async fn serve<B, L>(
         &mut self,
@@ -91,8 +65,6 @@ impl ControlCarrier {
                 self.verifier.insert(restored)
             }
         };
-        // The token is minted before verification so an entropy fault costs nothing: the
-        // verifier has not advanced and the frame simply earns silence.
         let mut commit_token = [0_u8; COMMIT_TOKEN_LEN];
         if board.commit_entropy(&mut commit_token).is_err() {
             return;
@@ -105,8 +77,6 @@ impl ControlCarrier {
                 .serve_inbound(board, scratch, &inbound, now(), first_write, commit_token)
                 .await
                 .map(|outcome| Some(outcome.into_value())),
-            // Verified but not a node-addressed WN0 request: the counter still becomes
-            // durable, and the sender learns nothing beyond silence.
             Err(_) => runtime
                 .record_verified_command(board, scratch, &verified)
                 .await
@@ -116,17 +86,11 @@ impl ControlCarrier {
         match outcome {
             Ok(Some(response)) => send_response(&response, host).await,
             Ok(None) => {}
-            // The verifier advanced but the journal may not have. Discard it; the next frame
-            // rebuilds from whatever the durable state actually says.
             Err(_) => self.verifier = None,
         }
     }
 }
 
-/// Roll back an armed candidate whose deadline has passed.
-///
-/// Returns `false` only when the board is not at a quiet boundary yet; the loop retries
-/// shortly. A poisoned or reset-pending runtime counts as done: it serves nothing more.
 pub async fn expire_provisional<B: ControlBoard>(
     board: &mut B,
     runtime: &mut ControlRuntime,
@@ -142,7 +106,6 @@ pub async fn expire_provisional<B: ControlBoard>(
     runtime.expire(board, scratch, now()).await.is_ok()
 }
 
-/// Writes one tagged response. `HostLink::write_all` flushes the transport itself.
 async fn send_response<L: HostLink>(response: &Response, host: &mut L) {
     let mut frame = [0_u8; MAX_CONTROL_RESPONSE_FRAME_LEN];
     let mut wire = [0_u8; MAX_RESPONSE_WIRE];

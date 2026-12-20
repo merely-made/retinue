@@ -1,9 +1,3 @@
-//! Strict firmware package metadata and payload verification.
-//!
-//! A package is a strict manifest plus the exact bytes named by that manifest. Planning and a
-//! future executor receive this verified object, never an image path whose contents may have
-//! changed since the decision was made.
-
 mod esp_layout;
 mod kinds;
 mod manifest;
@@ -16,7 +10,6 @@ pub(crate) use uf2_layout::uf2_extent;
 mod validate;
 pub use validate::is_download_url;
 
-/// Whether verified parts form a vendor merged ESP32-S3 image and its additional images.
 pub(crate) fn is_merged_esp_layout(parts: &[VerifiedPackagePart]) -> bool {
     let declared = parts
         .iter()
@@ -44,11 +37,8 @@ pub use template::{
 pub use verified::{FlashPackage, VerifiedPackagePart, sha256_hex};
 
 pub const PACKAGE_SCHEMA: u32 = 2;
-/// Schema for the persistent native-node reservation record described by a package.
 pub const PERSISTENT_STATE_SCHEMA: u32 = 1;
-/// Concrete running-state token emitted after a board has verified its durable lease.
 pub const NODE_TIMEBASE_GUARD: &str = "node-timebase-v1";
-/// The T114 flash interval that a guarded native-node image must preserve.
 pub const NODE_TIMEBASE_PRESERVED_RANGE: FlashRange = FlashRange {
     start: 0xe8000,
     length: 0x4000,

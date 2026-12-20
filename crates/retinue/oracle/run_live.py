@@ -1,10 +1,3 @@
-"""Run the complete mixed-runtime Retinue/RNS interoperability matrix.
-
-Each gate runs in its own process because RNS owns process-global state and exits the
-interpreter during teardown. The gate scripts return non-zero when their done-condition
-fails, so this runner is suitable as one local release check.
-"""
-
 from __future__ import annotations
 
 import subprocess

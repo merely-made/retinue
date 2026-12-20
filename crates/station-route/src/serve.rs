@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Serving a station's route through Djinn's door (station route plan, SR3).
-//!
-//! The station's host connects to Djinn's projection-provider route, offers
-//! this route under a declaration that names both, and answers one
-//! [`crate::Viewer`] per application Djinn admits. Who may offer and who may
-//! view are the owner's policy at Djinn; nothing here decides either.
-
 use std::fmt;
 
 use graphshell_door::projection_offer::{PROJECTION_PROVIDER_ROUTE, ViewerContext};
@@ -21,26 +8,16 @@ use ostiary::declaration::{AppDeclaration, NamePattern, OfferedProjection};
 
 use crate::StationRoute;
 
-/// What a station's host offers at Djinn.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Offer {
-    /// The application offering it, as Djinn knows it.
     pub app: AppId,
-    /// The route viewers open.
     pub route: AppRouteId,
-    /// What the owner sees the offer called.
     pub label: String,
-    /// The most viewers answered at once; Djinn's own limit also holds.
     pub max_sessions: usize,
-    /// Djinn's endpoint, when it is not the configured one.
     pub endpoint: Option<String>,
 }
 
 impl Offer {
-    /// An offer by application `app` of `route`, at the configured Djinn.
-    ///
-    /// # Errors
-    /// When `route` is not a valid route name.
     pub fn new(
         app: &str,
         route: &str,
@@ -57,12 +34,9 @@ impl Offer {
     }
 }
 
-/// Why a route stopped being served, or never was.
 #[derive(Debug)]
 pub enum ServeError {
-    /// A route name is not valid.
     Route,
-    /// The connection or the offer was refused, or the connection ended.
     Door(AppClientError),
 }
 
@@ -77,8 +51,6 @@ impl fmt::Display for ServeError {
 
 impl std::error::Error for ServeError {}
 
-/// `declaration` with Djinn's provider route among those it opens and
-/// `route` among those it offers. What it already names is kept.
 #[must_use]
 pub fn offering(mut declaration: AppDeclaration, route: &AppRouteId, label: &str) -> AppDeclaration {
     let provider = NamePattern::exact(PROJECTION_PROVIDER_ROUTE);
@@ -94,8 +66,6 @@ pub fn offering(mut declaration: AppDeclaration, route: &AppRouteId, label: &str
     declaration
 }
 
-/// The name a waiting request records for a viewer: the application Djinn
-/// asserts, or the viewer's subject when Djinn names none.
 #[must_use]
 pub fn viewer_name(context: &ViewerContext) -> String {
     match &context.application {
@@ -110,13 +80,6 @@ pub fn viewer_name(context: &ViewerContext) -> String {
     }
 }
 
-/// Offers `station` at Djinn and answers its viewers until Djinn withdraws
-/// the offer. `declaration` is the host application's own; the provider
-/// route and this offer are added to it.
-///
-/// # Errors
-/// When Djinn cannot be reached, refuses the connection or the offer, or the
-/// connection ends.
 pub async fn serve(
     station: StationRoute,
     offer: Offer,

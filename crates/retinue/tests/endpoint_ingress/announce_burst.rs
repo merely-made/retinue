@@ -1,5 +1,3 @@
-//! A bounded, attributed announce burst on one bearer.
-
 use super::*;
 
 async fn signed_announce(
@@ -22,12 +20,6 @@ async fn signed_announce(
     (destination, packet)
 }
 
-/// A verified multi-destination burst on one bearer is bounded and released later; another
-/// bearer remains admissible, and a repeat destination is learned locally but not relayed.
-/// A host ingress receipt, not an airtime or firmware-memory measurement.
-///
-/// The clock is paused: admission reads `tokio::time::Instant`, so the 1 ms burst spacing
-/// against a 20 ms interface period is exact on every OS.
 #[tokio::test(start_paused = true)]
 async fn announce_ingress_burst_is_bounded_attributed_and_does_not_silence_a_neighbor() {
     let hub = Endpoint::with_network_stamp_policy(
@@ -43,7 +35,6 @@ async fn announce_ingress_burst_is_bounded_attributed_and_does_not_silence_a_nei
     let quiet_sink = quiet.sink();
     let _egress = hub.attach_interface();
 
-    // Accelerated from the production 3/10 Hz defaults, keeping the burst/release relation.
     let policy = AnnounceIngressPolicy {
         held_capacity: 4,
         burst_hold: Duration::from_millis(20),
@@ -51,7 +42,6 @@ async fn announce_ingress_burst_is_bounded_attributed_and_does_not_silence_a_nei
         held_release_interval: Duration::from_millis(5),
         new_interface_hz: 50,
         established_interface_hz: 50,
-        // No grace, so the second announce of one destination is a relay violation.
         destination_grace: 0,
         ..AnnounceIngressPolicy::default()
     };
@@ -73,7 +63,6 @@ async fn announce_ingress_burst_is_bounded_attributed_and_does_not_silence_a_nei
         let (destination, packet) = signed_announce(seed, aspect).await;
         burst_destinations.push(destination);
         assert!(noisy_sink.deliver(packet));
-        // Admission measures frequency, so each arrival needs its own instant.
         tokio::time::sleep(Duration::from_millis(1)).await;
     }
 
@@ -126,7 +115,6 @@ async fn announce_ingress_burst_is_bounded_attributed_and_does_not_silence_a_nei
     let mut repeat_wire = repeat_sender.attach_interface();
     let repeat_name = DestinationName::new("flood", ["repeat"]);
     let repeat_destination = repeat_name.destination_hash(repeat_identity.public());
-    // A repeat must share one sender so its per-destination freshness timebase advances.
     repeat_sender.announce(&repeat_name, b"ingress receipt");
     let first = tokio::time::timeout(Duration::from_secs(1), repeat_wire.next_outbound())
         .await

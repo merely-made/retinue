@@ -1,11 +1,3 @@
-"""Shared plumbing for the library-path live gates (examples/library_oracle/).
-
-Each gate runs stock RNS in a child process (RNS owns process-global state and may
-hard-exit during teardown); the parent owns the disposable RNS config directory and
-removes it after the child exits. The Retinue side is the prebuilt `library_oracle`
-example, launched directly so compiler and cache waits stay out of network timeouts.
-Build it first with `cargo build -p retinue --examples --all-features --locked`.
-"""
 from __future__ import annotations
 
 import os
@@ -24,7 +16,6 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 CONFIG_ENV = "RETINUE_LIBRARY_ORACLE_CONFIG_DIR"
 
-# RNS.Resource.status values, for readable verdicts.
 RESOURCE_STATUS = {
     0x00: "NONE", 0x01: "QUEUED", 0x02: "ADVERTISED", 0x03: "TRANSFERRING",
     0x04: "AWAITING_PROOF", 0x05: "ASSEMBLING", 0x06: "COMPLETE", 0x07: "FAILED",
@@ -33,7 +24,6 @@ RESOURCE_STATUS = {
 
 
 def payload(length: int, seed: int) -> bytes:
-    """The xorshift32 stream examples/library_oracle/main.rs generates: one low byte per step."""
     x = seed or 1
     out = bytearray(length)
     for i in range(length):
@@ -45,7 +35,6 @@ def payload(length: int, seed: int) -> bytes:
 
 
 class Retinue:
-    """The running library_oracle example and its captured output."""
 
     def __init__(self, mode: str, length: int, seed: int) -> None:
         default_target = r"C:\t\cargo-targets\retinue" if os.name == "nt" else str(REPO.parent.parent / "target")
@@ -102,7 +91,7 @@ class Retinue:
             code = self.proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             return None
-        time.sleep(0.1)  # let the pump drain the last lines
+        time.sleep(0.1)
         return code
 
     def tap(self, direction: str, packet_type: str, context: int) -> int:
@@ -119,7 +108,6 @@ class Retinue:
 
 
 def start_rns(port: int):
-    """Point a fresh stock RNS instance at Retinue's relay port."""
     import RNS
 
     require_rns(RNS.__version__)
@@ -144,7 +132,6 @@ def verdict(label: str, ok: bool, detail: str = "") -> bool:
 
 
 def supervise(script: str, title: str, timeout: float) -> int:
-    """Run `script --peer` with a private RNS config directory and a hard deadline."""
     config_dir = Path(tempfile.mkdtemp(prefix="retinue-library-oracle-"))
     env = os.environ.copy()
     env[CONFIG_ENV] = str(config_dir)

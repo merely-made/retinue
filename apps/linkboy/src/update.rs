@@ -1,10 +1,3 @@
-//! Authenticated staging and activation state, before any OTA bearer exists.
-//!
-//! Bluetooth, Wi-Fi, LoRa, USB, and file copy are delivery mechanisms. None of
-//! them decides whether bytes are authorized, newer, complete, safe to boot, or
-//! confirmed. This module owns those decisions without pretending both current
-//! targets have the same bootloader capability.
-
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -15,11 +8,7 @@ use crate::catalog::{AuthenticatedPackageIndex, CatalogError};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ActivationMode {
-    /// An inactive application slot can be selected for one trial boot, then
-    /// confirmed or rolled back without an external programmer.
     DualSlotRollback,
-    /// The current bootloader can recover an application, but cannot promise an
-    /// atomic trial boot and autonomous rollback.
     ExternalRecoveryOnly,
 }
 
@@ -30,12 +19,9 @@ pub struct ReleaseIdentity {
     pub version: String,
     pub expected_application: String,
     pub release_sequence: u64,
-    /// SHA-256 over the ordered, length-delimited verified package parts.
     pub payload_set_sha256: String,
 }
 
-/// Derive a stageable release only after catalog authority and every package
-/// payload digest have both been verified.
 pub fn authenticated_release(
     catalog: &AuthenticatedPackageIndex,
     index_path: impl AsRef<Path>,
@@ -65,8 +51,6 @@ pub fn authenticated_release(
     })
 }
 
-/// Persistable authority state. A bearer may fill `staged`; only a rollback-capable
-/// activator may move it into `running` without outside recovery.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateJournal {
@@ -104,7 +88,6 @@ impl UpdateJournal {
         self.rollback.is_some()
     }
 
-    /// Admit verified bytes to the inactive staging area.
     pub fn stage(&mut self, candidate: ReleaseIdentity) -> Result<(), UpdateError> {
         if self.awaiting_confirmation() {
             return Err(UpdateError::TrialBootPending);
@@ -130,7 +113,6 @@ impl UpdateJournal {
         Ok(())
     }
 
-    /// Select the staged image for a trial boot.
     pub fn activate_trial(&mut self) -> Result<&ReleaseIdentity, UpdateError> {
         if self.mode != ActivationMode::DualSlotRollback {
             return Err(UpdateError::ExternalRecoveryRequired);
@@ -144,7 +126,6 @@ impl UpdateJournal {
         Ok(&self.running)
     }
 
-    /// Confirm only the exact application identity selected for the trial boot.
     pub fn confirm(&mut self, observed_application: &str) -> Result<(), UpdateError> {
         if !self.awaiting_confirmation() {
             return Err(UpdateError::NoTrialBoot);
@@ -160,7 +141,6 @@ impl UpdateJournal {
         Ok(())
     }
 
-    /// Roll an unconfirmed trial back to the last confirmed image.
     pub fn rollback_unconfirmed(&mut self) -> Result<&ReleaseIdentity, UpdateError> {
         let previous = self.rollback.take().ok_or(UpdateError::NoTrialBoot)?;
         self.running = previous.clone();

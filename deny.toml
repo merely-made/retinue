@@ -1,71 +1,15 @@
-# cargo-deny configuration — the license gate.
-#
-# The workspace is MPL-2.0 (see LICENSE). MPL is *file-level* copyleft: modifications to these
-# files must be published, but the crates remain consumable by larger works under other
-# licenses. See the licensing ruling in
-# design_docs/2026-07-20_mesh_household_tulle_tucket_sennet.md.
-#
-# retinue and outrider (from 2026-10-05) and tulle and radio-hand (from 2026-10-09) are the
-# exceptions: they are under the Reticulum License
-# (design_docs/2026-10-05_reticulum_license_adoption.md). That license has no SPDX
-# identifier, so these crates declare `license-file` and are clarified below as
-# `LicenseRef-Reticulum`. The clarification is pinned to the license file's hash, so an edit
-# to either LICENSE fails this check until it is reviewed here.
-#
-# The load-bearing rule this file enforces is about the DEPENDENCY tree: it must stay free of
-# strong copyleft. A GPL/LGPL/AGPL dependency would relicense any firmware or application
-# that links retinue, and GPL cannot be combined with the Reticulum License's use
-# conditions at all.
-#
-# `cargo deny check licenses` runs this in CI: any license not on the allow list below fails
-# the build, so the boundary cannot erode by accident through a transitive dependency.
-
 [graph]
-# Check optional dependencies too (tokio, getrandom, bzip2), so nothing hides behind a
-# feature flag.
 all-features = true
 
-# Two versions of one crate in a build are a defect: move the older version's
-# holder forward. Each skip below is a duplicate that cannot be removed from
-# here yet, with the holder that keeps it and what would remove it, in the form
-# { crate = "name@version", reason = "<holder> <version> (latest) requires it,
-# via <path>; goes when <what>" }. A holder that is our own manifest is updated,
-# not skipped; a skip is a stopgap, never an end state.
-#
-#   cargo deny --workspace --all-features check -D unmatched-skip bans
-#
-# The hook runs that here and in each nested workspace that ships, each against
-# its own deny.toml: apps/signalman-desktop, crates/station-custody and
-# crates/pipit. A skip that matches nothing fails.
-# Not gated:
-#   fuzz                           a validation-manifest instrument (fuzz runs)
-#   testing/iroh-control           a kept probe
-#   apps/pocket-nfc-probe          a kept probe, and an Xcode project, not a workspace
-#   vendor/*                       vendored upstream trees, not workspaces
 [bans]
 multiple-versions = "allow"
 wildcards = "allow"
 
 [licenses]
 version = 2
-# Exactly the licenses currently in the tree — kept tight on purpose. A new dependency that
-# introduces any other license fails this check, forcing a review:
-#
-#   * A permissive one (ISC, BSD-2-Clause, Zlib, ...) is a one-line, reviewed addition here.
-#   * GPL/LGPL/AGPL is the hard red line: strong copyleft would relicense any firmware image
-#     or application that links retinue. Never add it.
-#   * MPL-2.0 is allowed: it is what the workspace is licensed under, and its file-level scope
-#     does not relicense a combined work.
-#   * LicenseRef-Reticulum is allowed for retinue, outrider, tulle and radio-hand only, through the clarify
-#     entries below. A third-party crate that declares it still needs its own review.
-#
-# bzip2-1.0.6 is the permissive bzlib license.
 allow = [
     "MPL-2.0",
     "MIT",
-    # ISC is permissive and MIT-equivalent (the OpenBSD license). It arrives with the RISC-V
-    # runtime crates (riscv, riscv-pac, riscv-rt, riscv-target-parser) that esp-hal pulls in
-    # for the firmware members; reviewed and added when the radio family merged.
     "ISC",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
@@ -97,8 +41,6 @@ crate = "radio-hand"
 expression = "LicenseRef-Reticulum"
 license-files = [{ path = "LICENSE", hash = 0xa9865ee2 }]
 
-# Linkboy's ureq bundles the Mozilla root set. The licence is permissive and is
-# allowed for this crate only.
 [[licenses.exceptions]]
 crate = "webpki-roots"
 allow = ["CDLA-Permissive-2.0"]

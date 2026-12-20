@@ -94,8 +94,6 @@ async fn tcp_interface_authenticates_both_directions() {
     responder.await.unwrap();
 }
 
-/// RNS drops a frame carrying the IFAC flag on an interface without IFAC; so does the
-/// endpoint, counting it, and the unflagged frame still routes and leaves unflagged.
 #[tokio::test]
 async fn plain_interface_refuses_the_ifac_flag_and_forwards_unflagged() {
     let router = Endpoint::with_network_stamp_policy(
@@ -147,7 +145,6 @@ async fn plain_interface_refuses_the_ifac_flag_and_forwards_unflagged() {
     assert_eq!(router.routing_counters().ifac_flag_rejected, 1);
 }
 
-/// A plain endpoint TCP interface refuses a flagged frame in its router.
 #[tokio::test]
 async fn plain_tcp_endpoint_refuses_the_ifac_flag() {
     let router = Endpoint::with_network_stamp_policy(
@@ -182,7 +179,6 @@ async fn plain_tcp_endpoint_refuses_the_ifac_flag() {
     .expect("the flagged frame was not refused");
 }
 
-/// A standalone plain TCP interface refuses a flagged frame, and keeps the connection.
 #[tokio::test]
 async fn plain_tcp_interface_refuses_the_ifac_flag() {
     let listener = TcpInterfaceListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0))

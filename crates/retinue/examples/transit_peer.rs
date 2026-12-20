@@ -1,31 +1,3 @@
-//! The transit link receipt's missing composition: a direct-PHY responder, and a requester
-//! aimed at that responder rather than at the board (`design_docs/2026-08-14_transit_link_receipt_spec.md`).
-//!
-//! `link_peer`'s responder role over `node_link`'s radio seam. Each process drives one
-//! direct-PHY modem; between them, possibly, a relay that is neither of them:
-//!
-//! ```text
-//! requester ── modem ── RF ── (relay?) ── RF ── modem ── responder
-//! ```
-//!
-//! Both sides send `len` random bytes generated at run time and log the sha256 of what they
-//! sent and what they received, so a driver can match the two logs. The payload crosses as
-//! one link packet (`form=packet`, refused when it cannot fit one) or as the endpoint's
-//! best-effort stream as `link_peer` uses it (`form=stream`). The default is the ruled one,
-//! 256 bytes over the stream (D13: "Yes, the stream"). The requester reports the hop
-//! count and transport of each announce it heard for the responder, and the route it then
-//! sends through. Nothing here steers the path: the endpoint picks from what it hears.
-//!
-//! ```text
-//! transit_peer role=responder port=PORT [dtr=0|1] [len=N] [form=packet|stream]
-//!              [window=SECONDS] [announce=SECONDS]
-//! transit_peer role=requester port=PORT [dtr=0|1] [len=N] [form=packet|stream]
-//!              [timeout=SECONDS] [settle=SECONDS]
-//! ```
-//!
-//! Lines a driver reads: `ANNOUNCE`, `ROUTE`, `LINKED`, `ACCEPTED`, `SENT`, `RECEIVED`,
-//! `RESULT`, `INBOUND`.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -44,24 +16,17 @@ use tulle::PhyProfile;
 use tulle::airtime::AirtimeBudget;
 use tulle::direct_phy_serial::{DirectPhySerialConfig, DirectPhySerialLink};
 
-/// The responder's fixed test identity, so the requester knows its destination in advance
-/// and learns only the identity and the route from the air.
 const RESPONDER_SEED: [u8; 64] = [0x42; 64];
 const REQUESTER_SEED: [u8; 64] = [0x24; 64];
 
-/// The link MTU both sides offer: one direct-PHY frame (`selvage::MAX_RADIO_FRAME_LEN`).
 const LINK_MTU: usize = 255;
 
-/// Largest plaintext one link data packet carries at `mtu`, by the endpoint's own rule
-/// (`Link.py` 512-514): what fits the token and minimal header with a one-byte IFAC
-/// reserve, rounded to the cipher block, less one for padding.
 const fn single_packet_max(mtu: usize) -> usize {
     let room =
         mtu.saturating_sub(1 + retinue::packet::HEADER_MIN_LEN + retinue::token::TOKEN_OVERHEAD);
     (room / 16 * 16).saturating_sub(1)
 }
 
-/// The board boot profile every Retinue V4 and T114 starts in, as in `node_link`.
 fn board_boot_profile() -> PhyProfile {
     PhyProfile {
         frequency_hz: 906_875_000,
@@ -130,8 +95,6 @@ fn stamp(started: Instant) -> String {
     format!("t={:.1}", started.elapsed().as_secs_f64())
 }
 
-/// Send `payload` the chosen way. One `write_all` of at most one packet's plaintext leaves
-/// as a single link data packet; a stream write may leave as several.
 async fn send(stream: &mut LinkStream, payload: &[u8]) -> Result<(), String> {
     stream
         .write_all(payload)
@@ -231,8 +194,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Register, announce on a clock for the whole window, and answer every inbound link with
-/// one exchange. Every accepted link is logged, so a control can show none arrived.
 async fn responder(
     endpoint: &Endpoint,
     len: usize,
@@ -246,7 +207,6 @@ async fn responder(
         "RESPONDER_DEST {}",
         name.destination_hash(identity.public())
     );
-    // `register` announces; the timed ones follow an interval later, not on top of it.
     endpoint.register(name.clone(), b"transit");
     println!("ANNOUNCED {}", stamp(started));
     let deadline = tokio::time::Instant::now() + window;
@@ -288,7 +248,6 @@ async fn responder(
                     stamp(started)
                 );
                 exchanged += 1;
-                // Hold the link long enough for the reply to leave before the stream drops.
                 tokio::time::sleep(Duration::from_secs(15)).await;
             }
             Err(reason) => println!("EXCHANGE_FAILED {reason} {}", stamp(started)),
@@ -298,8 +257,6 @@ async fn responder(
     Ok(())
 }
 
-/// Wait for the responder's announce, listen a while longer for other copies of it, report
-/// the route the endpoint chose, then link and exchange.
 async fn requester(
     endpoint: &Endpoint,
     len: usize,

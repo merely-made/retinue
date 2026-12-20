@@ -1,14 +1,3 @@
-//! A five-radio topology with one cuttable shortcut, and its two scenarios.
-//!
-//! fire–church, church–water, water–ridge, water–garage, and fire–water (the shortcut).
-//! A message goes from fire to garage.
-//!
-//! Ridge, church and water relay; fire and garage are leaves (Ruling 56). Fire, the sender,
-//! relays nothing: its two neighbours hear each other, so no path is shorter through fire,
-//! and relaying would only add its rebroadcasts to the air. Garage, the destination, hears
-//! only water, so it can carry nothing on for anyone. Both still learn routes, and fire
-//! addresses its first relay, as every `Node` does.
-
 use retinue_sim::{Cut, Edge, NodeSpec, Scenario, Send, Timing, Topology};
 
 pub fn topology() -> Topology {
@@ -51,7 +40,6 @@ fn send(at: u64, n: u32) -> Send {
     }
 }
 
-/// The shortcut is cut before anyone announces.
 pub fn cold() -> Scenario {
     Scenario {
         name: "cold-cut".into(),
@@ -62,8 +50,6 @@ pub fn cold() -> Scenario {
     }
 }
 
-/// Routes settle and a message crosses the shortcut; then it is cut. Fire keeps sending
-/// every three minutes, through the next announce at ten minutes.
 pub fn warm() -> Scenario {
     Scenario {
         name: "warm-cut".into(),

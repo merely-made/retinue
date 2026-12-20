@@ -1,5 +1,3 @@
-//! Desktop persistence adapters for Signalman's message authority.
-
 use std::path::Path;
 
 use gaz::{Contact, ContactBook, Endpoint, EndpointKind, PersonaScope, TypedKey};
@@ -11,8 +9,6 @@ const CONTACTS_SLOT: &str = "signalman/messages/v1/contacts";
 
 type DynBackend = Box<dyn Backend + Send + Sync>;
 
-/// Shared handle to the one durable application journal. Comms and the face
-/// serialize mutations through this owner rather than retaining separate books.
 #[derive(Clone)]
 pub struct MessageStore {
     inner: std::sync::Arc<std::sync::Mutex<JournalStore>>,
@@ -52,8 +48,6 @@ impl MessageStore {
             .cloned()
             .collect())
     }
-    /// A stable, cheap read of the current owner materialization. No journal
-    /// or mutable authority is exposed, and concurrent writes publish a new book.
     pub fn book(&self) -> std::sync::Arc<MessageBook> {
         self.try_book().expect("message journal owner poisoned")
     }
@@ -65,8 +59,6 @@ impl MessageStore {
             .book
             .clone())
     }
-    /// Recover one unambiguous public authoring identity from the owner's
-    /// history. This enables offline drafts; it grants no station authority.
     pub fn known_local_peer(&self) -> Option<MessagePeer> {
         let mut known = None;
         for record in self.book().iter() {
@@ -139,9 +131,6 @@ impl MessageStore {
             .inner
             .lock()
             .map_err(|_| MessageStoreError::Unavailable)?;
-        // The id is the LXMF hash, so the same text to the same peer in the same
-        // millisecond would alias an earlier intent. Each intent stays its own
-        // message by moving its timestamp a millisecond on.
         let mut authored = now_ms;
         let message = loop {
             let message = signalman::message::TextMessage::compose_titled(
@@ -213,8 +202,6 @@ impl JournalStore {
         })
     }
 
-    /// Validate and persist a candidate log before exposing its materialized
-    /// state. A failed store write leaves both in-memory objects unchanged.
     pub fn append(&mut self, event: MessageEvent) -> Result<ApplyOutcome, MessageStoreError> {
         let mut candidate_book = self.book.clone();
         let outcome = std::sync::Arc::make_mut(&mut candidate_book).apply(&event)?;
@@ -250,7 +237,6 @@ impl JournalStore {
     }
 
     pub fn contact_name(&self, peer: MessagePeer) -> Option<&str> {
-        // `by_key` ties its borrow to the local key, so match by hand.
         let key = TypedKey::ed25519(peer.identity?);
         self.contacts
             .iter()
@@ -258,8 +244,6 @@ impl JournalStore {
             .map(|contact| contact.petname.as_str())
     }
 
-    /// Saving a sender is an explicit owner action. Merely receiving a proven
-    /// key never calls this method.
     pub fn save_contact(
         &mut self,
         peer: MessagePeer,

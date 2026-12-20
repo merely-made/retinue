@@ -1,4 +1,3 @@
-# Filled by run_companion.ps1 after identifying both stock radios.
 log Signalman stock @@PROTOCOL@@ companion through production controls
 zoom @@ZOOM@@
 settle 4

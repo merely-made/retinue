@@ -1,10 +1,5 @@
-//! RNode telemetry reports, read as RNS reads them (`RNodeInterface.py` 124-131, 698-704,
-//! 882-1069). Pure parsers over unescaped frame payloads; the [`super::RNode`] keeps the
-//! latest of each.
-
 use super::config::{RSSI_OFFSET, cmd};
 
-/// `STAT_CHTM` (0x25, 11 bytes): airtime and channel load as percent, signal levels in dBm.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ChannelStats {
     pub airtime_short: f64,
@@ -13,11 +8,9 @@ pub struct ChannelStats {
     pub channel_load_long: f64,
     pub current_rssi_dbm: i16,
     pub noise_floor_dbm: i16,
-    /// `None` when the device reports none (0xFF).
     pub interference_dbm: Option<i16>,
 }
 
-/// `STAT_PHYPRM` (0x26, 12 bytes).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PhyStats {
     pub symbol_time_ms: f64,
@@ -28,7 +21,6 @@ pub struct PhyStats {
     pub csma_difs_ms: u16,
 }
 
-/// `STAT_CSMA` (0x28, 3 bytes): the contention window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CsmaStats {
     pub band: u8,
@@ -36,17 +28,13 @@ pub struct CsmaStats {
     pub cw_max: u8,
 }
 
-/// `STAT_BAT` (0x27, 2 bytes).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Battery {
-    /// 0 unknown, 1 discharging, 2 charging, 3 charged (`RNodeInterface.py` 128-131).
     pub state: u8,
-    /// Clamped to 100.
     pub percent: u8,
 }
 
 impl Battery {
-    /// RNS's name for the state (`RNodeInterface.py` 1217-1225).
     pub fn state_name(&self) -> &'static str {
         match self.state {
             1 => "discharging",
@@ -57,21 +45,17 @@ impl Battery {
     }
 }
 
-/// The latest report of each kind, and the on-air bitrate of the echoed settings.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Telemetry {
     pub channel: Option<ChannelStats>,
     pub phy: Option<PhyStats>,
     pub csma: Option<CsmaStats>,
     pub battery: Option<Battery>,
-    /// MCU temperature in °C; `None` until reported or when outside -30..=90.
     pub temperature_c: Option<i16>,
-    /// From the echoed SF, CR and bandwidth, as RNS's `updateBitrate`.
     pub bitrate: Option<f64>,
 }
 
 impl Telemetry {
-    /// Record one report. False if `command` is not a telemetry report or `payload` is short.
     pub fn record(&mut self, command: u8, payload: &[u8]) -> bool {
         let u16_at = |i: usize| u16::from_be_bytes([payload[i], payload[i + 1]]);
         let dbm = |raw: u8| i16::from(raw) - RSSI_OFFSET;
@@ -121,17 +105,12 @@ impl Telemetry {
     }
 }
 
-/// Link quality in percent from a packet's SNR at `sf`: -9 dB (2 dB lower per SF above 7)
-/// maps to 0, +6 dB to 100, rounded to 0.1 (`RNodeInterface.py` 124-126, 882-893).
 pub fn quality(snr_db: f32, sf: u8) -> f32 {
     let min = -9.0 - 2.0 * (f64::from(sf) - 7.0);
     let q = (f64::from(snr_db) - min) / (6.0 - min) * 100.0;
-    // Python's round() takes ties to even.
     ((q * 10.0).round_ties_even() / 10.0).clamp(0.0, 100.0) as f32
 }
 
-/// RNS's on-air bitrate in bits per second: `sf * (4 / cr) / (2^sf / bw_khz) * 1000`, with
-/// `cr` the denominator 5..=8 (`RNodeInterface.py` 698-704).
 pub fn bitrate(sf: u8, cr: u8, bandwidth_hz: u32) -> f64 {
     let symbol_ms = f64::from(1_u32 << sf.min(31)) / (f64::from(bandwidth_hz) / 1000.0);
     f64::from(sf) * ((4.0 / f64::from(cr)) / symbol_ms) * 1000.0
@@ -187,7 +166,6 @@ mod tests {
         assert_eq!(quality(6.0, 7), 100.0);
         assert_eq!(quality(-9.0, 7), 0.0);
         assert_eq!(quality(-1.5, 7), 50.0);
-        // SF12 widens the floor to -19 dB.
         assert_eq!(quality(-19.0, 12), 0.0);
         assert_eq!(quality(-6.5, 12), 50.0);
         assert_eq!(quality(20.0, 9), 100.0);

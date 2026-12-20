@@ -1,49 +1,21 @@
-//! Bounded, public evidence about a recovered control journal.
-//!
-//! The payload carries its own authority statement. `DiagnosticOnly` is the
-//! unauthenticated normal-runtime diagnostic: anyone on the host stream may ask
-//! for it, and it carries no authority. `VerifiedController` is the same fixed
-//! payload produced as the `Observed` body of a WN0 `Operation::Status` answer to
-//! a verified outer command; its nonce field then echoes that request's
-//! transaction id. Either way it omits configuration bodies, owner grants,
-//! cached receipts, sealed credentials, and every private key.
-
 use super::{
     ConfigGeneration, DurableState, FirstWriteStatus, NodeId, PairEvidence, TransactionId,
 };
 
-/// Version of [`ControlStatusV1`]'s fixed public payload.
 pub const CONTROL_STATUS_VERSION: u8 = 1;
-/// Exact bytes in a version-one status payload.
 pub const CONTROL_STATUS_NONCE_LEN: usize = 16;
 pub const CONTROL_STATUS_V1_LEN: usize = 53;
-/// Tag at the start of a KISS frame that carries one [`ControlStatusV1`].
-///
-/// KISS framing itself belongs to `selvage`; this tag keeps the diagnostic
-/// distinct from normal direct-PHY events on the shared host byte stream.
 pub const CONTROL_STATUS_FRAME_TAG: u8 = 0x43;
-/// Exact unescaped bytes in one status KISS frame.
 pub const CONTROL_STATUS_FRAME_LEN: usize = 1 + CONTROL_STATUS_V1_LEN;
-/// Tag for the nonce-bearing, versioned diagnostic request KISS frame.
 pub const CONTROL_STATUS_REQUEST_FRAME_TAG: u8 = 0x53;
-/// Exact unescaped bytes in one V1 diagnostic request frame.
 pub const CONTROL_STATUS_REQUEST_FRAME_LEN: usize = 2 + CONTROL_STATUS_NONCE_LEN;
 
-/// Authority statement intentionally carried in every status response.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ControlStatusAuthority {
-    /// Public diagnostic evidence only. It is neither a signed response nor a
-    /// proof that the host that read it is an authorized controller.
     DiagnosticOnly,
-    /// Produced by the board for exactly one verified outer command from a
-    /// controller holding a durable grant. The board persisted that command's
-    /// outer counter before producing it, and `query_nonce` echoes the request
-    /// transaction id. The payload itself is still not signed by the board.
     VerifiedController,
 }
 
-/// Public A/B-pair evidence. This is deliberately narrower than an Inspect
-/// response: it says nothing about first-owner actions or claim material.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ControlStatusEvidence {
     Blank,
@@ -61,18 +33,12 @@ impl From<PairEvidence> for ControlStatusEvidence {
     }
 }
 
-/// Which successful normal boot applied the current runtime configuration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ControlStatusBootFact {
-    /// The durable journal had no provisional candidate, so normal boot
-    /// applied its known-good configuration directly.
     KnownGoodApplied,
-    /// Normal boot discarded a durable provisional candidate, restored the
-    /// known-good configuration, and persisted that recovery before service.
     RecoveredRollback,
 }
 
-/// Fixed public evidence captured after successful ordinary control recovery.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ControlStatusV1 {
     node: NodeId,
@@ -85,12 +51,6 @@ pub struct ControlStatusV1 {
     query_nonce: [u8; CONTROL_STATUS_NONCE_LEN],
 }
 
-/// The versioned, bounded request for one public diagnostic snapshot and a
-/// host-generated freshness nonce.
-///
-/// It deliberately carries no controller, signature, or operation body. The
-/// normal runtime treats it as a read-only diagnostic request and echoes only
-/// its nonce in the public response.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ControlStatusRequestV1([u8; CONTROL_STATUS_NONCE_LEN]);
 
@@ -101,7 +61,6 @@ impl ControlStatusRequestV1 {
     pub const fn nonce(self) -> [u8; CONTROL_STATUS_NONCE_LEN] {
         self.0
     }
-    /// Encodes the unescaped request frame before its carrier KISS-escapes it.
     pub fn encode_frame(self, out: &mut [u8]) -> Result<(), ControlStatusError> {
         if out.len() != CONTROL_STATUS_REQUEST_FRAME_LEN {
             return Err(ControlStatusError::Length { found: out.len() });
@@ -112,7 +71,6 @@ impl ControlStatusRequestV1 {
         Ok(())
     }
 
-    /// Decodes the exact unescaped request frame.
     pub fn decode_frame(frame: &[u8]) -> Result<Self, ControlStatusError> {
         if frame.len() != CONTROL_STATUS_REQUEST_FRAME_LEN {
             return Err(ControlStatusError::Length { found: frame.len() });
@@ -130,8 +88,6 @@ impl ControlStatusRequestV1 {
 }
 
 impl ControlStatusV1 {
-    /// Captures only public metadata from the already-inspected A/B pairs and
-    /// a successfully recovered runtime state. It performs no storage I/O.
     pub const fn from_recovered_state(
         first_write: FirstWriteStatus,
         state: &DurableState,
@@ -161,8 +117,6 @@ impl ControlStatusV1 {
         }
     }
 
-    /// Captures the same public metadata as the `Observed` body of a verified
-    /// `Operation::Status` response, bound to that request's transaction.
     pub const fn for_verified_controller(
         first_write: FirstWriteStatus,
         state: &DurableState,
@@ -210,7 +164,6 @@ impl ControlStatusV1 {
         self
     }
 
-    /// Encodes the exact fixed public payload.
     pub fn encode(self, out: &mut [u8]) -> Result<(), ControlStatusError> {
         if out.len() != CONTROL_STATUS_V1_LEN {
             return Err(ControlStatusError::Length { found: out.len() });
@@ -227,8 +180,6 @@ impl ControlStatusV1 {
         Ok(())
     }
 
-    /// Decodes one exact payload, rejecting unknown version, tags, malformed
-    /// generation ordering, and every length other than the fixed V1 length.
     pub fn decode(bytes: &[u8]) -> Result<Self, ControlStatusError> {
         if bytes.len() != CONTROL_STATUS_V1_LEN {
             return Err(ControlStatusError::Length { found: bytes.len() });
@@ -265,8 +216,6 @@ impl ControlStatusV1 {
         })
     }
 
-    /// Encodes the bounded, tagged diagnostic frame body before the carrier
-    /// KISS-escapes it.
     pub fn encode_frame(self, out: &mut [u8]) -> Result<(), ControlStatusError> {
         if out.len() != CONTROL_STATUS_FRAME_LEN {
             return Err(ControlStatusError::Length { found: out.len() });
@@ -275,7 +224,6 @@ impl ControlStatusV1 {
         self.encode(&mut out[1..])
     }
 
-    /// Decodes one unescaped, tagged diagnostic frame body.
     pub fn decode_frame(frame: &[u8]) -> Result<Self, ControlStatusError> {
         if frame.len() != CONTROL_STATUS_FRAME_LEN {
             return Err(ControlStatusError::Length { found: frame.len() });
@@ -287,7 +235,6 @@ impl ControlStatusV1 {
     }
 }
 
-/// Fail-closed errors from the public status codec.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ControlStatusError {
     Length { found: usize },

@@ -1,5 +1,3 @@
-//! Durable recovery policy and firmware-owned board facts.
-
 use heapless::Vec;
 
 use crate::control::{
@@ -23,8 +21,6 @@ pub enum RecoveryPolicyError {
     AuthenticationWithoutRemote,
 }
 
-/// One independently-enforced recovery clause. A disabled clause is exactly
-/// `mask = 0, minimum_survivors = 0`; its fields cannot carry a latent policy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecoveryClause {
     mask: u8,
@@ -91,7 +87,6 @@ impl RecoveryClause {
     }
 }
 
-/// Owner-selected recovery invariant. Both clauses, when active, must survive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecoveryPolicy {
     physical_presence: RecoveryClause,
@@ -118,9 +113,6 @@ impl RecoveryPolicy {
         self.authenticated_remote
     }
 
-    /// Decodes the four fixed recovery-policy bytes used by first-owner claim
-    /// transport.  This keeps that carrier format strict without making its
-    /// fields public or accepting a non-canonical disabled clause.
     pub fn decode_canonical(bytes: &[u8]) -> Result<Self, RecoveryPolicyError> {
         let bytes: &[u8; 4] = bytes.try_into().map_err(|_| RecoveryPolicyError::Empty)?;
         Self::new(
@@ -129,7 +121,6 @@ impl RecoveryPolicy {
         )
     }
 
-    /// Revalidates the policy's canonical clause structure.
     pub fn validate(self) -> Result<(), RecoveryPolicyError> {
         Self::new(
             RecoveryClause::from_parts(
@@ -237,9 +228,6 @@ impl RecoveryPathFacts {
     }
 }
 
-/// Trusted platform facts supplied by firmware's board profile, never by WN0/RHC0.
-/// Downstream firmware constructs this from board capabilities before creating the
-/// runtime; no carrier decoder or configuration candidate converts into it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BoardRecoveryFacts {
     paths: Vec<RecoveryPathFacts, MAX_RECOVERY_PATHS>,
@@ -310,8 +298,6 @@ pub(super) fn validate_policy_candidate(
 }
 
 impl DurableState {
-    /// Checks the durable owner policy against firmware's immutable board profile.
-    /// This runs before boot applies either known-good or a rollback configuration.
     pub fn validate_recovery_facts(&self, facts: &BoardRecoveryFacts) -> Result<(), DurableError> {
         if !self
             .recovery_policy

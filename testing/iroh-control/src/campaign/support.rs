@@ -1,7 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-//! Server processes and request helpers for the campaign.
-
 use std::{
     fs,
     path::{Path, PathBuf},

@@ -1,22 +1,5 @@
 #![forbid(unsafe_code)]
 
-//! Signalman's desktop face for the owner firmware flow.
-//!
-//! Six pages over Linkboy's owner flow, projected through Signalman, rendered
-//! by Cambium on genet's single-root desktop host. The layer rules the scope
-//! sets are enforced by what this crate can reach:
-//!
-//! - it depends on `signalman` for vocabulary, never on Linkboy policy;
-//! - it cannot construct, alter, or execute a `FlashPlan` — `FlashPlan`'s
-//!   fields are private, its only constructor is Linkboy's planner, and the
-//!   only way to obtain one here is `FirmwareInstaller::begin_install`, which
-//!   is the flow's own gate;
-//! - the blocking executor runs on a worker thread and sends structured events
-//!   home; the runner, the DOM, and the view callbacks stay on the UI thread.
-//!
-//! The library half exists so the headless page-state and keyboard tests can
-//! drive the same state machine and the same views the binary runs.
-
 pub mod appearance;
 pub mod appearance_host;
 pub mod appearance_scenario;
@@ -46,12 +29,6 @@ pub use state::{
 pub use theme::{SHEET, sheet};
 pub use views::{Child, Logic, root};
 
-/// The text seam: the device-route fields, when one has focus.
-///
-/// The host owns the caret, selection, IME, drag selection, and visual caret
-/// movement; it cannot know where an application keeps its text. This is the
-/// application's half — an ancestor tags each editable field, so the host can
-/// reach the corresponding state without treating every input as a revision.
 pub fn focused_revision_field(
     runner: &cambium_genet_winit_host::Runner<DesktopState, Logic, Child>,
 ) -> Option<cambium_genet_winit_host::FocusedTextSlot<DesktopState>> {
@@ -85,7 +62,6 @@ pub fn focused_revision_field(
     }
     let field = {
         let dom = dom.borrow();
-        // `text_field` renders a `div` with `role="textbox"` since mere 3ee4c0ae.
         if !dom
             .attributes(node)
             .any(|attribute| &*attribute.name.local == "role" && attribute.value == "textbox")
@@ -177,8 +153,6 @@ pub fn focused_revision_field(
     }
 }
 
-/// Durable message state for the desktop host. Tests keep the in-memory
-/// adapter installed by `DesktopState::new`; the binary replaces it explicitly.
 pub fn default_message_store_path() -> std::path::PathBuf {
     if let Some(path) = std::env::var_os("SIGNALMAN_MESSAGE_STORE") {
         return std::path::PathBuf::from(path);
@@ -201,7 +175,6 @@ pub fn default_availability_settings_path() -> std::path::PathBuf {
         .join("radio-availability.json")
 }
 
-/// The existing observation owner reserves this directory for future captures.
 pub fn default_observation_capture_dir() -> std::path::PathBuf {
     std::env::var_os("SIGNALMAN_OBSERVATION_DURABLE_DIR")
         .map(std::path::PathBuf::from)
@@ -213,13 +186,6 @@ pub fn default_observation_capture_dir() -> std::path::PathBuf {
         })
 }
 
-/// Where the packaged firmware catalog lives.
-///
-/// An installed application carries `firmware/packages` beside its executable.
-/// `SIGNALMAN_CATALOG_PATH` is an explicit override, for a developer pointing
-/// at a stage written by `tools/stage-firmware.ps1`. The checkout holds
-/// templates, not built images (protocol_parity D4), so there is no fallback
-/// to it: without a stage the flow reports that no verified catalog loaded.
 pub fn default_catalog_path() -> std::path::PathBuf {
     if let Some(path) = std::env::var_os("SIGNALMAN_CATALOG_PATH") {
         return std::path::PathBuf::from(path);

@@ -1,9 +1,3 @@
-//! The AutoInterface peer table: a pure state machine over caller milliseconds
-//! (`AutoInterface.py` 376-482, 526-612, 649-665).
-//!
-//! Peers are keyed by address and interface index, so one link-local seen on two links is
-//! two peers; stock keys by address alone.
-
 use alloc::vec::Vec;
 
 use std::net::Ipv6Addr;
@@ -16,39 +10,27 @@ fn ms(d: core::time::Duration) -> u64 {
     d.as_millis() as u64
 }
 
-/// What a valid token means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Token {
-    /// One of our own addresses: multicast loopback, which marks the carrier alive.
     Echo,
-    /// An unknown peer: the caller attaches its interface and [`Table::insert`]s it.
     New,
-    /// A known peer, now refreshed.
     Refresh,
-    /// An unknown peer on an interface that already has [`MAX_PEERS`]: ignored.
     Full,
 }
 
-/// What a data datagram means.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Data<'a, T> {
-    /// Deliver it on this peer's interface.
     Admit(&'a T),
-    /// The same bytes arrived from some peer within [`MIF_TTL`]: another path to it.
     Duplicate,
-    /// Not from a peer; stock drops it silently (`AutoInterface.py` 610-612).
     Unknown,
 }
 
-/// One adopted interface's multicast health (`AutoInterface.py` 241, 462-480).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Carrier {
     pub index: u32,
     pub link_local: Ipv6Addr,
     last_echo: u64,
-    /// Whether any own token has come back since adoption.
     pub echoed: bool,
-    /// False once no own token came back for [`MCAST_ECHO_TIMEOUT`].
     pub up: bool,
 }
 
@@ -61,20 +43,15 @@ pub(super) struct Peer<T> {
     pub value: T,
 }
 
-/// What a job tick found on one interface.
 #[derive(Debug, Default)]
 pub(super) struct Tick<T> {
-    /// Peers silent past [`PEERING_TIMEOUT`], removed; the caller detaches them.
     pub expired: Vec<Peer<T>>,
-    /// Peers owed a unicast token (reverse peering).
     pub reverse: Vec<Ipv6Addr>,
-    /// The carrier's new state, if it changed.
     pub carrier: Option<bool>,
 }
 
 #[derive(Debug)]
 pub(super) struct Table<T> {
-    /// Every link-local of every adopted interface: tokens from these are echoes.
     own: Vec<(u32, Ipv6Addr)>,
     carriers: Vec<Carrier>,
     peers: Vec<Peer<T>>,
@@ -93,8 +70,6 @@ impl<T> Default for Table<T> {
 }
 
 impl<T> Table<T> {
-    /// Adopt (or re-adopt) interface `index` at `link_local`, with all of its link-locals.
-    /// The echo clock starts now, as stock seeds it at adoption.
     pub fn adopt(&mut self, index: u32, link_local: Ipv6Addr, all: &[Ipv6Addr], now: u64) {
         self.own.retain(|(i, _)| *i != index);
         self.own.extend(all.iter().map(|a| (index, *a)));
@@ -118,8 +93,6 @@ impl<T> Table<T> {
         &self.peers
     }
 
-    /// Classify a token that already passed [`crate::auto::token_valid`] (`AutoInterface.py`
-    /// 526-604).
     pub fn on_token(&mut self, src: Ipv6Addr, index: u32, now: u64) -> Token {
         if self.own.iter().any(|(_, a)| *a == src) {
             if let Some(c) = self.carriers.iter_mut().find(|c| c.link_local == src) {
@@ -138,8 +111,6 @@ impl<T> Table<T> {
         }
     }
 
-    /// Record a new peer. Its reverse token is due after [`REVERSE_INTERVAL`], as stock
-    /// starts both clocks at creation.
     pub fn insert(&mut self, addr: Ipv6Addr, index: u32, value: T, now: u64) {
         self.peers.push(Peer {
             addr,
@@ -150,8 +121,6 @@ impl<T> Table<T> {
         });
     }
 
-    /// Classify a data datagram. Duplicates are dropped before they refresh the peer, and
-    /// the dedup spans every peer of the interface (`AutoInterface.py` 649-665).
     pub fn on_data(&mut self, src: Ipv6Addr, index: u32, frame: &[u8], now: u64) -> Data<'_, T> {
         let Some(at) = self.position(src, index) else {
             return Data::Unknown;
@@ -166,7 +135,6 @@ impl<T> Table<T> {
         Data::Admit(&peer.value)
     }
 
-    /// The 4 s job for interface `index` (`AutoInterface.py` 376-408, 462-477).
     pub fn tick(&mut self, index: u32, now: u64) -> Tick<T> {
         let mut tick = Tick {
             expired: Vec::new(),
@@ -198,7 +166,6 @@ impl<T> Table<T> {
         tick
     }
 
-    /// Remove every peer on interface `index`, for the caller to detach.
     pub fn drain(&mut self, index: u32) -> Vec<Peer<T>> {
         let (gone, kept) = self.peers.drain(..).partition(|p| p.index == index);
         self.peers = kept;

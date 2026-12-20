@@ -1,5 +1,3 @@
-//! Plan execution over external helper routes.
-
 use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -253,7 +251,6 @@ pub fn execute_plan<P: ProcessRunner, D: DeviceRunner>(
 pub(super) enum ExecutableLayout<'a> {
     Container(&'a VerifiedPackagePart),
     SparseEsp(&'a [VerifiedPackagePart]),
-    /// A vendor merged image at 0 and its additional images, each at its manifest offset.
     MergedEsp(&'a [VerifiedPackagePart]),
     Uf2(&'a VerifiedPackagePart),
 }

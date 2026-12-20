@@ -1,8 +1,3 @@
-//! Bounded import of owner-supplied survey tracks.
-//!
-//! Imported positions are source evidence. They do not authenticate a board,
-//! identify a radio event, or turn a host receipt time into RF time.
-
 mod archive;
 mod capture;
 mod gpx;

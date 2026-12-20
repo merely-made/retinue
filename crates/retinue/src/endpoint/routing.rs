@@ -1,5 +1,3 @@
-//! Transit policy and the routing counters.
-
 use alloc::vec::Vec;
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -8,26 +6,17 @@ use super::interface::InterfaceId;
 use super::queue::{ClassCounters, QueueCounters, QueueDepths, QueueWeights};
 use super::runtime::Endpoint;
 
-/// The default hop ceiling, RNS's `PATHFINDER_M`.
 pub(super) const MAX_HOPS: u8 = crate::packet::MAX_HOPS;
 
-/// Which interfaces a routing rule applies to.
-///
-/// Transit is directional: a node bridging a public radio to a private wire can carry the
-/// radio's traffic outward while injecting nothing from the wire onto the air.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum InterfaceSelector {
-    /// No interface. Nothing is accepted from, or sent to, any of them.
     #[default]
     None,
-    /// Every attached interface, including ones attached later.
     All,
-    /// Only the listed interfaces.
     Only(Vec<InterfaceId>),
 }
 
 impl InterfaceSelector {
-    /// Whether this selector covers `iface`.
     pub fn allows(&self, iface: InterfaceId) -> bool {
         match self {
             Self::None => false,
@@ -37,29 +26,14 @@ impl InterfaceSelector {
     }
 }
 
-/// What this endpoint carries on behalf of others.
-///
-/// Every axis is independent: a node may relay announces but not data, accept transit from
-/// one interface only, or cap its hops. The default ([`RoutingPolicy::none`]) carries nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoutingPolicy {
-    /// Re-broadcast others' announces (hops+1, de-duplicated, jittered, retried once, on every
-    /// permitted interface including the ingress one, as RNS does), which is what makes
-    /// destinations behind this node discoverable.
     pub forward_announces: bool,
-    /// Forward others' data, link, and proof packets toward their destinations.
     pub forward_packets: bool,
-    /// Interfaces this endpoint will accept transit *from*.
     pub allowed_ingress: InterfaceSelector,
-    /// Interfaces this endpoint will emit transit *on*.
     pub allowed_egress: InterfaceSelector,
-    /// Hop ceiling for forwarded traffic: a packet is relayed only while its forwarded hop
-    /// count stays below it. See [`crate::packet::MAX_HOPS`] for how this meets RNS.
     pub max_hops: u8,
-    /// Each class's share of a contended interface, which bounds transit against local
-    /// traffic.
     pub queue_weights: QueueWeights,
-    /// How deep each class may queue on one interface before packets are dropped.
     pub queue_depths: QueueDepths,
 }
 
@@ -70,7 +44,6 @@ impl Default for RoutingPolicy {
 }
 
 impl RoutingPolicy {
-    /// Carry nothing: the endpoint moves only its own traffic. The default.
     pub const fn none() -> Self {
         Self {
             forward_announces: false,
@@ -83,8 +56,6 @@ impl RoutingPolicy {
         }
     }
 
-    /// Carry everything, in both directions, out to the protocol's hop ceiling. This is what
-    /// [`Endpoint::enable_routing`] installs.
     pub const fn transit() -> Self {
         Self {
             forward_announces: true,
@@ -97,112 +68,52 @@ impl RoutingPolicy {
         }
     }
 
-    /// Whether an announce arriving on `iface` may be re-broadcast under this policy.
     pub(super) fn relays_announce_from(&self, iface: InterfaceId) -> bool {
         self.forward_announces && self.allowed_ingress.allows(iface)
     }
 }
 
-/// A snapshot of what routing has done, for diagnostics and for proving a policy is enforced.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RoutingCounters {
-    /// Data, link, and proof packets forwarded on behalf of others.
     pub forwarded_packets: u64,
-    /// New transit packets dropped because their destination has no live route.
     pub unroutable_packets: u64,
-    /// Relayed announce transmissions on behalf of others, retries included.
     pub forwarded_announces: u64,
-    /// Relayed announces whose retry was dropped because neighbours were heard relaying them
-    /// or passing ours on.
     pub suppressed_rebroadcasts: u64,
-    /// Announces not relayed because every rebroadcast slot held one not yet sent.
     pub refused_rebroadcasts: u64,
-    /// Relayed announces queued behind an interface's announce cap.
     pub capped_announces: u64,
-    /// Relayed announces dropped because a capped interface's queue was full.
     pub dropped_announces: u64,
-    /// Packets a policy refused: transit disabled, or the ingress/egress interface not
-    /// permitted.
     pub policy_rejected: u64,
-    /// Packets dropped for reaching the policy's hop ceiling.
     pub hop_limit_dropped: u64,
-    /// Packets dropped for carrying the IFAC flag in from an interface without IFAC (an IFAC
-    /// interface strips the flag when it verifies a frame), as RNS drops them.
     pub ifac_flag_rejected: u64,
-    /// Packets RNS's packet filter drops: header-type-2 packets for another transport, PLAIN
-    /// or GROUP packets past their first hop, repeated transit or single packets, and tagless
-    /// or repeated path requests.
     pub filtered_packets: u64,
-    /// Announces whose identity a full address book turned away, so no `PeerAnnounce` was
-    /// published for them. Climbing means the book is at capacity.
     pub refused_announces: u64,
-    /// Verified unknown-route announces retained during an ingress interface burst.
     pub held_announces: u64,
-    /// Verified announces dropped because the bounded ingress hold queue was full.
     pub held_announces_dropped: u64,
-    /// Valid announces learned locally but not relayed because their destination was rate
-    /// blocked on this incoming interface.
     pub relay_rate_limited_announces: u64,
-    /// Routes dropped to make room in a full path table: never-used ones first, then the
-    /// least recently used.
     pub paths_evicted: u64,
-    /// Announces rejected because their exact freshness blob is in this destination's live
-    /// route history. Packet-loop de-duplication is separate and runs later.
     pub freshness_replays_rejected: u64,
-    /// Announces rejected because their emission is no newer than this destination's live
-    /// route.
     pub freshness_stale_rejected: u64,
-    /// Freshness destination rows evicted, with their routes, to retain the configured
-    /// bounded ledger.
     pub freshness_rows_evicted: u64,
-    /// Per-destination freshness blobs evicted to retain the configured bounded history.
     pub freshness_blobs_evicted: u64,
-    /// Our own link packets heard back from a relay, and dropped as ours.
     pub own_echo_dropped: u64,
-    /// Far-end link packets heard again, directly or from a relay, and dropped as copies.
-    /// A reliable initiator's IDENTIFY re-sends are new packets and do not land here.
     pub duplicate_dropped: u64,
-    /// Link requests refused because a cap was full of active links, or the destination's
-    /// accept backlog was full.
     pub inbound_links_refused: u64,
-    /// Inbound links that never activated, closed to make room for a newer request.
     pub inbound_links_evicted: u64,
-    /// Link packets dropped because the link's queue was full: its reader fell behind.
     pub link_queue_dropped: u64,
-    /// Validly signed announces rejected because they name a known destination under a
-    /// different public key.
     pub key_mismatch_announces: u64,
-    /// Routes moved to a higher-gravity interface by a copy of the same emission
-    /// (`Transport.py` 2229-2251).
     pub gravity_repoints: u64,
-    /// Path requests answered for a destination this node holds a path to, as a transport
-    /// (`Transport.py` 3462-3524).
     pub path_requests_answered: u64,
-    /// Path requests for an unknown destination forwarded on other interfaces on a
-    /// requester's behalf (`Transport.py` 3528-3583).
     pub path_requests_searched: u64,
-    /// Recursive path requests withheld from an interface by its egress control
-    /// (`Interface.py` 241-250).
     pub path_requests_egress_limited: u64,
-    /// Path requests from an interface in a path-request burst, which start no search
-    /// (`Interface.py` 213-239).
     pub path_requests_ingress_limited: u64,
-    /// Inbound data, link and proof packets dropped because their lane was full
-    /// (`Transport.py` 46-95).
     pub inbound_data_dropped: u64,
-    /// Inbound announces dropped because their lane was full.
     pub inbound_announces_dropped: u64,
-    /// Inbound path requests dropped because their lane was full.
     pub inbound_path_requests_dropped: u64,
-    /// Ingress-limited packets dropped because their lane was full.
     pub inbound_ingress_limited_dropped: u64,
-    /// Tunnel synthesis packets sent by this node's TCP clients (`TCPInterface.py` 169-180).
     pub tunnels_synthesized: u64,
-    /// Paths restored to a client whose tunnel reappeared (`Transport.py` 2836-2860).
     pub tunnel_paths_restored: u64,
 }
 
-/// The live counter cells behind [`RoutingCounters`].
 #[derive(Debug, Default)]
 pub(super) struct RoutingStats {
     pub(super) forwarded_packets: AtomicU64,
@@ -295,29 +206,18 @@ impl RoutingStats {
 }
 
 impl Endpoint {
-    /// Act as a transport node, relaying announces and forwarding packets: shorthand for
-    /// [`RoutingPolicy::transit`]. Use [`set_routing_policy`](Self::set_routing_policy) for
-    /// anything narrower.
     pub fn enable_routing(&self) {
         self.set_routing_policy(RoutingPolicy::transit());
     }
 
-    /// Install the transit policy: what this endpoint carries for others, from and to which
-    /// interfaces, and how far. Takes effect for packets routed after it returns.
-    ///
-    /// Transit is independent of local service: carrying nothing does not affect this
-    /// endpoint's own links, announces, or destinations.
     pub fn set_routing_policy(&self, policy: RoutingPolicy) {
         let (weights, depths) = (policy.queue_weights, policy.queue_depths);
         *self.shared.routing.lock().unwrap() = policy;
-        // Interfaces already attached take the new queue policy too.
         for i in self.shared.interfaces.lock().unwrap().iter() {
             i.outbound.set_policy(weights, depths);
         }
     }
 
-    /// What the outbound schedule has done across every interface: released and dropped, by
-    /// class.
     pub fn queue_counters(&self) -> QueueCounters {
         let mut out = QueueCounters::default();
         for i in self.shared.interfaces.lock().unwrap().iter() {
@@ -328,9 +228,6 @@ impl Endpoint {
         out
     }
 
-    /// Packets currently queued or in flight across attached interfaces.
-    ///
-    /// A point-in-time observation, not a delivery receipt.
     pub fn outbound_queue_depth(&self) -> usize {
         self.shared
             .interfaces
@@ -341,12 +238,10 @@ impl Endpoint {
             .sum()
     }
 
-    /// The transit policy currently installed.
     pub fn routing_policy(&self) -> RoutingPolicy {
         self.shared.routing.lock().unwrap().clone()
     }
 
-    /// What routing has done since this endpoint started: forwarded, refused, and dropped.
     pub fn routing_counters(&self) -> RoutingCounters {
         self.shared.routing_stats.snapshot()
     }

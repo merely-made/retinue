@@ -1,14 +1,3 @@
-"""Can a retinue link traverse an RNS transport node? (R7 packet forwarding + link transport)
-
-Topology:  retinue-initiator  <->  RNS(enable_transport, TCPServer)  <->  retinue-responder
-
-The responder announces a destination; RNS forwards the announce to the initiator; the
-initiator opens a link to it. If RNS forwards the link request to the responder and the
-proof back to the initiator (link transport), the link establishes and the echo returns.
-This tells us whether retinue's header-type-1 link is forwardable as-is.
-
-Run from the oracle/ directory:  ./.venv/Scripts/python.exe -u capture_link_forward.py
-"""
 from __future__ import annotations
 import os, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
@@ -46,7 +35,7 @@ def main() -> int:
 
     sink = []
     resp = run_peer("responder", f"127.0.0.1:{port}", sink)
-    time.sleep(2.0)  # let the responder announce and RNS learn the path
+    time.sleep(2.0)
     init = run_peer("initiator", f"127.0.0.1:{port}", sink)
 
     time.sleep(20)

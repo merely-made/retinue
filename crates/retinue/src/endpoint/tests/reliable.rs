@@ -1,5 +1,3 @@
-//! Reliable stream drivers and their failure modes.
-
 use super::*;
 
 #[cfg(feature = "compression")]
@@ -98,9 +96,6 @@ async fn oversized_reliable_frame_closes_without_proof_and_errors_at_host_reader
     assert_eq!(proof_count, 1, "the oversized frame itself is not proved");
 }
 
-/// A LINKCLOSE is the peer's only if it decrypts to the link id. One with the right
-/// context and address but a garbage payload is anybody's, and must not end the stream;
-/// the genuine close still does.
 #[tokio::test]
 async fn a_forged_link_close_leaves_a_reliable_stream_open() {
     use crate::channel::{Envelope, STREAM_MSGTYPE, StreamFrame};
@@ -213,7 +208,7 @@ async fn reliable_read_keeps_prefix_then_wakes_with_decode_error() {
         .unwrap();
     *error.lock().unwrap() =
         Some(StreamDecodeError::DecodedFrameLimitExceeded { limit: 32 }.into());
-    drop(driver_half); // closing the duplex half wakes an already-pending reader
+    drop(driver_half);
     let (result, got) = tokio::time::timeout(Duration::from_secs(1), reader)
         .await
         .expect("pending reader woke")

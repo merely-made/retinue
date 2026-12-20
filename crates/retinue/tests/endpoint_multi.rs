@@ -1,9 +1,3 @@
-//! Multi-interface endpoint: a hub with two interfaces reaches two leaves independently.
-//!
-//! Proves the R6 plumbing without RNS: a hub endpoint accepts two TCP connections (two
-//! interfaces), learns both leaves from their announces, and opens a bidirectional byte
-//! stream to each over the correct interface (the bytes are not crossed).
-
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -13,7 +7,6 @@ use retinue::destination::DestinationName;
 use retinue::endpoint::Endpoint;
 use retinue::identity::PrivateIdentity;
 
-/// Spawn a leaf: connect to `hub_addr`, register `aspect`, and echo on any inbound stream.
 async fn spawn_leaf(seed: [u8; 64], aspect: &'static str, hub_addr: std::net::SocketAddr) {
     let id = PrivateIdentity::from_secret_bytes(&seed);
     let ep = Endpoint::with_network_stamp_policy(
@@ -22,7 +15,6 @@ async fn spawn_leaf(seed: [u8; 64], aspect: &'static str, hub_addr: std::net::So
     );
     ep.attach_tcp_client(hub_addr).await.unwrap();
     ep.register(DestinationName::new("leaf", [aspect]), aspect.as_bytes());
-    // Re-announce a couple of times, then serve inbound streams by echoing.
     tokio::spawn(async move {
         let name = DestinationName::new("leaf", [aspect]);
         for _ in 0..3 {
@@ -47,11 +39,6 @@ async fn spawn_leaf(seed: [u8; 64], aspect: &'static str, hub_addr: std::net::So
     });
 }
 
-/// A transport-node hub forwards announces between its interfaces, so a leaf on one side
-/// learns a destination announced on the other (hops incremented).
-///
-/// Ingress control is off: four announces each in half a second, own echoes included, are a
-/// burst on a new interface, and RNS holds the unknown ones for a minute or more.
 #[tokio::test]
 async fn transport_node_forwards_announces() {
     let no_ingress = AnnounceIngressPolicy {
@@ -89,14 +76,12 @@ async fn transport_node_forwards_announces() {
     let b_name = DestinationName::new("leaf", ["b"]);
     let b_dest = b_name.destination_hash(b_id.public());
 
-    // Both announce a few times (so the hub has both interfaces before forwarding).
     for _ in 0..4 {
         a.announce(&a_name, b"a");
         b.announce(&b_name, b"b");
         tokio::time::sleep(Duration::from_millis(120)).await;
     }
 
-    // Each should learn the other's destination via the hub's forwarding.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
     while (a.resolve(b_dest).is_none() || b.resolve(a_dest).is_none())
         && tokio::time::Instant::now() < deadline
@@ -113,14 +98,10 @@ async fn transport_node_forwards_announces() {
         "B should learn A's dest via the hub"
     );
 
-    // The hub knows a route to both, and both are one hop away through it.
     assert_eq!(hub.route_to(a_dest).map(|(_, h)| h), Some(0));
     assert_eq!(hub.route_to(b_dest).map(|(_, h)| h), Some(0));
 }
 
-/// A retinue transport-node hub forwards a link between two leaves: leaf-A, learning leaf-B
-/// only through the hub's forwarded announce, establishes a link that traverses the hub and
-/// exchanges bytes both ways. Exercises header-type-2 forwarding + link transport.
 #[tokio::test]
 async fn link_forwards_through_transport_node() {
     let hub = Endpoint::with_network_stamp_policy(
@@ -133,7 +114,6 @@ async fn link_forwards_through_transport_node() {
         .unwrap();
     hub.enable_routing();
 
-    // Responder B: register + announce, echo inbound streams.
     let b_id = PrivateIdentity::from_secret_bytes(&[3u8; 64]);
     let b = Endpoint::with_network_stamp_policy(
         b_id.clone(),
@@ -166,8 +146,6 @@ async fn link_forwards_through_transport_node() {
         }
     });
 
-    // Initiator A: also registers + announces, so the hub forwards A's announce to B and B
-    // learns the hub is its transport node (needed for B's proof + replies to route back).
     let a_id = PrivateIdentity::from_secret_bytes(&[2u8; 64]);
     let a = Endpoint::with_network_stamp_policy(
         a_id.clone(),
@@ -183,10 +161,8 @@ async fn link_forwards_through_transport_node() {
         let _ = tokio::time::timeout(Duration::from_millis(400), a.next_announcement()).await;
     }
     let identity = a.resolve(b_dest).expect("A learns B through the hub");
-    // Give B a moment to receive A's forwarded announce (so B knows the hub).
     tokio::time::sleep(Duration::from_millis(600)).await;
 
-    // Open a link to B through the hub and exchange a probe.
     let mut stream = tokio::time::timeout(Duration::from_secs(8), a.open(b_dest, identity))
         .await
         .expect("link within timeout")
@@ -217,11 +193,9 @@ async fn hub_reaches_two_leaves_over_two_interfaces() {
         .await
         .unwrap();
 
-    // Two leaves, each dialing the hub → two interfaces on the hub.
     spawn_leaf([2u8; 64], "a", addr).await;
     spawn_leaf([3u8; 64], "b", addr).await;
 
-    // Learn both leaves from their announces, keyed by destination.
     let mut peers = std::collections::HashMap::new();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while peers.len() < 2 && tokio::time::Instant::now() < deadline {
@@ -234,7 +208,6 @@ async fn hub_reaches_two_leaves_over_two_interfaces() {
     assert_eq!(peers.len(), 2, "hub should learn both leaves");
     assert_eq!(hub.interface_count(), 2, "hub should have two interfaces");
 
-    // Open a stream to each leaf and check the echo comes back uncrossed.
     for (dest, identity) in peers {
         let mut stream = hub.open(dest, identity).await.expect("open link");
         let msg = format!("hi-{}", &dest.to_string()[..4]);

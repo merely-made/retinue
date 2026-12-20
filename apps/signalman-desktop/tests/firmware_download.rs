@@ -1,6 +1,3 @@
-//! A qualified release is fetched off the UI thread for review, and a connected radio's
-//! firmware is compared with the list. No test touches the network.
-
 #[path = "support/mod.rs"]
 mod support;
 
@@ -24,7 +21,6 @@ fn state(cache: &std::path::Path) -> DesktopState {
     state
 }
 
-/// Answers with the right length and the wrong bytes, as a replaced upstream file would.
 struct Replaced;
 
 impl Fetch for Replaced {

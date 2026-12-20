@@ -1,9 +1,5 @@
-//! Rejection, timeouts, and size caps cancel the other side promptly.
-
 use super::*;
 
-/// A receiver whose accept hook refuses the offer rejects it on the wire, and the
-/// publisher stops at once instead of running to its timeout.
 #[tokio::test]
 async fn a_rejected_offer_stops_the_publisher_promptly() {
     let server_id = PrivateIdentity::from_secret_bytes(&[0x31; 64]);
@@ -51,7 +47,6 @@ async fn a_rejected_offer_stops_the_publisher_promptly() {
     assert_eq!(kind, std::io::ErrorKind::PermissionDenied);
 }
 
-/// A receive that times out mid-transfer cancels it, and the publisher stops at once.
 #[tokio::test]
 async fn a_receive_timeout_cancels_the_publisher() {
     let server_id = PrivateIdentity::from_secret_bytes(&[0x33; 64]);
@@ -66,7 +61,6 @@ async fn a_receive_timeout_cancels_the_publisher() {
     let name = DestinationName::new("retinue", ["resource-receive-timeout"]);
     let destination = name.destination_hash(server_id.public());
     server.register_resource(name, b"");
-    // Parts never reach the receiver.
     connect_filtered(
         &client,
         &server,
@@ -105,7 +99,6 @@ async fn a_receive_timeout_cancels_the_publisher() {
     assert_eq!(kind, std::io::ErrorKind::TimedOut);
 }
 
-/// A publish that times out cancels the transfer, and the receiver stops at once.
 #[tokio::test]
 async fn a_publish_timeout_cancels_the_receiver() {
     let server_id = PrivateIdentity::from_secret_bytes(&[0x35; 64]);
@@ -120,7 +113,6 @@ async fn a_publish_timeout_cancels_the_receiver() {
     let name = DestinationName::new("retinue", ["resource-publish-timeout"]);
     let destination = name.destination_hash(server_id.public());
     server.register_resource(name, b"");
-    // The receiver's part requests never reach the publisher.
     connect_filtered(
         &client,
         &server,
@@ -153,8 +145,6 @@ async fn a_publish_timeout_cancels_the_receiver() {
     assert!(elapsed < Duration::from_secs(5), "{elapsed:?}");
 }
 
-/// A request bounded by `max_response_size` rejects a larger response Resource before
-/// any part moves; the responder's publish stops on the rejection.
 #[tokio::test]
 async fn a_response_past_max_response_size_is_rejected() {
     let server_id = PrivateIdentity::from_secret_bytes(&[0x37; 64]);

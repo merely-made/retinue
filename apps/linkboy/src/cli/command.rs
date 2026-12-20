@@ -1,5 +1,3 @@
-//! Subcommand dispatch.
-
 use linkboy::{
     Board, BoardFamily, DeviceObservation, Error, FirmwareCache, FlashEvent, FlashPackage,
     LiveDeviceRunner, SystemProcessRunner, converse, enter_bootloader, execute_plan, identify,
@@ -487,9 +485,6 @@ pub(crate) fn run_command() -> Result<(), Error> {
             let image = args
                 .next()
                 .ok_or_else(|| bad_usage("flash-raw needs an IMAGE"))?;
-            // An optional third word says what the board is, for when it cannot say so
-            // itself: running stock RNode, half-flashed, or simply wedged. Naming it is the
-            // operator taking responsibility for a claim linkboy could not check.
             let declared = match args.next().as_deref() {
                 None => None,
                 Some("t114") => Some(Board::T114),
@@ -502,9 +497,6 @@ pub(crate) fn run_command() -> Result<(), Error> {
             };
             flash(&port, &image, declared)
         }
-        // The board's whole probe vocabulary, reachable from the tool that already knows how
-        // to open its port and wait out its settling. Several lines go in one session,
-        // because opening the port is the slow part.
         Some("ask") => {
             let port = args.next().ok_or_else(|| bad_usage("ask needs a PORT"))?;
             let lines: Vec<String> = args.collect();
@@ -532,7 +524,6 @@ pub(crate) fn run_command() -> Result<(), Error> {
     }
 }
 
-/// Pull the global `--cache-dir PATH` out of the arguments, defaulting to Signalman's cache.
 fn take_cache_dir(mut args: Vec<String>) -> Result<(FirmwareCache, Vec<String>), Error> {
     let Some(at) = args.iter().position(|arg| arg == "--cache-dir") else {
         return Ok((FirmwareCache::new(FirmwareCache::default_dir()), args));
@@ -545,8 +536,6 @@ fn take_cache_dir(mut args: Vec<String>) -> Result<(FirmwareCache, Vec<String>),
     Ok((FirmwareCache::new(path), args))
 }
 
-/// A package beside its manifest, or a qualified download already in the cache. The CLI
-/// fetches nothing here: `qualify` is its only network step.
 fn load_package(cache: &FirmwareCache, path: String) -> Result<FlashPackage, Error> {
     Ok(linkboy::download::load_package(path, cache, None)?)
 }

@@ -1,5 +1,3 @@
-//! Interval edges: what replay will and will not certify as a complete duration.
-
 use super::*;
 
 #[test]
@@ -32,7 +30,6 @@ fn fresh_boot_cannot_finish_the_previous_boots_interval() {
     let mut after_reset = ObservationRecorder::<2>::new(10).unwrap();
     after_reset.record(2, stopped()).unwrap();
     for (recorder, boot_id, received) in [(&before_reset, 9, 1000), (&after_reset, 10, 900)] {
-        // Host civil time moved backwards. Device uptime and boot remain separate.
         for record in recorder
             .drain(CursorRequest {
                 boot_id,

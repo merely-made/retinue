@@ -1,5 +1,3 @@
-//! Bounded, allocation-free direct-PHY observation transport.
-
 pub const CMD_OBSERVATION: u8 = 0x04;
 pub const EVENT_OBSERVATION: u8 = 0x86;
 pub const OBSERVATION_VERSION: u8 = 1;

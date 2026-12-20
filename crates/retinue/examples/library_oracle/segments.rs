@@ -1,6 +1,3 @@
-//! The big-transfer modes: a multi-segment Resource with metadata each way, and a request
-//! each way that travels as a Resource.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,15 +11,10 @@ use crate::support::{
 };
 use crate::{RNS_BIG_REQUEST_SEED, RNS_SINK_SEED, hex};
 
-/// Generous for a few MiB over loopback; RNS proves each segment before advertising the
-/// next.
 const SEGMENT_TIMEOUT: Duration = Duration::from_secs(240);
 
-/// The metadata Retinue attaches to its split Resource: msgpack `{"name": "segments.bin"}`.
-/// It leads the first segment and shortens that segment's data (`Resource.py` 311).
 const SEGMENT_METADATA: &[u8] = b"\x81\xa4name\xacsegments.bin";
 
-/// RNS publishes `data` to us, then we publish it to RNS, each with metadata.
 pub(super) async fn resource_segments(
     endpoint: Arc<Endpoint>,
     data: Vec<u8>,
@@ -58,7 +50,6 @@ pub(super) async fn resource_segments(
     Ok(())
 }
 
-/// One request of `data` each way, too large for a packet, each answered with its echo.
 pub(super) async fn request_resource(endpoint: Arc<Endpoint>, data: Vec<u8>) -> Result<(), String> {
     let name = DestinationName::new("retinue", ["bigreq-retinue"]);
     endpoint.register_resource(name.clone(), b"bigreq");
@@ -113,7 +104,6 @@ pub(super) async fn request_resource(endpoint: Arc<Endpoint>, data: Vec<u8>) -> 
         }
     };
     tokio::join!(serve, ask);
-    // Let RNS read its response before the drops' link closes reach it.
     tokio::time::sleep(Duration::from_secs(2)).await;
     Ok(())
 }

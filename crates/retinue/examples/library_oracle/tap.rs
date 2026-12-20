@@ -1,5 +1,3 @@
-//! The byte-for-byte TCP relay between RNS and the endpoint, with its packet tally.
-
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,21 +20,13 @@ fn type_name(packet_type: PacketType) -> &'static str {
     }
 }
 
-/// How a relay direction treats resource proofs and cache requests, for the proof-cache
-/// gate. Both directions share the flag that says a cache request has been heard.
 #[derive(Clone)]
 enum ProofFilter {
-    /// Copy everything verbatim.
     None,
-    /// Re-frame packet by packet, leaving out (and tallying as `Dropped`) every resource
-    /// proof until the flag is set.
     DropUntilAsked(Arc<AtomicBool>),
-    /// Copy verbatim, setting the flag on the first cache request.
     MarkAsked(Arc<AtomicBool>),
 }
 
-/// Copy one direction verbatim, tallying a deframed copy of every packet, and filtering
-/// resource proofs as `filter` says.
 async fn relay(
     mut from: tokio::net::tcp::OwnedReadHalf,
     mut to: tokio::net::tcp::OwnedWriteHalf,
@@ -52,8 +42,6 @@ async fn relay(
             Ok(0) | Err(_) => break,
             Ok(n) => n,
         };
-        // A cache request is marked before it is passed on, so the answer it draws can
-        // never reach the other direction ahead of the mark.
         let marking = matches!(filter, ProofFilter::MarkAsked(_));
         if !filtering && !marking && to.write_all(&buf[..n]).await.is_err() {
             break;
@@ -90,7 +78,6 @@ async fn relay(
     let _ = to.shutdown().await;
 }
 
-/// Accept the RNS connection on `listener` and relay it to the endpoint at `inner`.
 pub(super) async fn tap(
     listener: TcpListener,
     inner: SocketAddr,

@@ -1,5 +1,3 @@
-//! The Network section: the management graph canvas and its companion rows.
-
 use cambium::{GraphCanvasEvent, button, el, graph_canvas, text};
 
 use crate::network::swatch_from_projection;
@@ -8,9 +6,6 @@ use crate::state::{DesktopState, LabelDensity};
 use super::{Child, field, heading};
 
 pub(super) fn network_page(state: &DesktopState) -> Child {
-    // This is the one canonical projection for this view build. The canvas and
-    // companion rows below consume it together, so accessibility cannot drift
-    // into a second network assembled from similar-looking facts.
     let projection = state.network_projection();
     let swatch = swatch_from_projection(
         &projection,
@@ -236,8 +231,6 @@ pub(super) fn network_page(state: &DesktopState) -> Child {
                 station,
                 super::station_route(state),
                 empty,
-                // The viewport controls live on the canvas frame itself: the
-                // viewport they move is this canvas, not a page setting.
                 el(
                     "div",
                     (

@@ -1,31 +1,5 @@
-//! Requests and responses over a link.
-//!
-//! A thin protocol RNS layers on the link data channel. A request names a path and carries
-//! opaque bytes; a response echoes the request's id and carries opaque bytes back. Both are
-//! msgpack arrays:
-//!
-//! ```text
-//! request  = [ time: f64, path_hash: bin(16), data: bin ]
-//! response = [ request_id: bin(16), data: bin ]
-//! ```
-//!
-//! where `path_hash = trunc16(SHA256(path))` and `request_id` is the request packet's hash
-//! ([`Packet::hash`](crate::packet::Packet::hash)). Verified against RNS 1.3.8; see
-//! `oracle/capture_reqresp*.py`.
-//!
-//! [`Request`] preserves the existing binary-data API. [`StringMapRequest`] carries a
-//! bounded native MessagePack string map, as used by NomadNet forms. Serializing a map
-//! inside the binary API does not produce the same wire value.
-//!
-//! The binary API accepts byte strings (`bin8`/`bin16`/`bin32`, and `nil` decoded
-//! as empty) and can emit `nil` for a data-less request via
-//! [`Request::pack_without_data`]. The string-map API retains the map type and
-//! rejects non-string entries. Other application value profiles remain unsupported.
-
-// Needed by the test build or the tokio shell; the bare no_std lib does not reach it.
 #[allow(unused_imports)]
 use alloc::vec;
-// Needed by the test build or the tokio shell; the bare no_std lib does not reach it.
 #[allow(unused_imports)]
 use alloc::string::ToString;
 
@@ -37,19 +11,14 @@ use crate::{Error, Result};
 mod string_map;
 pub use string_map::{StringMapLimits, StringMapRequest};
 
-/// A request: a path and its opaque data.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Request {
-    /// `trunc16(SHA256(path))`. The plaintext path is not recoverable from it.
     pub path_hash: AddressHash,
     pub data: Vec<u8>,
-    /// The sender's wall-clock time when the request was made, as RNS records it. Not
-    /// load-bearing for retinue; carried for fidelity.
     pub time: f64,
 }
 
 impl Request {
-    /// Build a request for `path`, hashing it.
     pub fn new(path: &[u8], data: Vec<u8>, time: f64) -> Self {
         Self {
             path_hash: AddressHash::of(path),
@@ -58,29 +27,24 @@ impl Request {
         }
     }
 
-    /// msgpack `[time, path_hash, data]`.
     pub fn pack(&self) -> Vec<u8> {
         let mut out = Vec::new();
-        out.push(0x93); // fixarray, 3
+        out.push(0x93);
         write_f64(&mut out, self.time);
         write_bin(&mut out, self.path_hash.as_slice());
         write_bin(&mut out, &self.data);
         out
     }
 
-    /// msgpack `[time, path_hash, nil]` for `path`: the wire form a stock RNS peer
-    /// sends when a request carries no data. `new(path, vec![], t).pack()` writes an
-    /// empty byte string instead, which stock nodes also accept.
     pub fn pack_without_data(path: &[u8], time: f64) -> Vec<u8> {
         let mut out = Vec::new();
-        out.push(0x93); // fixarray, 3
+        out.push(0x93);
         write_f64(&mut out, time);
         write_bin(&mut out, AddressHash::of(path).as_slice());
-        out.push(0xc0); // nil
+        out.push(0xc0);
         out
     }
 
-    /// Parse msgpack `[time, path_hash, data]`.
     pub fn unpack(bytes: &[u8]) -> Result<Self> {
         let mut r = Reader::new(bytes);
         if r.array_header()? != 3 {
@@ -98,7 +62,6 @@ impl Request {
     }
 }
 
-/// A response: the id of the request it answers, and its opaque data.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Response {
     pub request_id: AddressHash,
@@ -110,23 +73,18 @@ impl Response {
         Self { request_id, data }
     }
 
-    /// msgpack `[request_id, data]`.
     pub fn pack(&self) -> Vec<u8> {
         let mut out = Vec::new();
-        out.push(0x92); // fixarray, 2
+        out.push(0x92);
         write_bin(&mut out, self.request_id.as_slice());
         write_bin(&mut out, &self.data);
         out
     }
 
-    /// Parse msgpack `[request_id, data]`.
     pub fn unpack(bytes: &[u8]) -> Result<Self> {
         Self::unpack_with_limit(bytes, usize::MAX)
     }
 
-    /// Parse the existing byte profile, checking the borrowed data length before
-    /// copying it. Alternate accepted headers, nil/strings and trailing bytes keep
-    /// the same meaning as [`unpack`](Self::unpack).
     pub fn unpack_with_limit(bytes: &[u8], max_data_bytes: usize) -> Result<Self> {
         let mut r = Reader::new(bytes);
         if r.array_header()? != 2 {
@@ -142,7 +100,6 @@ impl Response {
         Ok(Self { request_id, data })
     }
 
-    /// Pack a response whose data is already one MessagePack value.
     pub fn pack_value(request_id: AddressHash, packed_value: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
         out.push(0x92);
@@ -151,14 +108,12 @@ impl Response {
         out
     }
 
-    /// Pack opaque response bytes as one MessagePack binary value.
     pub fn pack_binary_value(data: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
         write_bin(&mut out, data);
         out
     }
 
-    /// Read only the echoed request id, leaving the application value opaque.
     pub fn request_id(bytes: &[u8]) -> Result<AddressHash> {
         let mut reader = Reader::new(bytes);
         if reader.array_header()? != 2 {
@@ -167,8 +122,6 @@ impl Response {
         AddressHash::from_slice(reader.bin()?).ok_or(Error::BadRequest)
     }
 }
-
-// --- the sliver of msgpack these two shapes need ---
 
 fn write_f64(out: &mut Vec<u8>, v: f64) {
     out.push(0xcb);
@@ -243,7 +196,7 @@ impl<'a> Reader<'a> {
     fn bin(&mut self) -> Result<&'a [u8]> {
         let tag = self.byte()?;
         let len = match tag {
-            0xc0 => return Ok(&[]), // nil, treated as empty
+            0xc0 => return Ok(&[]),
             0xc4 => self.byte()? as usize,
             0xc5 => {
                 let n = self.take(2)?;
@@ -253,7 +206,6 @@ impl<'a> Reader<'a> {
                 let n = self.take(4)?;
                 u32::from_be_bytes([n[0], n[1], n[2], n[3]]) as usize
             }
-            // Some senders use str types for byte data; accept the str family too.
             0xa0..=0xbf => (tag & 0x1f) as usize,
             0xd9 => self.byte()? as usize,
             _ => return Err(Error::BadRequest),
@@ -282,8 +234,6 @@ mod tests {
                 );
             }
         }
-        // Noncanonical array/id headers, a string byte value, and tolerated
-        // trailing data still use the existing parser.
         let mut alternate = vec![0xdc, 0, 2, 0xc6, 0, 0, 0, 16];
         alternate.extend_from_slice(&[7; 16]);
         alternate.extend_from_slice(b"\xa3abc\xff");
@@ -334,7 +284,6 @@ mod tests {
 
     #[test]
     fn path_hash_matches_rns() {
-        // From capture_reqresp.py: /echo -> cb9c1f54d8102d68b7a40c2376e1f0e8
         assert_eq!(
             AddressHash::of(b"/echo").to_string(),
             "cb9c1f54d8102d68b7a40c2376e1f0e8",
@@ -345,7 +294,6 @@ mod tests {
     fn a_data_less_request_packs_nil() {
         let time = 1784048181.092014;
         let packed = Request::pack_without_data(b"/page/index.mu", time);
-        // [fixarray3][float64][bin8 of 16] then one trailing data byte.
         assert_eq!(packed.len(), 1 + 9 + 18 + 1);
         assert_eq!(packed[packed.len() - 1], 0xc0);
         let round = Request::unpack(&packed).unwrap();

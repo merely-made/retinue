@@ -1,5 +1,3 @@
-//! Black-box oracle receiver for a stock LXMF propagation-node announce.
-
 #[path = "support/stamp_policy.rs"]
 mod stamp_policy;
 

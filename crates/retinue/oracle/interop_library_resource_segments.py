@@ -1,24 +1,3 @@
-"""Library-path multi-segment Resource gate: 2.5 MiB with metadata each way with stock RNS.
-
-RNS splits a Resource past MAX_EFFICIENT_SIZE (1 MiB - 1) into segments that share the
-first segment's hash, advertising each once the previous one is proved (Resource.py
-274-339, 793-835). Retinue's side is the public Endpoint API (`library_oracle
-resource-segments`): first `ResourceSession::receive` takes a 2.5 MiB Resource RNS sends,
-then `ResourceSession::publish_with_metadata` sends the same bytes to an RNS destination
-that accepts every Resource. Each carries metadata, which leads the first segment and
-shortens its data share (Resource.py 311); later segments keep the flag and count it in
-`d` (Resource.py 792).
-
-Must hold, in each direction: the receiver has exactly the bytes and metadata sent,
-delivered once at the last segment; the sender completes, which takes every segment's proof; every
-segment's advertisement crossed (three each way). Retinue's process exits zero.
-
-Before multi-segment support, Retinue refused RNS's split offer with a cancel and sent a
-2.5 MiB payload as one oversized resource.
-
-Build: cargo build -p retinue --examples --all-features --locked
-Run:   python -u interop_library_resource_segments.py   (CARGO_TARGET_DIR as for the build)
-"""
 from __future__ import annotations
 
 import hashlib
@@ -32,11 +11,11 @@ TITLE = "LIBRARY RESOURCE SEGMENTS INTEROP"
 LENGTH = 5 * 1024 * 1024 // 2
 SEED = 0x5E6
 SEGMENTS = 3
-SINK_SEED = bytes([0x5A] * 64)  # RNS_SINK_SEED in examples/library_oracle/main.rs
+SINK_SEED = bytes([0x5A] * 64)
 PROOF_GRACE = 30.0
 PAYLOAD = payload(LENGTH, SEED)
 RNS_METADATA = {"name": "rns-segments.bin", "size": LENGTH}
-RETINUE_METADATA = {"name": "segments.bin"}  # SEGMENT_METADATA in examples/library_oracle/segments.rs
+RETINUE_METADATA = {"name": "segments.bin"}
 
 
 def main() -> int:
@@ -50,7 +29,6 @@ def main() -> int:
         start_rns(port)
         state: dict[str, object] = {}
 
-        # RNS sends to Retinue.
         sent = threading.Event()
 
         class Linker:
@@ -91,7 +69,6 @@ def main() -> int:
         if link is not None:
             link.teardown()
 
-        # Retinue sends to RNS.
         received = threading.Event()
         identity = RNS.Identity.from_bytes(SINK_SEED)
         sink = RNS.Destination(identity, RNS.Destination.IN, RNS.Destination.SINGLE,
@@ -102,7 +79,7 @@ def main() -> int:
             state["recv_segments"] = (resource.segment_index, resource.total_segments)
             try:
                 data = resource.data.read() if hasattr(resource.data, "read") else bytes(resource.data or b"")
-            except Exception as error:  # report, do not mask the verdict
+            except Exception as error:
                 data = b""
                 state["read_error"] = repr(error)
             state["data"] = data

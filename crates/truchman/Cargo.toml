@@ -13,8 +13,6 @@ categories = ["network-programming", "asynchronous"]
 
 [features]
 default = ["tokio"]
-# The I/O shell: Bridge commands, StreamSession and Stream. Off, the crate is the sans-io
-# core alone.
 tokio = ["dep:tokio"]
 
 [dependencies]

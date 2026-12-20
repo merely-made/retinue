@@ -1,14 +1,6 @@
-//! KISS framing, host side: `Vec`-backed encoding and deframing.
-//!
-//! The escape rules themselves live in [`selvage::kiss`], because the board's RNode channel
-//! obeys the same ones with no allocator. What is here is only the storage decision a host
-//! gets to make differently: an encoder that returns a fresh `Vec`, and a deframer whose
-//! bound is a runtime number rather than a const generic.
-
 pub use selvage::kiss::{FEND, FESC, TFEND, TFESC};
 use selvage::kiss::{Scan, Step, encode_into, encoded_len};
 
-/// Encode one frame: leading + trailing FEND, contents escaped.
 pub fn encode(frame: &[u8]) -> Vec<u8> {
     let mut out = vec![0_u8; encoded_len(frame)];
     let len = encode_into(frame, &mut out).expect("the buffer is sized from the frame");
@@ -16,11 +8,6 @@ pub fn encode(frame: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Streaming deframer with a bounded frame size.
-///
-/// Feed raw serial bytes in; complete frames come out. Frames that exceed `max_frame` are
-/// discarded and the deframer resyncs at the next FEND, so a corrupt stream cannot balloon
-/// memory. Invalid escape sequences discard the frame for the same reason.
 pub struct Deframer {
     buf: Vec<u8>,
     max_frame: usize,
@@ -38,12 +25,10 @@ impl Deframer {
         }
     }
 
-    /// Forget a half-read frame and resync at the next FEND.
     pub fn reset(&mut self) {
         *self = Self::new(self.max_frame);
     }
 
-    /// Consume raw bytes, appending any completed frames to `out`.
     pub fn push(&mut self, bytes: &[u8], out: &mut Vec<Vec<u8>>) {
         for &byte in bytes {
             match self.scan.step(byte) {
@@ -115,9 +100,8 @@ mod tests {
 
     #[test]
     fn back_to_back_frames_share_fend() {
-        // ... FEND a FEND b FEND: middle FEND ends one frame and opens the next
         let mut wire = encode(b"aa");
-        wire.extend_from_slice(&encode(b"bb")[1..]); // drop duplicated FEND
+        wire.extend_from_slice(&encode(b"bb")[1..]);
         let mut d = Deframer::new(512);
         assert_eq!(
             deframe_all(&mut d, &wire),

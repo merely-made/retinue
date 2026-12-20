@@ -1,5 +1,3 @@
-//! Stalls, late or wrong acknowledgements, overdue returns, and clock faults.
-
 use tulle::personality::{
     Acknowledgement, Controller, ControllerConfig, ControllerError, ControllerEvent,
     ControllerState, CoverageEvidence, CoveragePolicy, InstalledPersonalitySet, InterruptionPolicy,

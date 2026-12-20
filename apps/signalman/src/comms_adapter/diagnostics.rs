@@ -1,4 +1,3 @@
-//! Read-only operator facts from the station-scoped application journal.
 use super::*;
 use crate::message::{MessageStatus, QueuedReason};
 use serde::Serialize;
@@ -25,7 +24,6 @@ pub struct LxmfFailure {
 }
 
 impl LxmfDiagnostics {
-    /// Summarize recorded events; no liveness or recipient-read claim follows.
     pub fn summary(&self) -> String {
         format!(
             "Recorded LXMF: {} offline, {} queued for station, {} waiting for peer; {} handed to radio; {} received directly, {} fetched; {} failed.",
@@ -41,8 +39,6 @@ impl LxmfDiagnostics {
 }
 
 impl<B: LxmfMailbox> LxmfAdapter<B> {
-    /// Project the current immutable owner book. Transport/radio captures keep
-    /// their own source and age; this report does not infer a route or RF health.
     pub fn diagnostics(&self) -> Result<LxmfDiagnostics, AdapterError> {
         let mut report = LxmfDiagnostics {
             local_destination: self.local.destination,

@@ -1,5 +1,3 @@
-//! Attaching to a shared instance (`LocalInterface.py` 53-202): a stand-in instance on
-//! loopback TCP, and on Linux the abstract unix socket `\0rns/<name>`.
 #![cfg(feature = "tokio")]
 
 use std::time::Duration;
@@ -14,8 +12,6 @@ use retinue::identity::PrivateIdentity;
 use retinue::iface::hdlc::{Deframer, frame};
 use retinue::packet::{HeaderType, Packet, PacketType};
 
-/// An announce for `name`, re-emitted by an instance as rnsd does: header-type 2 through
-/// `instance` at `hops` (`Transport.py` 2398-2425).
 async fn relayed_announce(name: &DestinationName, instance: AddressHash, hops: u8) -> Packet {
     let peer = Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&[0x77; 64]),
@@ -32,7 +28,6 @@ async fn relayed_announce(name: &DestinationName, instance: AddressHash, hops: u
     pkt
 }
 
-/// The next data packet for `dest` the client writes.
 async fn next_data(sock: &mut TcpStream, deframer: &mut Deframer, dest: AddressHash) -> Packet {
     let mut buf = vec![0u8; 4096];
     let read = async {
@@ -83,7 +78,6 @@ async fn tcp_instance_routes_through_rnsd_without_counting_its_hop() {
     let name = DestinationName::new("shared", ["peer"]);
     let pkt = relayed_announce(&name, rnsd, 1).await;
     let dest = pkt.destination;
-    // rnsd's keepalive is an empty frame, which the deframer skips.
     sock.write_all(&[0x7e, 0x7e]).await.unwrap();
     sock.write_all(&frame(&pkt.encode())).await.unwrap();
     assert!(wait_for(|| ep.route_to(dest).is_some()).await);
@@ -93,13 +87,11 @@ async fn tcp_instance_routes_through_rnsd_without_counting_its_hop() {
         "one hop past rnsd reads 0"
     );
 
-    // Another local client of rnsd, re-emitted at hops 0, is reached with header type 1.
     let sibling_name = DestinationName::new("shared", ["sibling"]);
     let sibling = relayed_announce(&sibling_name, rnsd, 0).await;
     sock.write_all(&frame(&sibling.encode())).await.unwrap();
     assert!(wait_for(|| ep.route_to(sibling.destination).is_some()).await);
 
-    // Traffic one hop past rnsd leaves addressed through it.
     ep.send_single(dest, b"hello").ok();
     let mut deframer = Deframer::new();
     let sent = next_data(&mut sock, &mut deframer, dest).await;
@@ -112,7 +104,6 @@ async fn tcp_instance_routes_through_rnsd_without_counting_its_hop() {
         (HeaderType::Type1, None)
     );
 
-    // The instance goes away: the interface is offline and what it taught is dropped.
     drop(sock);
     assert!(wait_for(|| !ep.interface_online(id)).await);
     assert!(wait_for(|| ep.route_to(dest).is_none()).await);
@@ -142,7 +133,6 @@ async fn first_connect_failure_is_reported() {
     assert_eq!(ep.interface_count(), 0);
 }
 
-/// Needs a Linux runner: macOS has no abstract unix sockets.
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn linux_abstract_socket_is_reached_by_instance_name() {
@@ -159,7 +149,6 @@ async fn linux_abstract_socket_is_reached_by_instance_name() {
     for kind in [SharedInstanceKind::Unix, SharedInstanceKind::Auto] {
         let instance = SharedInstance {
             instance_name: name.clone(),
-            // Nothing listens here, so Auto must have taken the unix socket.
             port: 1,
             kind,
         };

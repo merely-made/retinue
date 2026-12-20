@@ -1,10 +1,3 @@
-//! Fulfilling a page's request.
-//!
-//! This is the only place the desktop face reaches hardware or advances the
-//! owner flow, and it does both by asking the owning layer. It never plans,
-//! decides compatibility, or runs helpers: Signalman starts the exact approved
-//! install and owns its blocking worker.
-
 use signalman::{
     InstallerWake, capture_t114_uf2_volume,
     observe_device_with_board_selection_and_t114_loader_snapshot, observe_t114_serial_dfu_port,
@@ -13,8 +6,6 @@ use signalman::{
 use crate::state::{DesktopState, Request};
 use crate::worker::Worker;
 
-/// Perform one request. Every failure ends as visible text on the page that
-/// asked, never as a silently disabled control.
 pub fn perform(
     state: &mut DesktopState,
     request: Request,
@@ -49,9 +40,6 @@ fn confirm_device(state: &mut DesktopState) {
         state.refuse_with(vec!["Choose a device first.".into()]);
         return;
     };
-    // The owner supplies a carrier marking or intentionally chooses a documented product
-    // profile. Linkboy refuses a plan without a revision source; it must never infer one from a
-    // serial port or USB identity.
     let revision = state.board_revision.text().trim().to_string();
     if revision.is_empty() {
         state.refuse_with(vec![
@@ -196,8 +184,6 @@ fn confirm_firmware(state: &mut DesktopState, wake: InstallerWake) {
         state.refuse_with(vec!["Choose a firmware package first.".into()]);
         return;
     };
-    // A qualified vendor release not yet in the cache is fetched and verified on Signalman's
-    // worker; the review page that follows is the owner's one confirmation.
     if catalog.needs_download(&package) {
         let note = catalog
             .offer(&package)
@@ -224,9 +210,6 @@ fn confirm_firmware(state: &mut DesktopState, wake: InstallerWake) {
             return;
         }
     };
-    // This is where compatibility is decided, by Linkboy, and where a refusal
-    // becomes something the owner reads rather than a button that will not
-    // press.
     match state.installer.choose_firmware(loaded) {
         Ok(()) => state.refusal.clear(),
         Err(error) => state.refuse(&error),
@@ -237,9 +220,6 @@ fn begin_install(state: &mut DesktopState, worker: &mut Option<Worker>, wake: In
     if state.install_running {
         return;
     }
-    // `start_install` is Signalman's own gate: it moves the owner flow and
-    // starts the exact approved inputs. The face contributes only its host's
-    // wake callback, so a completed worker can be drained on the UI thread.
     let started = match state.installer.start_install(wake) {
         Ok(worker) => worker,
         Err(error) => {
@@ -253,8 +233,6 @@ fn begin_install(state: &mut DesktopState, worker: &mut Option<Worker>, wake: In
     state.refusal.clear();
 }
 
-/// Which board family a survey line names, or `None` for one this build cannot
-/// flash. Deliberately narrow: an unrecognized banner is not a guess.
 fn family_of(board: Option<&str>) -> Option<linkboy::BoardFamily> {
     match board? {
         "HeltecV4" => Some(linkboy::BoardFamily::HeltecV4),

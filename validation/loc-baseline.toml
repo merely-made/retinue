@@ -1,6 +1,3 @@
-# Files over the 600-line ceiling when it was first enforced. Entries may only
-# shrink and must be removed once a file is within the ceiling.
-
 [files]
 "firmware/heltec-v4-phy/src/control_boot.rs" = 848
 "firmware/heltec-v4-phy/src/main.rs" = 1113

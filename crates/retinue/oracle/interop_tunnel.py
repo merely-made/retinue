@@ -1,18 +1,3 @@
-"""Does tunnel synthesis keep a reconnecting client's paths, both ways (review B6)?
-
-Forward: retinue (tunnel_peer) dials a stock transport hub H with tunnel synthesis and
-announces once; a stock client C sits behind H. H closes retinue's spawned interface and
-retinue redials. Passes when H's RNS.Transport.tunnels holds sha256(pubkey + interface_hash),
-H routes retinue's destination over the tunnel's new interface with no second announce, and C
-opens an ACTIVE link to retinue (Transport.py 2764-2860; TCPInterface.py 169-180, 298-299).
-
-Reverse: a stock transport client S dials a retinue listener and announces once; a stock node
-N behind retinue learns the path. S's connection is closed and S reconnects with synthesis;
-N, still holding its old path, opens an ACTIVE link to S through retinue, and S has sent no
-second announce or path response.
-
-Run: CARGO_TARGET_DIR=... ./.venv/bin/python -u interop_tunnel.py
-"""
 from __future__ import annotations
 
 import hashlib

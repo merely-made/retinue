@@ -1,21 +1,3 @@
-"""RNode over TCP without hardware: stock RNodeInterface (`port = tcp://127.0.0.1`) and
-Retinue's `rnode_tcp_peer` each reach a fake RNode on `rnode_air`, served on loopback TCP.
-
-Stock's `TCPConnection.TARGET_PORT` (7633) is patched in this process to its device's free
-port, and Retinue is given its own with `--tcp-port`, so lanes can run in parallel.
-
-Judged on stock's state and the air's byte log:
-
-- has_path and an ACTIVE link across the air;
-- after an idle stretch of 12 s, the stock interface is still online, the link still ACTIVE
-  and a request still answered; neither host reconnected, and Retinue's writes were never
-  more than 3.5 s apart (its DETECT keepalives) while idle;
-- the telemetry Retinue parsed from the air's fixed CHTM, PHYPRM, CSMA, BAT and TEMP reports
-  equals stock's `get_interface_stats()` and the interface's own `r_*` values.
-
-    .venv/bin/python -u interop_rnode_tcp.py
-"""
-
 from __future__ import annotations
 
 import json
@@ -28,7 +10,6 @@ from rnode_air_gate import DETECT, Air, stock_rnode, wait_until
 
 STOCK, RETINUE = 0, 1
 IDLE = 12.0
-# ACTIVITY_KEEPALIVE (`RNodeInterface.py` 1458), plus scheduling slack.
 KEEPALIVE, SLACK = 3.5, 0.35
 STATS_KEYS = ("airtime_short", "airtime_long", "channel_load_short", "channel_load_long",
               "noise_floor", "interference", "cpu_temp", "battery_state", "battery_percent",

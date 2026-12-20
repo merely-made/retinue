@@ -1,11 +1,3 @@
-"""Outrider submits to stock lxmd under a stamp below its floor, then properly.
-
-lxmd must answer the first with ERROR_INVALID_STAMP, which Outrider reports as
-Rejected, and prove the second. The stock side is then judged directly: a stock
-fetch from lxmd returns the accepted message and never the rejected one, and a
-second fetch finds nothing left.
-"""
-
 from __future__ import annotations
 
 import atexit
@@ -30,7 +22,6 @@ RECEIVER_SEED = bytes([0x62] * 64)
 
 
 def fetch(router: LXMF.LXMRouter, identity: RNS.Identity) -> int | None:
-    """Run one stock fetch from the outbound propagation node; its message count."""
     router.request_messages_from_propagation_node(identity)
     deadline = time.time() + 60
     while time.time() < deadline:
@@ -181,7 +172,7 @@ def main() -> int:
                 print(f"  [lxmd] {raw.rstrip()}")
 
         threading.Thread(target=pump_daemon, daemon=True).start()
-        if not node_seen.wait(timeout=240):  # lxmd mines a 1.6.2 destination stamp first
+        if not node_seen.wait(timeout=240):
             print("stock learned propagation node: FAIL")
             return 1
 

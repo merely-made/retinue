@@ -40,7 +40,6 @@ impl RequestIdentity {
     }
 }
 
-/// Result of volatile request admission. A caller returns its cached response for `Duplicate`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Admission {
     Fresh,
@@ -48,7 +47,6 @@ pub enum Admission {
     Refused(Refusal),
 }
 
-/// RAM-only duplicate guard. WN1 must replace its response cache and ledger with durable state.
 #[derive(Clone)]
 pub struct RequestAdmission<const N: usize> {
     entries: [Option<RequestIdentity>; N],

@@ -1,5 +1,3 @@
-//! Client lanes: prepare and submit entries.
-
 use crate::stamp::StampCost;
 use std::borrow::Cow;
 
@@ -26,28 +24,19 @@ pub struct PreparedPropagation {
     pub message_id: [u8; 32],
     pub transient_id: [u8; 32],
     pub stamp_value: u16,
-    /// The recipient ratchet the message was encrypted to, `None` for its identity key.
     pub ratchet_id: Option<NameHash>,
     pub packed_message: Vec<u8>,
     pub entry: PropagationEntry,
 }
 
-/// The proof of work a propagated message carries.
 #[derive(Clone, Copy, Debug)]
 pub struct PropagationStamps {
-    /// The recipient's announced delivery cost. When set, a delivery stamp is minted on the
-    /// message id and travels inside the encrypted message (`LXMRouter.py` 1822-1826).
     pub delivery_cost: Option<StampCost>,
-    /// The node's propagation cost, minted on the transient id.
     pub propagation_cost: StampCost,
-    /// Where both searches start. It need not be secret.
     pub seed: [u8; STAMP_LEN],
-    /// The attempt budget of each search.
     pub max_attempts: u64,
 }
 
-/// Build, sign, stamp, and encrypt one message for an announced recipient, to its
-/// advertised ratchet when it has one (`LXMessage.py` 434-436).
 pub fn prepare_propagation(
     endpoint: &Endpoint,
     sender: &PrivateIdentity,
@@ -65,9 +54,6 @@ pub fn prepare_propagation(
     })
 }
 
-/// [`prepare_propagation`] with the encryption supplied by the caller, which returns the
-/// token and the ratchet it used. This keeps receipts reproducible and lets a host without
-/// an endpoint seal to a known identity.
 pub fn prepare_propagation_with(
     sender: &PrivateIdentity,
     recipient: AddressHash,
@@ -79,7 +65,6 @@ pub fn prepare_propagation_with(
     let source = *delivery_destination(sender.public()).as_bytes();
     let mut payload = Cow::Borrowed(payload);
     if let Some(cost) = stamps.delivery_cost {
-        // The message id excludes the stamp, so mint on it before the stamped prepare.
         let message_id = prepare(destination, source, &payload)?.message_id;
         let (stamp, _) = find_streamed_cost(
             &message_id,
@@ -124,10 +109,6 @@ pub struct PropagationSubmitReceipt {
     pub transient_ids: Vec<[u8; 32]>,
     pub mode: PayloadMode,
     pub packed_batch: Vec<u8>,
-    /// Whether the node proved the transfer, stock's SENT. A node proves a data packet only
-    /// once every stamp validates, but RNS proves a Resource before the node reads it, so a
-    /// proved Resource whose stamps fail is dropped without a word (`LXMRouter.py` 2321-2329,
-    /// 2515-2523). `false` is a data packet whose proof did not arrive in time.
     pub proved: bool,
 }
 
@@ -139,8 +120,6 @@ pub async fn submit(
     submit_with_resource_config(endpoint, node, batch, ResourceTransferConfig::default()).await
 }
 
-/// Submit a propagation batch with explicit timing and window policy for a
-/// Resource-backed transfer. Small Data batches ignore the Resource policy.
 pub async fn submit_with_resource_config(
     endpoint: &Endpoint,
     node: &PeerAnnounce,
@@ -150,8 +129,6 @@ pub async fn submit_with_resource_config(
     if node.destination != propagation_destination(&node.identity) {
         return Err(PropagationError::WrongDestination);
     }
-    // An inactive node is not refused: stock submits to whichever node it is pointed at, and
-    // `announce.active` is the caller's to weigh.
     let announce = PropagationAnnounce::decode(&node.app_data)?;
     let target = announce.costs.propagation.quantized();
     if batch
@@ -193,7 +170,6 @@ pub async fn submit_with_resource_config(
     })
 }
 
-/// Whether a node's answer is `[ERROR_INVALID_STAMP, ...]` (`LXMRouter.py` 2739-2749).
 fn is_stamp_refusal(signal: &[u8]) -> bool {
     match rmpv::decode::read_value(&mut &signal[..]) {
         Ok(Value::Array(items)) => {
@@ -209,7 +185,6 @@ mod tests {
 
     #[test]
     fn only_an_invalid_stamp_signal_is_a_refusal() {
-        // `msgpack.packb([0xf5])` as stock sends it, and with a trailing element.
         assert!(is_stamp_refusal(&[0x91, 0xcc, 0xf5]));
         assert!(is_stamp_refusal(&[0x92, 0xcc, 0xf5, 0xc0]));
         assert!(!is_stamp_refusal(&[0x91, 0xcc, 0xf6]));

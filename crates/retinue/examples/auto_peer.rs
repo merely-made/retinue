@@ -1,12 +1,3 @@
-//! Retinue's side of `oracle/interop_auto_feth.py`: the datagram script over AutoInterface.
-//!
-//! ```text
-//! auto_peer DEVICE[,DEVICE...] [--ifac] [--no-multicast]
-//! ```
-//!
-//! Prints `ADOPTED` per interface and `PEER`/`GONE` as peers come and go. On stdin closing
-//! it prints its counters and exits; killing it is the peer-timeout check.
-
 #[path = "datagram/script.rs"]
 mod script;
 

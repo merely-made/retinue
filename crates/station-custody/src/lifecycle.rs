@@ -1,14 +1,3 @@
-//! The controller lifecycle in one invocation (wall_node_management D17, D18): signed Status,
-//! ProvisionalApply of a candidate built from arguments, signed Status as evidence, then
-//! exactly one of Commit, Revert, or a wait past the board's deadline with a late commit as
-//! the probe (D22).
-//!
-//! The controller key stays inside this crate, released by the caller's authority. The commit
-//! token lives only in a [`CommitTokenHolder`] for the length of the run. Every outer counter
-//! and mutation sequence is spent durably in [`ControllerState`] before the frame carrying it
-//! is sent. A controller-side timeout is never reported as an expiry: only what the board
-//! answers after its deadline, and the radio its `applied` line shows (D20), are evidence.
-
 use std::fmt;
 use std::time::Duration;
 
@@ -34,13 +23,10 @@ pub use record::{CandidateRecord, LifecycleRecord, StatusRecord, StepRecord};
 pub use state::{ControllerState, FileControllerState};
 pub use token::{CommitTokenHolder, InMemoryTokenHolder};
 
-/// What follows the apply and its status evidence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Then {
     Commit,
     Revert,
-    /// Send nothing until the lifetime and margin have passed, then send the late commit and
-    /// require the earlier radio back (D22).
     Expire,
 }
 
@@ -54,20 +40,15 @@ impl Then {
     }
 }
 
-/// One lifecycle run.
 #[derive(Clone, Debug)]
 pub struct LifecyclePlan {
     pub node: NodeId,
     pub candidate: PublicConfigurationV1,
     pub lifetime_ms: u64,
     pub then: Then,
-    /// For [`Then::Expire`]: how long past the lifetime to wait before the late commit, and
-    /// how long to keep reading the `applied` line after a `TransactionExpired`.
     pub expiry_margin: Duration,
 }
 
-/// Whether a carrier error is the board's silence. The board answers every outer refusal
-/// with nothing, so silence needs a list of things to check rather than a bare timeout.
 pub trait CarrierSilence {
     fn is_silence(&self) -> bool;
 }
@@ -78,7 +59,6 @@ impl CarrierSilence for UsbControlError {
     }
 }
 
-/// A run that stopped, with the record as far as it got. Its text names no secret.
 pub struct LifecycleFailure {
     pub step: &'static str,
     pub message: String,
@@ -117,7 +97,6 @@ fn describe<E: CarrierSilence + fmt::Display>(step: &str, error: &ControlClientE
         },
         ControlClientError::Carrier(carrier) => format!("carrier failed: {carrier}"),
         ControlClientError::Refused(reason) => refusal(*reason),
-        // The remaining variants name no key or token material.
         other => other.to_string(),
     }
 }
@@ -144,14 +123,6 @@ fn refusal(reason: Refusal) -> String {
     format!("the board refused: {reason:?} ({hint})")
 }
 
-/// Run one lifecycle against `carrier` as the first-owner controller of `scope`.
-///
-/// `report` receives one line per step for the operator; none carries a secret.
-///
-/// # Errors
-/// A [`LifecycleFailure`] names the step that stopped, why (silence with what to check, the
-/// board's refusal, a carrier or controller-state fault) and carries the record so far. Every
-/// counter and sequence it lists stays spent.
 #[allow(clippy::too_many_lines)]
 pub async fn run_lifecycle<C, S, H>(
     provider: &dyn IdentityProvider,
@@ -215,7 +186,6 @@ where
     };
     let mut client = ControlClient::new(carrier, &credential.identity, plan.node);
 
-    // Status before: the known-good generation every mutation names.
     let before = match status(&mut client, state, &mut record, "status-before").await {
         Ok(status) => status,
         Err((step, message)) => fail!(step, message),
@@ -225,7 +195,6 @@ where
         before.status.known_good_generation().0,
         before.status.generation_watermark().0
     ));
-    // The radio before the apply: what an expiry or a revert must bring back.
     let earlier = match read_applied(&mut client).await {
         Ok(applied) => applied,
         Err(message) => fail!("radio-before", message),
@@ -233,7 +202,6 @@ where
     record.applied_before = Some(AppliedRecord::of(&earlier));
     report(&format!("radio-before {}", radio_summary(&earlier)));
 
-    // Apply. Counter and sequence are spent before the frame leaves.
     let (counter, sequence) = match reserve_both(state) {
         Ok(values) => values,
         Err(message) => fail!("apply", message),
@@ -270,7 +238,6 @@ where
         record.change, receipt.candidate_generation.0, receipt.deadline_ms
     ));
 
-    // Status as evidence that the candidate is armed.
     match status(&mut client, state, &mut record, "status-during").await {
         Ok(during) => report(&format!(
             "status-during known-good-generation={} watermark={}",
@@ -279,7 +246,6 @@ where
         )),
         Err((step, message)) => fail!(step, message),
     }
-    // What the board is running now.
     let during = match read_applied(&mut client).await {
         Ok(applied) => applied,
         Err(message) => fail!("radio-during", message),
@@ -312,7 +278,6 @@ where
                     &receipt,
                 )
                 .await;
-            // Dropping the replaced token zeroes it.
             receipt.commit_token = CommitToken::default();
             match committed {
                 Ok(applied) => {
@@ -395,7 +360,6 @@ where
     Ok(record)
 }
 
-/// Spend a counter, read signed Status, and record both.
 async fn status<C, S>(
     client: &mut ControlClient<'_, C>,
     state: &mut S,
@@ -435,7 +399,6 @@ where
     }
 }
 
-/// Ask the board for its `applied` line and read it.
 async fn read_applied<C>(client: &mut ControlClient<'_, C>) -> Result<AppliedRadio, String>
 where
     C: AppliedLineSource,

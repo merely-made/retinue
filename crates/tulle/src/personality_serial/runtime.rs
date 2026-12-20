@@ -1,5 +1,3 @@
-//! The exclusive serial owner that applies controller transitions to the radio.
-
 use core::time::Duration;
 
 use tokio::time::{Instant, timeout};
@@ -14,21 +12,17 @@ use crate::personality::{
     PauseOutcome, PersonalityId, StopCapability, Transition,
 };
 
-/// One installed controller personality and its caller-configured direct-PHY profile.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PersonalityProfile {
     pub personality: PersonalityId,
     pub profile: PhyProfile,
 }
 
-/// The receipt for one firmware-acknowledged profile transition.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TransitionApplied {
-    /// Frames discarded at profile boundaries instead of assigning them across adapters.
     pub discarded_rx: usize,
 }
 
-/// A persistent serial owner with a controller-clock epoch in milliseconds.
 pub struct PersonalitySerialRuntime {
     controller: Controller,
     link: DirectPhySerialLink,
@@ -39,12 +33,6 @@ pub struct PersonalitySerialRuntime {
 }
 
 impl PersonalitySerialRuntime {
-    /// Takes exclusive ownership of an already-open link.
-    ///
-    /// `epoch_ms` must equal the caller-monotonic value used to construct the
-    /// controller immediately before this runtime is made. Every configured
-    /// installed ID must have exactly one profile, so callers cannot relabel a
-    /// transition target at application time.
     pub fn new(
         controller: Controller,
         link: DirectPhySerialLink,
@@ -83,9 +71,6 @@ impl PersonalitySerialRuntime {
         })
     }
 
-    /// Consume the controller at confirmed home while preserving its serial session.
-    /// A caller may then construct a new immutable policy over the same radio.
-    /// Uncertain or away state cannot release the link through this path.
     pub fn release_at_home(self) -> Result<DirectPhySerialLink, PersonalitySerialError> {
         if self.is_recovery_required() || self.controller.state() != ControllerState::Home {
             return Err(PersonalitySerialError::RecoveryRequired);
@@ -100,9 +85,6 @@ impl PersonalitySerialRuntime {
         self.recovery_latched || self.controller.state() == ControllerState::RecoveryRequired
     }
 
-    /// Starts an explicit controller excursion. Adapter readiness remains a
-    /// caller-owned query; a returned transition must be given to
-    /// [`Self::apply_transition`].
     pub fn request_excursion(
         &mut self,
         request: Excursion,
@@ -117,7 +99,6 @@ impl PersonalitySerialRuntime {
             .request_excursion(now, request, coverage, home_pause, target_stop)?)
     }
 
-    /// Continues a bounded controller deferral with fresh readiness evidence.
     pub fn continue_excursion(
         &mut self,
         coverage: CoverageEvidence,
@@ -142,7 +123,6 @@ impl PersonalitySerialRuntime {
         Ok(self.controller.cancel(now)?)
     }
 
-    /// Advances controller deadlines using this runtime's monotonic epoch.
     pub fn tick(
         &mut self,
         coverage: CoverageEvidence,
@@ -152,8 +132,6 @@ impl PersonalitySerialRuntime {
         Ok(self.controller.tick(now, coverage)?)
     }
 
-    /// Queries the active target adapter externally, then supplies that result
-    /// to begin the return transition.
     pub fn begin_return(
         &mut self,
         target_pause: PauseOutcome,
@@ -163,8 +141,6 @@ impl PersonalitySerialRuntime {
         Ok(self.controller.begin_return(now, target_pause)?)
     }
 
-    /// Sends only while the supplied personality is the controller's active one.
-    /// An away send is bounded by its excursion deadline, reserving return time.
     pub async fn send(
         &mut self,
         personality: PersonalityId,
@@ -211,8 +187,6 @@ impl PersonalitySerialRuntime {
         }
     }
 
-    /// Receives without exposing the serial link. Away receives return at the
-    /// excursion deadline so the host can reserve the whole return budget.
     pub async fn recv(&mut self) -> Result<Option<Received>, PersonalitySerialError> {
         let deadline = self.active_deadline_for_receive()?;
         match deadline {
@@ -226,8 +200,6 @@ impl PersonalitySerialRuntime {
         }
     }
 
-    /// Reconfigures the persistent link for the exact current controller action.
-    /// It samples this runtime's epoch after the await before acknowledging.
     pub async fn apply_transition(
         &mut self,
         transition: Transition,
@@ -242,9 +214,6 @@ impl PersonalitySerialRuntime {
             .find(|profile| profile.personality == transition.to)
             .copied()
             .ok_or(PersonalitySerialError::ProfileConfiguration)?;
-        // If this future is externally cancelled after it begins polling, the
-        // profile request may still be in the pump. Keep recovery latched until
-        // a successful post-acknowledgement path explicitly clears it.
         self.recovery_latched = true;
         let mut discarded_rx = self.link.discard_buffered_rx();
         let result = timeout(

@@ -1,9 +1,3 @@
-//! Production Outrider propagation server oracle for stock LXMF clients.
-//!
-//! Serves every client link concurrently until killed. Prints `STORE` whenever the store
-//! changes and `LINK_CLOSED` as each link ends, so a gate can match the stock side's view
-//! against the node's.
-
 #[path = "support/stamp_policy.rs"]
 mod stamp_policy;
 
@@ -77,7 +71,6 @@ fn persist_store(path: Option<&Path>, store: &PropagationStore) -> std::io::Resu
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let large = std::env::var("OUTRIDER_LARGE").is_ok_and(|value| value == "1");
     let store_path: Option<PathBuf> = std::env::var_os("OUTRIDER_STORE_PATH").map(PathBuf::from);
-    // Gates that mint several stock stamps lower the cost to keep minting short.
     let cost = std::env::var("OUTRIDER_PROPAGATION_COST")
         .ok()
         .and_then(|cost| cost.parse::<f64>().ok())
@@ -88,7 +81,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         limits.max_message_bytes = 16 * 1024;
         limits.max_bytes = 64 * 1024;
     }
-    // Announce what the store admits, so nothing the node accepts is dropped.
     let announce = PropagationAnnounce {
         legacy: false,
         unix_time: now() as u64,
@@ -128,7 +120,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     });
-    // Report and persist each change of the store, whichever link made it.
     tokio::spawn({
         let node = Arc::clone(&node);
         async move {

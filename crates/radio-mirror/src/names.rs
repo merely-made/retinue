@@ -1,5 +1,3 @@
-//! Kebab-case names for radio-face values, as a browser passes them.
-
 use alloc::{format, string::String};
 
 use radio_face::{
@@ -129,7 +127,6 @@ const MENU_ITEMS: [(MenuItem, &str); 6] = [
     (MenuItem::Back, "back"),
 ];
 
-/// Pages by name; a menu is `menu:<item>:<index>`.
 pub fn screen(value: &str) -> Result<Screen, UnknownName> {
     match value {
         "boot" => return Ok(Screen::Boot),

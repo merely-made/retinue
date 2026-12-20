@@ -1,5 +1,3 @@
-//! Store, snapshot and node-policy behaviour that needs no link.
-
 use crate::stamp::StampCost;
 use std::time::Duration;
 
@@ -84,7 +82,6 @@ fn offer_is_smallest_first_and_a_kb_budget_packs_as_stock() {
     ];
     assert_eq!(store.offer(owner(0x62)), vec![ids[1], ids[2], ids[0]]);
 
-    // 24 + (size + 16) per message: the large one overflows, the medium one after it fits.
     let size = |entry: &PropagationEntry| (entry.encode().len() + 16) as f64;
     let budget = 24.0 + size(&small) + size(&medium);
     let served: Vec<_> = store
@@ -94,7 +91,6 @@ fn offer_is_smallest_first_and_a_kb_budget_packs_as_stock() {
         .collect();
     assert_eq!(served, vec![ids[1], ids[2]]);
     assert_eq!(store.select(owner(0x62), &ids, None).len(), 3);
-    // Another owner's id is never served.
     assert!(store.select(owner(0x63), &ids, None).is_empty());
 }
 
@@ -147,7 +143,6 @@ fn an_acknowledgement_deletes_and_answers_empty_and_the_id_is_remembered() {
     let offer = node.answer_get(owner(0x62), GetRequest::Offer, 12.0, &mut report);
     assert_eq!(offer, Value::Array(Vec::new()));
 
-    // A stock resend of the same entry is not stored again for 180 days.
     let mut store = node.into_store();
     assert_eq!(store.ingest(&batch(&[&first]), 13.0).duplicates, 1);
     store.prune(13.0 + 181.0 * DAY);
@@ -167,7 +162,6 @@ fn eviction_drops_the_heaviest_and_spares_prioritised_destinations() {
     store.prioritise(owner(0x63));
     store.ingest(&batch(&[&old_small]), 0.0);
     store.ingest(&batch(&[&prioritised_large]), 20.0 * DAY);
-    // Five four-day units of age make the small entry outweigh a fresh large one.
     let receipt = store.ingest(&batch(&[&new_large]), 20.0 * DAY);
     assert_eq!((receipt.inserted, receipt.evicted), (1, 1));
     assert!(store.offer(owner(0x62)) == vec![new_large.transient_id()]);
@@ -288,7 +282,6 @@ fn the_submission_limit_is_exactly_what_the_store_admits() {
             limits.max_submission_bytes().div_ceil(1_000) as f64
         );
     }
-    // Total capacity bounds it too.
     let tight = PropagationStoreLimits {
         max_bytes: message_bytes + STAMP_LEN - 1,
         ..limits(8)
@@ -319,7 +312,6 @@ fn prune_drops_only_expired_entries_and_ids_oldest_first() {
     }
     assert_eq!(store.prune(36.0), 2);
     assert_eq!(store.offer(owner(0x62)), vec![entries[2].transient_id()]);
-    // Processed ids outlive the entries, then go oldest first.
     let day = |days: f64| days * DAY;
     store.prune(day(180.0) + 5.0);
     assert!(!store.has_processed(&entries[0].transient_id()));
@@ -351,7 +343,6 @@ fn served_keeps_the_last_message_response_and_counts_them_all() {
         2.0,
         &mut report,
     );
-    // An acknowledgement-only request leaves the record alone.
     node.answer_get(owner(0x62), fetch(Vec::new()), 2.0, &mut report);
     assert_eq!(report.served, vec![second.transient_id()]);
     assert_eq!(report.served_total, 4);

@@ -36,8 +36,6 @@ fn outgoing_hmu_is_bounded_and_idempotent() {
     assert_eq!(second_hmu.hashes.len(), HASHMAP_MAX_PARTS);
 }
 
-/// A peer chooses the advertised part count, and the wire field is a `u64`. Without a
-/// ceiling this node holds reassembly state for a resource the peer simply made up.
 #[test]
 fn an_advertisement_claiming_more_parts_than_the_limit_is_refused() {
     let data: Vec<u8> = (0..4_000u32).map(|i| i as u8).collect();
@@ -51,15 +49,12 @@ fn an_advertisement_claiming_more_parts_than_the_limit_is_refused() {
         "the fixture needs more than one part to be a real test"
     );
 
-    // The honest advertisement is accepted at a limit that covers it, and refused at one
-    // that does not. The node returns a typed error rather than allocating.
     assert!(Incoming::new_with_max_parts(&honest, claimed as usize).is_ok());
     assert_eq!(
         Incoming::new_with_max_parts(&honest, (claimed - 1) as usize).err(),
         Some(Error::CapacityExceeded)
     );
 
-    // An outright lie is refused by the default ceiling.
     let mut liar = out.advertisement();
     liar.parts = u64::MAX;
     assert_eq!(
@@ -69,8 +64,6 @@ fn an_advertisement_claiming_more_parts_than_the_limit_is_refused() {
     );
 }
 
-/// A >74-part resource round-trips in-process through the windowed HMU path: advertise,
-/// request windows, solicit + ingest HMUs, serve, reassemble.
 #[test]
 fn windowed_sender_receiver_round_trip() {
     use crate::destination::DestinationName;
@@ -99,7 +92,6 @@ fn windowed_sender_receiver_round_trip() {
     .unwrap();
     let send_link = pending.prove(&proof_pkt).unwrap();
 
-    // ~120 parts of data.
     let data: Vec<u8> = (0..55_000u32)
         .map(|i| (i.wrapping_mul(2_654_435_761) >> 8) as u8)
         .collect();
@@ -109,7 +101,6 @@ fn windowed_sender_receiver_round_trip() {
     assert!(out.total_parts() > HASHMAP_MAX_PARTS);
 
     let mut inc = Incoming::new(&out.advertisement()).unwrap();
-    // Drive the windowed exchange to completion.
     loop {
         if inc.is_complete() {
             break;
@@ -136,8 +127,6 @@ fn windowed_sender_receiver_round_trip() {
     assert_eq!(inc.proof(&recovered), out.expected_proof());
 }
 
-/// A multi-segment resource round-trips sender -> receiver in-process: two segments
-/// sharing one original_hash, driven windowed, recovered bodies concatenated.
 #[test]
 fn multi_segment_round_trip() {
     use crate::destination::DestinationName;
@@ -166,7 +155,6 @@ fn multi_segment_round_trip() {
     .unwrap();
     let send_link = pending.prove(&proof_pkt).unwrap();
 
-    // Two segments of ~90 parts each (small "MAX_SEGMENT_SIZE" for the test).
     const SEG: usize = 40_000;
     let data: Vec<u8> = (0..90_000u32)
         .map(|i| (i.wrapping_mul(2_654_435_761) >> 8) as u8)
@@ -179,10 +167,8 @@ fn multi_segment_round_trip() {
         let rh = [(idx as u8) + 1, 2, 3, 4];
         let token = send_link.seal(&content(chunk, &rh), &[7u8; 16]);
         let out = Outgoing::new(chunk, &token, rh, false);
-        // The shared identity is the first segment's hash as built.
         let original = *original_hash.get_or_insert(out.resource_hash());
         let mut out = out.with_segment(idx as i64 + 1, total_segs, data.len() as u64, original);
-        // Check the advertisement carries the shared identity and total size.
         let adv = out.advertisement();
         assert_eq!(adv.original_hash, original.to_vec());
         assert_eq!(adv.data_size, data.len() as u64);
@@ -212,12 +198,9 @@ fn multi_segment_round_trip() {
     assert_eq!(assembled, data);
 }
 
-/// Two different 3-byte parts whose map hashes collide under random hash `01020304`
-/// (`7f83d108`), found by a birthday search.
 const COLLIDING: [[u8; 3]; 2] = [[0x00, 0x5d, 0x3c], [0x00, 0xf7, 0x30]];
 const COLLIDING_SALT: [u8; RANDOM_HASH_LEN] = [1, 2, 3, 4];
 
-/// Drive `out` into `inc` to completion, returning the reassembled token.
 fn drive(out: &mut Outgoing, inc: &mut Incoming) -> Vec<u8> {
     for _ in 0..10_000 {
         if inc.is_complete() {
@@ -251,8 +234,6 @@ fn the_collision_fixture_collides() {
     assert_ne!(COLLIDING[0], COLLIDING[1]);
 }
 
-/// A receiver stores parts by position, so two parts sharing a map hash both land, in
-/// order.
 #[test]
 fn colliding_map_hashes_are_placed_by_position() {
     let token = COLLIDING.concat();
@@ -279,8 +260,6 @@ fn colliding_map_hashes_are_placed_by_position() {
     assert_eq!(inc.assemble_token().unwrap(), token);
 }
 
-/// A sender whose random hash makes two different parts share a map hash draws another,
-/// as RNS does, so every request names exactly one part.
 #[test]
 fn a_sender_redraws_a_colliding_random_hash() {
     let data = b"data";
@@ -304,9 +283,6 @@ fn a_sender_redraws_a_colliding_random_hash() {
     assert_eq!(drive(&mut out, &mut inc), token);
 }
 
-/// The first segment's identity is its own hash, whatever the caller computed up front:
-/// a random hash re-drawn on a map-hash collision changes the resource hash, and a stale
-/// `original_hash` would keep RNS from grouping the segments.
 #[test]
 fn the_first_segment_is_its_own_identity() {
     let token = vec![7_u8; SDU * 3];
@@ -320,12 +296,10 @@ fn the_first_segment_is_its_own_identity() {
     assert_eq!(second.original_hash, hash.to_vec());
 }
 
-/// Byte-identical parts in different hashmap segments share a map hash harmlessly.
 #[test]
 fn identical_parts_in_different_hashmap_segments_complete() {
     let mut token = vec![0_u8; SDU * (HASHMAP_MAX_PARTS + 20)];
     for (index, part) in token.chunks_mut(SDU).enumerate() {
-        // Part HASHMAP_MAX_PARTS + 6 repeats part 3; every other part is distinct.
         let tag = if index == HASHMAP_MAX_PARTS + 6 {
             3
         } else {
@@ -348,7 +322,6 @@ fn identical_parts_in_different_hashmap_segments_complete() {
     assert_eq!(drive(&mut out, &mut inc), token);
 }
 
-/// An HMU lands at `segment * 74`, as RNS places it, whatever order HMUs arrive in.
 #[test]
 fn hashmap_updates_land_by_segment() {
     let mut token = vec![0_u8; SDU * (HASHMAP_MAX_PARTS * 2 + 30)];
@@ -372,8 +345,6 @@ fn hashmap_updates_land_by_segment() {
     assert_eq!(drive(&mut out, &mut inc), token);
 }
 
-/// A part is matched only within the window after the first missing part, so a part
-/// that arrives early, past the window, is not taken.
 #[test]
 fn parts_are_matched_within_the_window() {
     let mut token = vec![0_u8; SDU * 8];
@@ -390,9 +361,6 @@ fn parts_are_matched_within_the_window() {
     assert!(inc.accept_part(out.part(2).unwrap()));
 }
 
-/// The sender and receiver halves agree end to end, through a real AES token: build an
-/// advertisement and parts, then receive them back and recover the payload. This mirrors
-/// the live RNS gate without needing RNS.
 #[test]
 fn sender_and_receiver_round_trip() {
     use crate::destination::DestinationName;
@@ -421,13 +389,11 @@ fn sender_and_receiver_round_trip() {
     .unwrap();
     let send_link = pending.prove(&proof_pkt).unwrap();
 
-    // Sender: content = rh || data, sealed, split, advertised.
     let data: Vec<u8> = (0..1000u32).map(|i| (i * 3 + 1) as u8).collect();
     let rh = [0xAB, 0xCD, 0xEF, 0x01];
     let token = send_link.seal(&content(&data, &rh), &[7u8; 16]);
     let (adv, parts) = advertise(&data, &token, rh, false);
 
-    // Receiver: parse, collect parts, recover.
     let mut inc = Incoming::new(&adv).unwrap();
     for p in &parts {
         assert!(inc.accept_part(p));
@@ -437,12 +403,9 @@ fn sender_and_receiver_round_trip() {
     let recovered = data_from_content(&recovered_content).unwrap();
     assert_eq!(recovered, &data[..]);
     assert!(inc.verify(recovered));
-    // Proof round-trips to the value the sender precomputed.
     assert_eq!(inc.proof(recovered), proof(&data, &inc.resource_hash()));
 }
 
-/// Parts land in place in a token sized from the advertisement. A last part that arrives
-/// first waits until another fixes the part size, and a part of the wrong size is refused.
 #[test]
 fn parts_assemble_in_place_in_any_order() {
     let token: Vec<u8> = (0..250_u32).map(|i| i as u8).collect();
@@ -464,8 +427,6 @@ fn parts_assemble_in_place_in_any_order() {
     assert!(inc.take_token().is_err(), "incomplete");
 }
 
-/// The next request asks for every known missing part in the window, and says when the
-/// window reaches past the known hashmap.
 #[test]
 fn the_next_request_marks_an_exhausted_hashmap() {
     let data = vec![0xA5; 64];

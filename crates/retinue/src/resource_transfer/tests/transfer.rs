@@ -5,7 +5,6 @@ use super::*;
 use crate::link::CTX_RESOURCE_REQ;
 use crate::resource::{Advertisement, Incoming, Outgoing};
 
-/// A clean transfer with no loss: advertise, request, serve, prove — end to end.
 #[test]
 fn transfers_a_small_resource() {
     let (send_link, recv_link) = link_pair();
@@ -107,11 +106,8 @@ fn negotiated_mtu_bounds_resource_frames() {
     assert_eq!(receiver.data(), Some(data.as_slice()));
 }
 
-/// A multi-part transfer over a lossy pipe, exercising retransmission of the
-/// advertisement, requests, parts, and the proof, and the HMU path for a large hashmap.
 #[test]
 fn transfers_a_large_resource_over_loss() {
-    // Big enough to need many parts and stream the hashmap over more than one HMU.
     let data = payload(45_000);
     let (mut sender, mut receiver) = super::pipe::pair(&data, 10);
     super::pipe::run(
@@ -129,14 +125,11 @@ fn transfers_a_large_resource_over_loss() {
     );
 }
 
-/// Metadata rides in front of the data, flagged in the advertisement, and comes out
-/// separately; the proof covers both, as RNS's does.
 #[test]
 fn metadata_round_trips_beside_the_data() {
     let (send_link, recv_link) = link_pair();
     let mut ivg = iv_gen();
     let data = payload(9000);
-    // msgpack {"name": "x.bin"}
     let metadata = b"\x81\xa4name\xa5x.bin";
     let mut sender =
         ResourceSender::publish_with_metadata(send_link, &data, metadata, [3, 3, 3, 3], &ivg())
@@ -165,15 +158,13 @@ fn metadata_round_trips_beside_the_data() {
     assert_eq!(receiver.metadata(), Some(&metadata[..]));
 }
 
-/// Byte-identical parts share a map hash, and serving one serves every slot it fills, so
-/// the sender still reaches `awaiting_proof`.
 #[test]
 fn serving_a_repeated_part_counts_every_slot_it_fills() {
     let (send_link, recv_link) = link_pair();
     let mut ivg = iv_gen();
     let part_size = 100;
     let mut token = vec![0_u8; 3 * part_size];
-    token[part_size] = 1; // parts 0 and 2 are identical, part 1 differs
+    token[part_size] = 1;
     let out = Outgoing::from_token(b"data", token, [1, 2, 3, 4], false, part_size);
     let mut sender = ResourceSender::from_outgoing(send_link, out);
     let plain = recv_link.decrypt(&sender.advertisement(&ivg())).unwrap();
@@ -181,14 +172,12 @@ fn serving_a_repeated_part_counts_every_slot_it_fills() {
     let mut wanted = incoming.missing_known();
     assert_eq!(wanted.len(), 3);
     assert_eq!(wanted[0], wanted[2], "the identical parts share a hash");
-    // A receiver asks once for the shared hash.
     wanted.truncate(2);
     let request = recv_link.sealed_packet(CTX_RESOURCE_REQ, &incoming.request(&wanted), &ivg());
     assert_eq!(sender.on_packet(&request, 0, &mut ivg).len(), 2);
     assert!(sender.awaiting_proof(), "all three slots were served");
 }
 
-/// A request heard twice is served once (`Link.py` 1088-1093).
 #[test]
 fn a_replayed_request_is_not_served_again() {
     let (send_link, recv_link) = link_pair();
@@ -207,8 +196,6 @@ fn a_replayed_request_is_not_served_again() {
     assert_eq!(sender.served_parts(), parts);
 }
 
-/// Parts are sized as RNS sizes them: the link MTU less the largest header and the
-/// smallest IFAC (`Resource.py` 343-344), so a part still fits after a relay addresses it.
 #[test]
 fn parts_leave_room_for_a_transport_header() {
     let (send_link, recv_link) = link_pair_with_mtu(300);

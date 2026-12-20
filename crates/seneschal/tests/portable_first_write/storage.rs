@@ -1,5 +1,3 @@
-//! Stage, resume, and abandon under injected storage faults.
-
 use seneschal::control::{
     AbandonOutcome, FirstWriteActions, FirstWriteScratch, FirstWriteStorageError, PairEvidence,
     ResumeOutcome, abandon_first_write, first_write_status, resume_first_write, stage_first_write,
@@ -418,7 +416,6 @@ fn valid_control_wins_stale_pending_and_abandon_will_not_erase_it() {
         )),
         Ok(ResumeOutcome::Committed)
     );
-    // Restage a valid pending record synthetically to prove it cannot supersede control.
     let stale = staged_store();
     store.pending = stale.pending;
     assert_eq!(

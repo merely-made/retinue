@@ -1,11 +1,3 @@
-//! Carry one caller-supplied byte string through a Retinue Resource over two
-//! Tulle direct-PHY radios.
-//!
-//! The right-hand endpoint publishes; the left-hand endpoint fetches and
-//! writes the received bytes to a caller-selected path. This keeps the harness
-//! application-neutral while letting a sibling domain verify its own signed
-//! payload after real RF carriage.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -134,10 +126,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     println!("discovery: byte-carriage destination announced over direct PHY");
 
-    // Pacing derived from the profile rather than picked as a constant. The 3 s retry
-    // this used to carry is below the SF11 floor: a request and the part answering it do
-    // not both clear in three seconds, so a retry landed on top of its own answer. See
-    // `tulle::pacing` for the three separate defects that traced to this.
     let params = tulle::lora::LoRaParams::try_from(profile(bandwidth_hz))?;
     let listen_first = std::env::var("TULLE_LISTEN_FIRST").is_ok();
     let retry_interval = tulle::pacing::resource_retry(&params, listen_first);

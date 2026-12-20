@@ -197,7 +197,6 @@ fn permissive_admission_preserves_insufficient_trailer_as_application_data() {
     let (mut source, mut receiver) = pair();
     provision(&mut source);
     source.try_set_app_data(b"app").unwrap();
-    // Deliberately higher than the supplied stamp, yet accept legacy observations.
     receiver.set_network_stamp_policy(NetworkStampPolicy {
         enforce: false,
         destination_cost: StampCost::MAX,

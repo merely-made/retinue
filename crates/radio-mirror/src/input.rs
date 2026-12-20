@@ -1,16 +1,3 @@
-//! JSON documents for `LocalStatus` and `HostSnapshot`.
-//!
-//! Each document names its version in a required `schema` field,
-//! [`LOCAL_SCHEMA`] or [`HOST_SCHEMA`]; any other value is refused.
-//!
-//! The definitions below mirror radio-face's types field for field (serde
-//! *remote* derives, and exhaustive conversions for the two documents), so a
-//! field added to or removed from radio-face fails this crate's build rather
-//! than drifting silently. Every other field is optional and defaults as in
-//! radio-face; unknown fields are refused. Text must fit and be ASCII.
-//! A host document is passed through radio-face's own wire codec, so the mirror
-//! only shows what a real radio could be told.
-
 use alloc::{format, string::String, vec::Vec};
 use core::fmt;
 
@@ -39,9 +26,7 @@ impl fmt::Display for InputError {
 
 impl core::error::Error for InputError {}
 
-/// The `schema` of a local status document.
 pub const LOCAL_SCHEMA: &str = "radio-mirror.local/v1";
-/// The `schema` of a host snapshot document.
 pub const HOST_SCHEMA: &str = "radio-mirror.host/v1";
 
 pub fn local_from_json(json: &str) -> Result<LocalStatus, InputError> {
@@ -51,7 +36,6 @@ pub fn local_from_json(json: &str) -> Result<LocalStatus, InputError> {
     Ok(local.into())
 }
 
-/// Parses a host document and passes it through `encode_snapshot`/`decode_snapshot`.
 pub fn host_from_json(json: &str) -> Result<HostSnapshot, InputError> {
     let mut deserializer = serde_json::Deserializer::from_str(json);
     let host = HostDocument::deserialize(&mut deserializer).map_err(json_error)?;
@@ -117,7 +101,6 @@ where
     Ok(bytes)
 }
 
-/// `Option<T>` through a remote definition.
 macro_rules! optional {
     ($name:ident, $remote:ty, $def:literal) => {
         fn $name<'de, D>(deserializer: D) -> Result<Option<$remote>, D::Error>
@@ -136,7 +119,6 @@ optional!(optional_fault, Fault, "FaultDef");
 optional!(optional_node, NodeSummary, "NodeSummaryDef");
 optional!(optional_event, UiEvent, "UiEventDef");
 
-/// Up to three peers as a list; the firmware holds three slots.
 fn peers<'de, D>(deserializer: D) -> Result<[Option<PeerSummary>; 3], D::Error>
 where
     D: Deserializer<'de>,
@@ -237,8 +219,6 @@ struct FaultDef {
     message: Text<24>,
 }
 
-/// A `LocalStatus` with its `schema`. Not a remote derive, since the document
-/// has a field the type lacks; the exhaustive conversion below keeps the pin.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LocalDocument {
@@ -373,7 +353,6 @@ fn default_validity() -> u16 {
     HostSnapshot::default().valid_for_secs
 }
 
-/// A `HostSnapshot` with its `schema`, as [`LocalDocument`].
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct HostDocument {
@@ -439,7 +418,6 @@ impl From<HostDocument> for HostSnapshot {
 mod tests {
     use super::*;
 
-    /// A document with the current schema and `rest` (`,"field":value...`).
     fn local(rest: &str) -> String {
         format!(r#"{{"schema":"{LOCAL_SCHEMA}"{rest}}}"#)
     }

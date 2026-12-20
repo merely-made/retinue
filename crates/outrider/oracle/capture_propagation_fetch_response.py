@@ -1,5 +1,3 @@
-"""Prove Outrider fetches a propagated message from stock LXMF 0.9.6."""
-
 from __future__ import annotations
 
 import atexit
@@ -193,7 +191,7 @@ def main() -> int:
                 print(f"  [lxmd] {raw.rstrip()}")
 
         threading.Thread(target=pump_daemon, daemon=True).start()
-        if not node_seen.wait(timeout=240):  # lxmd mines a 1.6.2 destination stamp first
+        if not node_seen.wait(timeout=240):
             print("stock learned propagation node: FAIL")
             return 1
         ready_deadline = time.time() + 45

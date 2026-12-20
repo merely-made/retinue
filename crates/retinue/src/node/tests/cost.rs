@@ -1,5 +1,3 @@
-//! Per-packet cost: work the node must not repeat or spend on a packet it will refuse.
-
 use super::*;
 use crate::probe::{Probe, take};
 

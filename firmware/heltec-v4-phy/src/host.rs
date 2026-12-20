@@ -1,28 +1,3 @@
-//! The V4's host link, for both of its personalities.
-//!
-//! One implementation covers them because both split into `embedded_io_async` halves: the
-//! default USB-serial-JTAG endpoint, and UART0 on the exposed header under
-//! `host-uart-low-power`. Which one a binary carries is a compile-time feature, so this
-//! stays static generics with no dyn dispatch.
-//!
-//! Neither personality exposes physical attachment state. Ordinary writes therefore retain
-//! the V4's fire-and-forget behavior. On the active-radio USB personality, diagnostic writes
-//! have a short software deadline and report [`LinkFault::Detached`] when the write or flush
-//! fails or times out. Such a fault latches all host I/O closed until an external board reset,
-//! so no later traffic can extend a partial response while the independent radio branch
-//! remains available. The UART low-power personality continues to decline diagnostic writes;
-//! its carrier behavior remains part of the separate sleep-edge receipt.
-//!
-//! Contrast the T114, whose CDC endpoint does fail a write on departure and therefore does
-//! end sessions. Same dispatch, opposite behaviour, decided entirely by the transport.
-//!
-//! USB boot is quiet, including status-only recovery. A banner written before the
-//! first read can wait forever on an unopened host and prevent command service.
-//! Hosts request `status` after opening; UART retains its startup announcement.
-
-// The active-radio USB image wires this transport into main's shared command dispatch. The
-// same generic adapter also compiles for the UART low-power personality, whose timing and
-// sleep-edge behavior require their own physical receipt.
 #![allow(dead_code)]
 
 use embedded_io_async::{Read, Write};
@@ -36,11 +11,6 @@ const DIAGNOSTIC_WRITE_DEADLINE: embassy_time::Duration = embassy_time::Duration
 #[cfg(feature = "host-usb")]
 const USB_PACKET_BYTES: usize = 64;
 
-/// Write one USB Serial/JTAG record with an unambiguous final packet.
-///
-/// esp-hal completes every 64-byte chunk immediately. Splitting the final byte of an exact
-/// packet multiple therefore gives the host a terminal short packet without changing the byte
-/// stream. UART does not use this helper because it has no USB packet boundary.
 #[cfg(feature = "host-usb")]
 async fn write_usb_record<W: Write>(tx: &mut W, bytes: &[u8]) -> Result<(), LinkFault> {
     if !bytes.is_empty() && bytes.len() % USB_PACKET_BYTES == 0 {
@@ -72,7 +42,6 @@ impl<R: Read, W: Write> SplitHost<R, W> {
         }
     }
 
-    /// Announce only on UART. USB must reach its receive loop without awaiting TX.
     pub async fn boot_status(&mut self, status: &[u8], identity: &[u8]) {
         #[cfg(feature = "host-usb")]
         let _ = (status, identity);
@@ -84,7 +53,6 @@ impl<R: Read, W: Write> SplitHost<R, W> {
     }
 }
 
-/// Keep recovery probes available even when radio initialization fails.
 pub async fn serve_status_only<R: Read, W: Write>(rx: R, tx: W, status: &'static [u8]) -> ! {
     let mut host = SplitHost::new(rx, tx);
     host.boot_status(status, &[]).await;
@@ -105,19 +73,12 @@ pub async fn serve_status_only<R: Read, W: Write>(rx: R, tx: W, status: &'static
 
 impl<R: Read, W: Write> HostLink for SplitHost<R, W> {
     async fn attached(&mut self) {
-        // Nothing to wait for: there is no attachment event on either transport, so a
-        // session simply begins and the first byte arrives whenever it does.
     }
 
     async fn read(&mut self, buf: &mut [u8]) -> Result<usize, LinkFault> {
         if self.diagnostic_retired {
-            // Keep this select branch dormant while the independent radio branch continues.
-            // Only an explicit external board reset establishes a fresh host session.
             return core::future::pending().await;
         }
-        // A read error here is a transport hiccup rather than a departure, so it reports as
-        // zero bytes and the session continues. Returning `Detached` would end a session
-        // that nothing has actually ended.
         Ok(self.rx.read(buf).await.unwrap_or(0))
     }
 
@@ -125,11 +86,6 @@ impl<R: Read, W: Write> HostLink for SplitHost<R, W> {
         if self.diagnostic_retired {
             return Err(LinkFault::Detached);
         }
-        // The flush is load-bearing, not hygiene. USB Serial/JTAG holds written bytes in the
-        // peripheral until flushed, so an unflushed reply simply never reaches the host: the
-        // board looks alive and answers nothing. Dropping it while building this seam cost a
-        // hardware round trip to find. Exact USB packet multiples also need a terminal short
-        // packet, otherwise the host has no record boundary to deliver.
         #[cfg(feature = "host-usb")]
         let _ = write_usb_record(&mut self.tx, bytes).await;
         #[cfg(feature = "host-uart-low-power")]
@@ -151,12 +107,6 @@ impl<R: Read, W: Write> HostLink for SplitHost<R, W> {
             if self.diagnostic_retired {
                 return Err(LinkFault::Detached);
             }
-            // Observation replies are best-effort telemetry, so they must not hold the radio
-            // owner indefinitely when USB is connected electrically but the host has stopped
-            // draining it. After any timeout or write fault, latch this diagnostic carrier closed
-            // until an external board reset: no later reply can append to a possibly partial
-            // response, while the independent RF branch remains available. Latch before the
-            // first await so cancellation is fail-closed too; only full success clears it.
             self.diagnostic_retired = true;
             let result = embassy_time::with_timeout(DIAGNOSTIC_WRITE_DEADLINE, async {
                 write_usb_record(&mut self.tx, bytes).await

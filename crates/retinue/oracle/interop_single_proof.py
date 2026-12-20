@@ -1,13 +1,3 @@
-"""Single-packet proof gate: delivery receipts both ways, and identity-key encryption.
-
-  1. RNS -> retinue. retinue registers `retinue.single` proving every packet. RNS sends it
-     one single packet with a delivery callback; the receipt must reach DELIVERED.
-  2. retinue -> RNS. RNS registers `retinue.rnsrecv` with PROVE_ALL and no ratchets.
-     retinue sends it one single packet (encrypted to the identity key, since no ratchet
-     is advertised); RNS must receive it and retinue's receipt must reach DELIVERED.
-
-Run from the oracle/ directory:  ./.venv/Scripts/python.exe -u interop_single_proof.py
-"""
 from __future__ import annotations
 
 import atexit
@@ -109,7 +99,6 @@ def main() -> int:
 
         RNS.Transport.register_announce_handler(SendToRetinue())
 
-        # Announce until retinue has heard us and sent its packet.
         deadline = time.time() + 40
         while time.time() < deadline and "DONE" not in "\n".join(lines):
             if not any(line.startswith("RNS_ANNOUNCE") for line in lines):

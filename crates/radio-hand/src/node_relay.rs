@@ -1,27 +1,15 @@
-//! Where a node build's relay setting comes from (wall node D2: "Config; on when unclaimed"),
-//! and how a running node follows the configuration in force (D6: "Stop at once").
-//!
-//! Radio-free, so the mapping is tested on the desk under `replay`, the radio-free form that
-//! links Retinue's node; the boards reach it through `node`, which implies `replay`.
-
 use retinue::node::{FIRST_HOP_ALLOWANCE_BITS, InterfaceId, Node, TransportConfig};
 use selvage::PhyProfile;
 
-/// What the configuration in force says about relaying: the flags of the last configuration
-/// the board applied, or none applied this boot on an unclaimed board.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RelaySource {
-    /// No control journal: the board relays both.
     Unclaimed,
-    /// A claimed board follows its committed configuration.
     Claimed {
         relay_announces: bool,
         relay_packets: bool,
     },
 }
 
-/// The node's transport settings. Only the two relay flags follow the source; the hop limit
-/// and lifetimes stay at [`TransportConfig::transit`]'s, whatever the configuration says.
 pub fn transport_config(source: RelaySource) -> TransportConfig {
     let transit = TransportConfig::transit();
     match source {
@@ -37,9 +25,6 @@ pub fn transport_config(source: RelaySource) -> TransportConfig {
     }
 }
 
-/// Bring a node to the configuration in force: its relay flags, from the next packet, and the
-/// first-hop airtime allowance of `profile`, the profile the radio then runs (Ruling 70).
-/// Routes and carried links are kept; the forwarding paths read the flags per packet.
 pub fn follow<const PEERS: usize, const ACTIONS: usize, const LINKS: usize>(
     node: &mut Node<PEERS, ACTIONS, LINKS>,
     source: RelaySource,
@@ -54,7 +39,6 @@ pub fn follow<const PEERS: usize, const ACTIONS: usize, const LINKS: usize>(
         FIRST_HOP_ALLOWANCE_BITS,
     )
     .unwrap_or(0);
-    // One interface on a node that names one: the table cannot be full.
     let _ = node.set_first_hop_airtime(interface, allowance);
 }
 
@@ -168,13 +152,11 @@ mod tests {
         follow(&mut node, committed, 0, &long_fast());
         let before = (node.transport_config(), node.first_hop_airtime(0));
 
-        // A provisional candidate: no relaying, a faster profile.
         let mut faster = long_fast();
         faster.spreading_factor = 7;
         follow(&mut node, claimed_source(false, false), 0, &faster);
         assert_ne!((node.transport_config(), node.first_hop_airtime(0)), before);
 
-        // Revert or expiry applies the committed configuration again.
         follow(&mut node, committed, 0, &long_fast());
         assert_eq!((node.transport_config(), node.first_hop_airtime(0)), before);
     }

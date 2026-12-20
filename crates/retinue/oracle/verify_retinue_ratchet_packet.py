@@ -1,12 +1,3 @@
-"""Verify a Retinue-built ratchet packet with stock RNS public APIs.
-
-Usage:
-    python verify_retinue_ratchet_packet.py PACKET_HEX
-
-The matching deterministic packet is emitted by:
-    cargo run -p retinue --example ratchet_packet_vector
-"""
-
 from __future__ import annotations
 
 import sys

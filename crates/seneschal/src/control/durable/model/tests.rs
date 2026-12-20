@@ -204,10 +204,8 @@ fn cut_points_always_boot_to_last_known_good_until_commit_is_durable() {
     assert!(armed.is_changed());
     let candidate_generation = armed.response().effective_generation.unwrap();
 
-    // Cut before the rollback record is written: the original record wins.
     assert_eq!(boot(&a, &b).known_good().generation, ConfigGeneration(7));
 
-    // Cut after erase but before the provisional record is programmed.
     let mut arm_page = [0xFF; PAGE];
     let mut scratch = [0; MAX_DURABLE_BODY];
     let arm_write = next_record(&a, &b, &state, &mut scratch, &mut arm_page).unwrap();
@@ -222,13 +220,10 @@ fn cut_points_always_boot_to_last_known_good_until_commit_is_durable() {
         ConfigGeneration(7)
     );
 
-    // Cut after journal write or while applying the candidate: boot rolls back.
     match arm_write.slot {
         Slot::A => a = arm_page,
         Slot::B => b = arm_page,
     }
-    // Every interrupted program prefix either leaves the old record selected
-    // or leaves the full provisional record selected, which boot rolls back.
     for prefix in 0..arm_write.len {
         let mut cut_a = erased_a;
         let mut cut_b = erased_b;
@@ -271,7 +266,6 @@ fn cut_points_always_boot_to_last_known_good_until_commit_is_durable() {
     let mut commit_page = [0xFF; PAGE];
     let commit_write = next_record(&a, &b, &committed, &mut scratch, &mut commit_page).unwrap();
 
-    // Cut after erasing the commit target: the provisional record still wins and rolls back.
     let mut commit_erased_a = a;
     let mut commit_erased_b = b;
     match commit_write.slot {
@@ -298,7 +292,6 @@ fn cut_points_always_boot_to_last_known_good_until_commit_is_durable() {
         );
     }
 
-    // The programmed commit wins; erasing the stale provisional page is only cleanup.
     match commit_write.slot {
         Slot::A => a = commit_page,
         Slot::B => b = commit_page,
@@ -586,7 +579,6 @@ fn decoded_state_rejects_tampered_invariants() {
 
     let mut invalid_identity = state();
     let mut invalid_public = [0; RETINUE_PUBLIC_IDENTITY_LEN];
-    // This compressed Edwards-Y encoding does not decompress as an Ed25519 key.
     invalid_public[32..].fill(2);
     invalid_identity.owner_grants[0] =
         OwnerGrant::from_public_identity(invalid_public, ControllerRole::Owner);

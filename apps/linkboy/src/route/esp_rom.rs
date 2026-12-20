@@ -1,5 +1,3 @@
-//! espflash command construction and progress parsing.
-
 use std::path::{Path, PathBuf};
 
 use crate::device::BootloaderObservation;
@@ -17,9 +15,6 @@ pub(crate) fn command(port: &str, payload: &Path) -> Vec<String> {
     ]
 }
 
-/// One `espflash` process per sparse artifact. The first invocation follows the upstream
-/// package's USB-reset entry contract; intermediate parts keep the ROM session alive and only
-/// the final verified part resets the board into its application.
 pub(crate) fn sparse_commands(
     port: &str,
     parts: &[VerifiedPackagePart],
@@ -61,9 +56,6 @@ pub(crate) fn sparse_commands(
         .collect()
 }
 
-/// A vendor merged image and its additional images, one `write-bin` each at its manifest
-/// offset. A package that states `full_erase` first erases all of flash, as the vendors' own
-/// flashers do for a clean install; the erase enters the ROM loader and keeps it for the writes.
 pub(crate) fn merged_commands(
     port: &str,
     parts: &[VerifiedPackagePart],
@@ -98,7 +90,6 @@ pub(crate) fn merged_commands(
     commands
 }
 
-/// Query the ESP ROM loader and return the board to its application afterward.
 pub fn board_info_command(port: &str) -> Vec<String> {
     vec![
         "board-info".into(),
@@ -112,7 +103,6 @@ pub fn board_info_command(port: &str) -> Vec<String> {
     ]
 }
 
-/// Run the non-writing loader query used to establish V4 hardware facts before planning.
 pub fn discover<P: ProcessRunner>(
     process: &mut P,
     port: &str,

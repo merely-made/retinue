@@ -1,34 +1,3 @@
-//! Board glue for the independent identity, reservation, control and peer stores.
-//!
-//! `radio-hand` owns the record format and the A/B decision. This module owns
-//! the two independent A/B flash pairs the records live in and the nRF52840
-//! peripherals that reach them, because those are board facts rather than
-//! portable ones.
-//!
-//! # When this writes, and why that is the whole of pressure point 3
-//!
-//! A page erase stalls the CPU for tens of milliseconds, which blanks receive. The plan's
-//! third pressure point rules that writes must therefore not scatter through runtime, and
-//! that anything needing them stages in RAM and commits in a declared quiet window.
-//!
-//! Existing writes are quiet by construction:
-//!
-//! 1. **[`SettingsStore::load_or_create`]**, on a boot that finds nothing valid. Before the
-//!    radio is configured, so nothing is listening to blank.
-//! 2. **[`SettingsStore::save`]**, from the `region` and `channel` probes — each of which
-//!    *resets the board* immediately afterwards, unconditionally, even if the host vanished
-//!    before the reply landed. The erase is followed by a reboot, so the window it blanks is
-//!    one the board was about to leave anyway.
-//! 3. Durable control and announce reservations are pre-radio operations.
-//! 4. The optional Tucket endpoint saves its dedicated public cache through
-//!    Executive's exclusive standby/IRQ-settlement window, after completed RX
-//!    is drained and before protocol TX. RX is restored before it returns.
-//!    Uncertain cancellation or driver failure requires a board reset.
-//!
-//! Flash stalls are explicit listening blackouts; this profile claims no
-//! continuous coverage across a contact save. Other callers remain pre-radio
-//! or immediately followed by reset.
-
 use core::sync::atomic::{AtomicU32, Ordering};
 use embassy_nrf::Peri;
 use embassy_nrf::mode::Blocking;
@@ -43,9 +12,6 @@ use radio_hand::executive::{BoardStore, StoreFault};
 use radio_hand::settings::{self, Settings};
 use radio_hand::store::{self, HEADER_LEN, Slot, SlotError};
 
-// Count attempts immediately before each NVMC mutation, including failures.
-// These boot-local counters live outside the observation recorder and are never
-// reset by collection. Saturation remains visible to a measurement client.
 static FLASH_ERASE_ATTEMPTS: AtomicU32 = AtomicU32::new(0);
 static FLASH_WRITE_ATTEMPTS: AtomicU32 = AtomicU32::new(0);
 
@@ -67,9 +33,6 @@ include!(concat!(env!("OUT_DIR"), "/control_region.rs"));
 include!(concat!(env!("OUT_DIR"), "/reservation_region.rs"));
 include!(concat!(env!("OUT_DIR"), "/announce_lease.rs"));
 
-// build.rs checks the store against the linker's FLASH region. This checks it
-// against the erase granularity the code assumes, so both halves of the claim
-// that two whole pages are reserved are enforced at compile time.
 const _: () = assert!(
     STORE_LENGTH as usize == 2 * PAGE_SIZE,
     "the store spans exactly the A and B pages"
@@ -94,51 +57,26 @@ const _: () = assert!(
     "the announce reservation spans exactly the A and B pages"
 );
 
-/// Bytes of a device identity, re-exported so callers do not reach past this
-/// module for it.
 pub const IDENTITY_LEN: usize = settings::IDENTITY_LEN;
 
-/// Bytes read out of each slot: the header and the largest body this build
-/// writes, plus room for a longer body a later firmware might have left. Reading
-/// past what we understand is how a downgrade keeps someone else's fields
-/// instead of truncating them into nonsense.
 const SLOT_READ_LEN: usize = HEADER_LEN + settings::ENCODED_LEN + 32;
 
-/// The header plus the fixed, small reservation body. This is deliberately a
-/// different record pair from settings: an announce lease is disposable state,
-/// while settings contain the identity a failed reservation must never replace.
 const RESERVATION_SLOT_READ_LEN: usize = HEADER_LEN + radio_hand::announce_reservation::BODY_LEN;
 
-/// What the boot path found in flash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
-    /// Stored settings were read back. The expected result of every boot after
-    /// the first.
     Loaded { slot: Slot, sequence: u32 },
-    /// Both slots were erased, so this board had no identity yet and one was
-    /// generated and written.
     Created { slot: Slot },
-    /// Both slots held something, and neither decoded. A fresh identity
-    /// replaced them. The board stays usable and says so rather than hanging.
     Replaced { slot: Slot, reason: SlotError },
 }
 
-/// Why the board could not reach a usable identity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
-    /// A slot would not erase.
     Erase,
-    /// A slot would not take the record.
     Write,
-    /// The record was written but did not read back. Flash is failing, or the
-    /// region is not the one the linker reserved.
     Verify,
 }
 
-/// Why the reservation pair cannot authorize native-node emission.
-///
-/// These faults do not go through `load_or_create`: that API repairs identity
-/// storage, whereas an existing but damaged reservation must fail closed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReservationError {
     Read,
@@ -149,10 +87,6 @@ pub enum ReservationError {
     Verify,
 }
 
-/// Why the independent WN1 control journal could not be read or written.
-///
-/// Unlike settings, a nonblank corrupt pair is never repaired here: replacing it could
-/// discard owner grants, a known-good configuration, or a cached replay result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)]
 pub enum ControlError {
@@ -166,7 +100,6 @@ pub enum ControlError {
     Verify,
 }
 
-/// The two flash pages, and the peripherals that reach them.
 pub struct SettingsStore<'d> {
     nvmc: Nvmc<'d>,
     rng: Rng<'d, Blocking>,
@@ -175,9 +108,6 @@ pub struct SettingsStore<'d> {
 impl<'d> SettingsStore<'d> {
     pub fn new(nvmc: Peri<'d, NVMC>, rng: Peri<'d, RNG>) -> Self {
         let rng = Rng::new_blocking(rng);
-        // The nRF52840 RNG is a physical noise source whose raw output is
-        // slightly biased. Correction costs throughput, which does not matter
-        // for 64 bytes taken once, and this is key material.
         rng.set_bias_correction(true);
         Self {
             nvmc: Nvmc::new(nvmc),
@@ -185,13 +115,9 @@ impl<'d> SettingsStore<'d> {
         }
     }
 
-    /// Read the board's settings, generating and persisting an identity if flash
-    /// holds nothing this build can read.
     pub fn load_or_create(&mut self) -> Result<(Settings, Outcome), Error> {
         let mut page_a = [0_u8; SLOT_READ_LEN];
         let mut page_b = [0_u8; SLOT_READ_LEN];
-        // A short read cannot fail on a region the linker reserved, but the
-        // whole point of this module is to not assume that.
         if self.nvmc.read(STORE_ORIGIN, &mut page_a).is_err()
             || self
                 .nvmc
@@ -214,15 +140,10 @@ impl<'d> SettingsStore<'d> {
             ));
         }
 
-        // Nothing usable. Distinguish a board that has never been written from
-        // one whose records went bad, because they mean very different things
-        // to whoever is holding it.
         let reason = match (store::decode(&page_a), store::decode(&page_b)) {
             (Err(SlotError::Blank), Err(SlotError::Blank)) => None,
             (Err(other), _) => Some(other),
             (_, Err(other)) => Some(other),
-            // Both decoded but the body did not: a record this build cannot
-            // read, which is a length fault as far as the slot is concerned.
             _ => Some(SlotError::BadLength),
         };
 
@@ -241,24 +162,12 @@ impl<'d> SettingsStore<'d> {
         ))
     }
 
-    /// Reserve a new durable announce-timebase lease before the radio is
-    /// initialized. No identity bytes are read, generated, or written here.
-    ///
-    /// A completely erased pair is a first commission. Any other pair that
-    /// cannot yield one valid reservation body is corrupt and denies the node
-    /// personality for this boot. A torn new record is fine when the older
-    /// slot remains valid; a pair with no valid predecessor is not quietly
-    /// reset into a possible ordinal reuse.
     pub fn reserve_announce_timebase(
         &mut self,
     ) -> Result<radio_hand::announce_reservation::ActiveLease, ReservationError> {
         self.reserve_announce_timebase_with_lease(ANNOUNCE_TIMEBASE_LEASE)
     }
 
-    /// Reserve an explicitly selected boot lease. The production boot uses
-    /// [`ANNOUNCE_TIMEBASE_LEASE`]; this form exists for board policy and
-    /// deterministic storage tests without weakening the write-before-use
-    /// boundary.
     pub fn reserve_announce_timebase_with_lease(
         &mut self,
         lease: u64,
@@ -284,9 +193,6 @@ impl<'d> SettingsStore<'d> {
             &plan.encoded_body(),
         )?;
 
-        // Re-read the winning pair, not merely the write buffer. This is the
-        // authorization boundary: until this exact body is authoritative in
-        // NVMC, there is no generator and therefore no native-node announce.
         let (page_a, page_b) = self.read_reservation_pages()?;
         let selection = store::select(&page_a, &page_b);
         let body = selection
@@ -297,11 +203,6 @@ impl<'d> SettingsStore<'d> {
             .map_err(|_| ReservationError::Verify)
     }
 
-    /// Write new settings, keeping the identity that is already stored.
-    ///
-    /// Erase stalls the CPU for tens of milliseconds, blanking receive. Every caller must
-    /// therefore reset the board immediately afterwards — see this module's header for the
-    /// invariant and why it discharges the plan's pressure point 3.
     pub fn save(&mut self, settings: &Settings) -> Result<Outcome, Error> {
         let mut page_a = [0_u8; SLOT_READ_LEN];
         let mut page_b = [0_u8; SLOT_READ_LEN];
@@ -322,7 +223,6 @@ impl<'d> SettingsStore<'d> {
         })
     }
 
-    /// Read the WN1 durable control state from its independent A/B pair.
     #[allow(dead_code)]
     pub fn load_control(&mut self) -> Result<DurableState, ControlError> {
         let (a, b) = self.read_control_slots()?;
@@ -333,10 +233,6 @@ impl<'d> SettingsStore<'d> {
         })
     }
 
-    /// Persist one WN1 state to the inactive control slot and verify it from flash.
-    ///
-    /// The returned sequence belongs to the outer A/B journal. It is deliberately separate
-    /// from the state's `ConfigGeneration`, which is semantic configuration state.
     #[allow(dead_code)]
     pub fn save_control(&mut self, state: &DurableState) -> Result<JournalWrite, ControlError> {
         let (a, b) = self.read_control_slots()?;
@@ -360,7 +256,6 @@ impl<'d> SettingsStore<'d> {
         Ok(write)
     }
 
-    /// Erase one slot, write the record, and read it back.
     fn persist(&mut self, slot: Slot, sequence: u32, settings: &Settings) -> Result<(), Error> {
         let offset = self.offset(slot);
 
@@ -368,8 +263,6 @@ impl<'d> SettingsStore<'d> {
         let body_len = settings.encode(&mut body);
 
         let mut encoded = [0_u8; store::encoded_len(settings::ENCODED_LEN)];
-        // The body length is fixed by ENCODED_LEN and the buffer is sized from
-        // it, so neither encode error is reachable here.
         let written =
             store::encode(sequence, &body[..body_len], &mut encoded).map_err(|_| Error::Write)?;
 
@@ -382,9 +275,6 @@ impl<'d> SettingsStore<'d> {
             .write(offset, &encoded[..written])
             .map_err(|_| Error::Write)?;
 
-        // Flash that accepts a write and does not return it is worse than flash
-        // that refuses, because the failure would surface as a lost identity
-        // one power cycle later instead of now.
         let mut check = [0_u8; SLOT_READ_LEN];
         self.nvmc
             .read(offset, &mut check)
@@ -474,8 +364,6 @@ impl<'d> SettingsStore<'d> {
     }
 }
 
-/// Hardware implementation of the portable WN1 A/B slot seam. This pair is intentionally
-/// separate from the settings and announce-reservation pairs above.
 impl AbSlotStore for SettingsStore<'_> {
     type Error = ControlError;
 
@@ -507,15 +395,7 @@ impl AbSlotStore for SettingsStore<'_> {
     }
 }
 
-/// The store, as the executive sees it.
-///
-/// The executive owns the flash and the entropy, per structural decision 4, and reaches both
-/// through this. Bundling them is not a convenience: they are one object here, because the
-/// same struct holds the NVMC pages and the hardware RNG.
 impl BoardStore for SettingsStore<'_> {
-    /// The nRF52840's physical noise source, bias-corrected — see [`SettingsStore::new`].
-    /// Infallible on this board: the peripheral is always present, so the only reason this
-    /// returns a `Result` is that other boards have no such thing.
     fn random(&mut self, out: &mut [u8]) -> Result<(), StoreFault> {
         self.rng.blocking_fill_bytes(out);
         Ok(())
@@ -528,10 +408,6 @@ impl BoardStore for SettingsStore<'_> {
     }
 }
 
-/// A boot line reporting where the identity came from.
-///
-/// Slot and sequence are not secret and are exactly what proves persistence: a
-/// power cycle must report the same pair. Key material is never rendered.
 pub fn describe(outcome: Outcome, out: &mut [u8; 48]) -> usize {
     let (label, slot, sequence) = match outcome {
         Outcome::Loaded { slot, sequence } => (&b"loaded"[..], slot, Some(sequence)),

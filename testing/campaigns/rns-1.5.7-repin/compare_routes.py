@@ -1,11 +1,3 @@
-"""Compare a routing result against the previous pin's, cell by cell.
-
-Usage: python compare_routes.py <old result.json> <new result.json> <output.json>
-
-Cells are matched by their `cell.cell_id`. Only the decision fields the 1.5.4 and
-1.5.6 receipts compared are compared here; timestamps and hashes differ per run.
-"""
-
 import hashlib
 import json
 from pathlib import Path

@@ -1,5 +1,3 @@
-//! A ticket issued in one opportunistic message pays for the reply in place of proof of work.
-
 use outrider::StampCost;
 use std::sync::Arc;
 use std::time::Duration;
@@ -60,7 +58,6 @@ async fn a_held_ticket_replaces_proof_of_work_on_the_reply() {
     let to_bob = peer(&alice, bob_destination).await;
     let to_alice = peer(&bob, alice_destination).await;
 
-    // Bob hands Alice a ticket.
     let mut bob_book = TicketBook::new();
     let mut offer = LxmfPayload::text(NOW, b"", b"have a ticket");
     let issued = bob_book
@@ -75,7 +72,6 @@ async fn a_held_ticket_replaces_proof_of_work_on_the_reply() {
     let learned = alice_book.learn(&received.message, &source, NOW);
     assert_eq!(learned, Some(issued));
 
-    // Alice's reply carries the ticket stamp. With no attempt budget, proof of work would fail.
     let mut reply = LxmfPayload::text(NOW + 1.0, b"", b"thanks");
     assert!(
         alice_book
@@ -96,7 +92,6 @@ async fn a_held_ticket_replaces_proof_of_work_on_the_reply() {
     .unwrap();
     assert_eq!(accepted.message.message_id, receipt.message_id);
 
-    // Without Bob's book the same stamp is no stamp at all.
     assert!(matches!(
         receive_opportunistic_with_stamp_cost(
             &bob,

@@ -1,36 +1,3 @@
-//! One board, four citizenships: the interoperation story as a filmstrip.
-//!
-//! `render_receipts` proves each *screen* renders. This renders the same two
-//! screens across every `Personality` instead, so the sequence shows what
-//! actually changes when a node answers a neighbor's request to speak a
-//! different mesh: the firmware label, the PHY the radio is tuned to, and the
-//! sync word that decides which mesh can hear it at all.
-//!
-//! This renders frames; it does not drive a radio. But be precise about what
-//! is and is not built, because two different switches get conflated:
-//!
-//! - **The PHY profile is live-configurable today.** `CMD_CONFIG` ->
-//!   `dispatch.rs` -> `Executive::apply_profile` -> `service::apply_profile`
-//!   retunes frequency, bandwidth, SF, CR, and the sync word on a running
-//!   radio, no reboot. Meshtastic's `0x2b` and MeshCore's `0x12`
-//!   (`selvage::{MESHTASTIC,MESHCORE}_SYNC_WORD`) are one host command apart.
-//! - **The boot channel is not.** `settings::Channel` (Modem / Node / Rnode)
-//!   is a persisted byte plus a reboot, per structural decision 4. Note it has
-//!   no Sennet or MeshCore variant at all: those are host-side crates driving
-//!   the board while it serves `Modem`, which is how the sennet direct-PHY
-//!   receipts were produced.
-//!
-//! CM1 in the murmuration doc (`2026-08-09_channel_murmuration.md`) is the
-//! second one — teardown-correct hot switching between resident on-board
-//! channels — and is unbuilt. A host-driven retune between meshes is not
-//! waiting on it.
-//!
-//! ```text
-//! cargo run -p radio-face --example personality_switch
-//! ```
-//!
-//! PNGs go to `target/radio-face-personalities` unless a directory is passed.
-
 use std::{
     error::Error,
     fs::{self, File},
@@ -45,29 +12,18 @@ use radio_face::{
     RxSummary, Screen, SleepState, Surface, Text, Theme, TxResult, UiEvent, WakeSource, render,
 };
 
-/// One personality, and the radio facts that follow from choosing it.
 struct Citizenship {
     slug: &'static str,
     personality: Personality,
-    /// `LocalStatus::firmware` is a `Text<12>`; keep these short.
     firmware: &'static str,
     profile_name: &'static str,
     bandwidth_hz: u32,
     spreading_factor: u8,
     coding_rate_denominator: u8,
-    /// `None` where the value is not ours to state. The RNode serial
-    /// personality takes its PHY from the host (`radio-hand/src/rnode.rs`:
-    /// the host sends FREQUENCY, BANDWIDTH, SF, CR), and `selvage` defines no
-    /// Reticulum sync constant the way it does for the other two. Rendering
-    /// nothing is honest; inventing a byte for a radio audience is not.
     sync_word: Option<u8>,
-    /// What the host reports while this citizenship is current.
     event: &'static str,
 }
 
-/// Sync words are `selvage::MESHTASTIC_SYNC_WORD` (0x2b) and
-/// `selvage::MESHCORE_SYNC_WORD` (0x12), quoted rather than imported so this
-/// example adds no dependency edge to the crate it demonstrates.
 const CITIZENSHIPS: [Citizenship; 4] = [
     Citizenship {
         slug: "1-retinue",
@@ -122,13 +78,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         .unwrap_or_else(|| PathBuf::from("target/radio-face-personalities"));
     fs::create_dir_all(&output)?;
 
-    // Three screens, each carrying a different part of the story: Status has
-    // the personality as the firmware label, Radio has the PHY and sync word
-    // that decide which mesh can hear it, and Traffic is the only one of the
-    // three that draws the host event ticker (`render_traffic` ends in
-    // `ticker_event`; Status and Radio do not call it), so it is where the
-    // neighbor's request is visible at all. Rendering Power or Peers four
-    // times would pad the filmstrip with frames that say nothing new.
     let pages = [
         ("status", Page::Status),
         ("radio", Page::Radio),
@@ -161,9 +110,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// The shared fixture, varied by citizenship. Everything not listed in
-/// [`Citizenship`] is deliberately held constant so a viewer flipping through
-/// the frames sees only what the personality actually changes.
 fn frame(citizenship: &Citizenship) -> (LocalStatus, HostSnapshot) {
     let local = LocalStatus {
         device_name: Text::empty(),
@@ -179,8 +125,6 @@ fn frame(citizenship: &Citizenship) -> (LocalStatus, HostSnapshot) {
         sleep: SleepState::Disabled,
         last_wake: WakeSource::Radio,
         profile: RadioProfile {
-            // Held constant across frames: one SX1262 on one band. The mesh
-            // changes, the antenna does not.
             frequency_hz: Some(906_875_000),
             bandwidth_hz: Some(citizenship.bandwidth_hz),
             spreading_factor: Some(citizenship.spreading_factor),
@@ -237,8 +181,6 @@ fn frame(citizenship: &Citizenship) -> (LocalStatus, HostSnapshot) {
         ],
         peer_overflow: 1,
         event: Some(UiEvent {
-            // Info, not Delivered: these frames report a state of citizenship,
-            // not the outcome of a message.
             source: EventSource::Host,
             kind: EventKind::Info,
             text: Text::from_truncated(citizenship.event),

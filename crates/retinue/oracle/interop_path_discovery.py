@@ -1,29 +1,3 @@
-"""Does a retinue transport answer and search path requests as RNS 1.5.7 does?
-
-Topology (loopback TCP, each stock node its own RNS process):
-
-    A (stock client) --+
-    A2 (stock client) -+-- T (retinue discovery_node, or a stock transport as the control)
-                       +-- C (stock transport) -- B (stock destination)
-
-B announces before T attaches to C, so T has no path to B. Cases, each read from the stock
-side's own state and compared with the same case run against the stock control:
-
-  gateway  A's interface on T is GATEWAY. A requests B: T searches on C's side and passes C's
-           answer back, so A's has_path(B) turns true with the control's hops_to, and a link
-           from A to B goes ACTIVE through T (`Transport.py` 2430-2455, 3528-3583).
-  cache    Then A2, on a FULL interface, requests B: T answers from its announce cache, and
-           A2 has the path within 2 s (3462-3524).
-  full     A's interface on T is FULL: no search, so A never learns B (3420-3436).
-  roaming  T dials B directly on a ROAMING interface and B asks for its own destination: the
-           path was learned on that same roaming interface, so no path response reaches B
-           (3468-3471). On a FULL interface (the check that the tap sees answers) one does.
-           A TCP link is point to point, so B is the only peer on that interface; the rule
-           keys on the interface the path came by, not on who asks.
-
-Build: cargo build -p retinue --example discovery_node
-Run:   python -u interop_path_discovery.py   (CARGO_TARGET_DIR as for the build)
-"""
 from __future__ import annotations
 
 import os
@@ -36,16 +10,13 @@ from pathlib import Path
 from ingress_harness import Child, REPO, free_port, kill_all, tcp, verdict, wait_until
 
 TITLE = "R-A4 PATH-DISCOVERY INTEROP"
-SEARCH_WINDOW = 15.0  # RNS's PATH_REQUEST_TIMEOUT, the stock control's own wait
+SEARCH_WINDOW = 15.0
 CACHE_WINDOW = 2.0
 QUIET_WINDOW = 5.0
-# C relays B's announce once more after its 5 s grace (Transport.py 765-829): T attaches only
-# after that retry, so the path can only come from a path request.
 RETRY_SETTLE = 8.0
 
 
 class Node(Child):
-    """A stock RNS node driven by line commands (see node_main)."""
 
     def __init__(self, label: str, transport: bool, interfaces: str) -> None:
         config = Path(tempfile.mkdtemp(prefix=f"retinue-discovery-{label}-"))
@@ -73,7 +44,6 @@ class Node(Child):
 
 
 class Retinue(Child):
-    """The discovery_node example, dialing `port:mode` peers."""
 
     def __init__(self, peers: list[str]) -> None:
         target = Path(os.environ.get("CARGO_TARGET_DIR", REPO.parent.parent / "target"))
@@ -102,7 +72,6 @@ def transport(stock: bool, peers: list[tuple[int, str]]):
 
 
 def discovery(stock: bool, a_mode: str) -> dict:
-    """The gateway and cache cases (a_mode gateway), or the full case."""
     pc, pa, pa2 = free_port(), free_port(), free_port()
     c = Node("C", True, tcp("server", "c", pc))
     b = Node("B", False, tcp("client", "c", pc))
@@ -138,7 +107,6 @@ def discovery(stock: bool, a_mode: str) -> dict:
 
 
 def roaming(stock: bool, mode: str) -> int:
-    """Path responses B hears for its own destination after asking for it via T."""
     pb = free_port()
     b = Node("B", False, tcp("server", "b", pb))
     dest = b.ask("dest", r"DEST ([0-9a-f]{32})").group(1)
@@ -160,7 +128,6 @@ def kill_all_of(children) -> None:
 
 
 def node_main(config_dir: str) -> None:
-    """The stock side: RNS plus line commands, with an inbound path-response tap."""
     import RNS
 
     responses: dict[str, int] = {}

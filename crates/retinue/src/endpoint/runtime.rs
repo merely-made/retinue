@@ -1,5 +1,3 @@
-//! `Endpoint` construction, task tracking, and shutdown.
-
 use alloc::vec::Vec;
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -37,11 +35,6 @@ use super::single::ReceivedSingle;
 use super::tunnel::Tunnels;
 use super::watchdog::{LINK_WATCHDOG_TICK, watch_links};
 
-/// A Reticulum endpoint over any number of interfaces.
-///
-/// All methods take `&self` (the receivers are behind async mutexes), so an endpoint can be
-/// wrapped in an `Arc` and shared: a host transport can call `open`/`announce` from one task
-/// while another drives `accept`/`next_announcement`.
 pub struct Endpoint {
     pub(super) shared: Arc<Shared>,
     pub(super) accepted_rx: AsyncMutex<mpsc::UnboundedReceiver<Accepted>>,
@@ -78,13 +71,11 @@ pub(super) async fn recv_until_closed<T>(
 }
 
 impl Endpoint {
-    /// Create an endpoint with no interfaces yet, and start its router.
     pub fn new(identity: PrivateIdentity) -> Self {
         Self::with_announce_freshness_policy(identity, AnnounceFreshnessPolicy::default())
             .expect("default announce freshness policy is valid")
     }
 
-    /// Create an endpoint whose stamp policy is in place before anything announces.
     pub fn with_network_stamp_policy(
         identity: PrivateIdentity,
         policy: crate::network_stamp::NetworkStampPolicy,
@@ -94,9 +85,6 @@ impl Endpoint {
         endpoint
     }
 
-    /// Create an endpoint with an explicit bounded receive-freshness policy.
-    ///
-    /// Invalid zero capacities are refused before any router task is started.
     pub fn with_announce_freshness_policy(
         identity: PrivateIdentity,
         freshness_policy: AnnounceFreshnessPolicy,
@@ -181,14 +169,11 @@ impl Endpoint {
         let router = Arc::clone(&shared);
         track(&shared, async move {
             while let Some(inbound) = inbound_rx.recv().await {
-                // Every ingress path (TCP, `deliver`, `deliver_frame`) funnels through here,
-                // so this is the one place a flagged frame from a plain interface is refused.
                 if inbound.packet.ifac {
                     router
                         .routing_stats
                         .ifac_flag_rejected
                         .fetch_add(1, Ordering::Relaxed);
-                    // RNS counts it against the interface too (`Transport.py` 1784).
                     router.with_iface(inbound.iface, |iface| iface.stats.note_ifac_violation());
                     continue;
                 }
@@ -217,7 +202,6 @@ impl Endpoint {
             tick.tick().await;
             loop {
                 tick.tick().await;
-                // A failed write is retried at the next interval, as RNS's next clean does.
                 let _ = cleaner.clean_and_persist_book();
             }
         });
@@ -232,13 +216,10 @@ impl Endpoint {
         })
     }
 
-    /// This endpoint's public identity.
     pub fn identity(&self) -> &Identity {
         self.shared.identity.public()
     }
 
-    /// The address book, for resolving learned peers. A resolve counts as a use, as RNS's
-    /// `Identity.recall` does, so the peer is kept through cleaning.
     pub fn resolve(&self, dest: AddressHash) -> Option<Identity> {
         self.shared.mark_destination_used(dest);
         self.shared
@@ -249,9 +230,6 @@ impl Endpoint {
             .map(|p| p.identity)
     }
 
-    /// Stop the endpoint at once: abort every task it spawned, closing their sockets, so
-    /// streams handed out see their connection end. [`Drop`](Self::drop) calls this too.
-    /// Idempotent.
     pub fn close(&self) {
         if !self.shared.mark_closed() {
             return;
@@ -259,7 +237,6 @@ impl Endpoint {
         for handle in self.shared.tasks.lock().unwrap().drain(..) {
             handle.abort();
         }
-        // Release every link's receiver even while the Endpoint itself lives on.
         self.shared.write_diagnostic(|| {
             let mut links = self.shared.links.lock().unwrap();
             let had_links = !links.is_empty();
@@ -271,19 +248,12 @@ impl Endpoint {
             inbound.slots.clear();
             inbound.backlog.clear();
         }
-        // Wake any caller-driven pump parked in `next_outbound`, to see the end.
         for i in self.shared.interfaces.lock().unwrap().iter() {
             i.outbound.close();
         }
         self.shared.closed_notify.notify_waiters();
     }
 
-    /// Stop the endpoint, giving work already queued a bounded chance to reach the wire.
-    ///
-    /// [`close`](Self::close) aborts the interface writers with everything else, and a
-    /// stream's `flush` returns long before its bytes are written. Finish or drop streams and
-    /// resource sessions first, then await this: it waits for relays, reliable proofs,
-    /// resource sessions, and queued and in-flight packets, for at most `grace`.
     pub async fn shutdown(&self, grace: Duration) {
         let closed = self.shared.closed_notify.notified();
         match self.shared.begin_quiesce() {
@@ -301,8 +271,6 @@ impl Endpoint {
         }
         let deadline = Instant::now() + grace;
 
-        // First the link drivers: waiting on queues alone would mistake not started yet
-        // for finished.
         let relays: Vec<_> = self.shared.drainable.lock().unwrap().drain(..).collect();
         for relay in relays {
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -312,7 +280,6 @@ impl Endpoint {
             let _ = tokio::time::timeout(remaining, relay).await;
         }
 
-        // Then caller-driven resource sessions, whose Drop queues their link close.
         loop {
             if self.shared.active_resources.load(Ordering::Acquire) == 0
                 || Instant::now() >= deadline
@@ -330,7 +297,6 @@ impl Endpoint {
             let _ = tokio::time::timeout(remaining, notified).await;
         }
 
-        // Then the wire: let the interface writers drain what the relays queued.
         loop {
             let drained = {
                 let interfaces = self.shared.interfaces.lock().unwrap();
@@ -347,13 +313,10 @@ impl Endpoint {
 
 impl Drop for Endpoint {
     fn drop(&mut self) {
-        // Aborting the tasks breaks the router<->`Shared` cycle and closes every socket.
         self.close();
     }
 }
 
-/// Spawn a task and record its abort handle on `shared`, so closing the endpoint cancels it.
-/// Every endpoint task is spawned through here; an untracked one would outlive the endpoint.
 pub(super) fn track<F>(shared: &Arc<Shared>, fut: F) -> bool
 where
     F: std::future::Future<Output = ()> + Send + 'static,
@@ -364,15 +327,11 @@ where
     }
     let handle = tokio::spawn(fut);
     let mut tasks = shared.tasks.lock().unwrap();
-    // Forget finished tasks, so reconnect churn cannot grow this without bound.
     tasks.retain(|handle| !handle.is_finished());
     tasks.push(handle.abort_handle());
     true
 }
 
-/// Track a task that ends by itself once its input goes away, keeping the join
-/// handle so [`Endpoint::shutdown`] can wait for it to finish draining. Still
-/// abortable, so [`Endpoint::close`] remains an immediate stop.
 pub(super) fn track_drainable<F>(shared: &Arc<Shared>, fut: F) -> bool
 where
     F: std::future::Future<Output = ()> + Send + 'static,

@@ -179,7 +179,6 @@ fn voice_rides_the_audio_field_with_an_empty_body() {
 
 #[test]
 fn records_written_before_plain_lxmf_still_replay() {
-    // An outgoing text and voice record as the envelope format wrote them.
     let clip =
         VoiceClip::encode_pcm(&vec![1_000_i16; 1_440], crate::voice::VoiceEncoding::Lpc10).unwrap();
     let bytes = |n: u8, len: usize| vec![n; len];
@@ -205,7 +204,6 @@ fn records_written_before_plain_lxmf_still_replay() {
     );
     let old_voice = &book.get(MessageId([6; 32])).unwrap().message;
     assert_eq!(old_voice.voice().unwrap().clip, clip);
-    // A kept record is sent as plain LXMF too.
     assert_eq!(old_voice.payload().unwrap().content, b"");
     let reserialized = serde_json::to_string(&events[0]).unwrap();
     assert!(reserialized.contains("\"nonce\""));

@@ -1,11 +1,3 @@
-"""Pty plumbing shared by the serial gates: virtual serial lines with no hardware.
-
-`open_pty()` gives a raw pty whose slave stays held open here, so a carrier closing and
-reopening its side never makes the master see a hangup. `Bridge` copies bytes between two
-masters, a null-modem cable. `FakeTnc` plays a KISS TNC on one master: it records every
-frame and answers each DATA frame with READY after a delay.
-"""
-
 from __future__ import annotations
 
 import os
@@ -25,7 +17,6 @@ _held: list[int] = []
 
 
 def open_pty() -> tuple[int, str]:
-    """A raw pty: (master fd, slave path). The slave fd is held for the process's life."""
     master, slave = os.openpty()
     tty.setraw(slave)
     tty.setraw(master)
@@ -34,7 +25,6 @@ def open_pty() -> tuple[int, str]:
 
 
 class Bridge(threading.Thread):
-    """Copy bytes both ways between two pty masters, recording each chunk."""
 
     def __init__(self, a: int, b: int):
         super().__init__(daemon=True)
@@ -56,7 +46,6 @@ class Bridge(threading.Thread):
 
 
 def kiss_frames(data: bytes) -> list[bytes]:
-    """Unescaped KISS frames (command byte first) in a byte stream."""
     frames, buf, esc, inside = [], bytearray(), False, False
     for byte in data:
         if byte == FEND:
@@ -74,14 +63,12 @@ def kiss_frames(data: bytes) -> list[bytes]:
 
 
 class FakeTnc(threading.Thread):
-    """A KISS TNC on a pty master: records host frames, answers DATA with READY."""
 
     def __init__(self, master: int, ready_delay: float = 0.3):
         super().__init__(daemon=True)
         self.master = master
         self.ready_delay = ready_delay
         self.raw = bytearray()
-        # (time, "host" | "ready", frame) in order.
         self.events: list[tuple[float, str, bytes]] = []
         self.lock = threading.Lock()
         self.start()
@@ -118,7 +105,6 @@ class FakeTnc(threading.Thread):
 
 
 class Retinue:
-    """A Retinue example as a child process, its stdout collected line by line."""
 
     def __init__(self, example: str, features: str, args: list[str], pass_fds=()):
         cmd = ["cargo", "run", "--quiet", "--features", features, "--example", example, "--", *args]
@@ -149,7 +135,6 @@ class Retinue:
         return None
 
     def close(self, timeout: float = 20) -> None:
-        """Close stdin, the example's cue to shut down, and wait for it."""
         try:
             assert self.proc.stdin is not None
             self.proc.stdin.close()
@@ -159,7 +144,6 @@ class Retinue:
 
 
 def rns_config(directory: Path, interface: str, transport: bool = False) -> None:
-    """Write a stock RNS config with one interface section (indented `key = value` lines)."""
     (directory / "config").write_text(
         "[reticulum]\n"
         f"  enable_transport = {'Yes' if transport else 'No'}\n"
@@ -172,7 +156,6 @@ def rns_config(directory: Path, interface: str, transport: bool = False) -> None
 
 
 def payload(length: int, seed: int) -> bytes:
-    """The xorshift32 stream the Retinue script checks against."""
     x, out = max(seed, 1), bytearray()
     for _ in range(length):
         x ^= (x << 13) & 0xFFFFFFFF
@@ -197,12 +180,6 @@ def _wait(predicate, timeout: float) -> bool:
 
 def exercise_stock(retinue: Retinue, resource_len: int = 3000, publish_len: int | None = None,
                    request_len: int = 64, timeout: float = 120) -> dict[str, bool]:
-    """Drive the shared script from the stock side and judge by stock's own state.
-
-    Path, link, request and a Resource from stock to Retinue; with `publish_len`, also a
-    Resource from Retinue into a stock sink. A `request_len` of 400 packs to the 431-byte
-    link MDU, so request and response each fill one 499-byte packet.
-    """
     import RNS
 
     results: dict[str, bool] = {}

@@ -1,4 +1,3 @@
-//! Bounded, cancellation-safe serial framing. Partial reads survive poll timeouts.
 use std::io;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 

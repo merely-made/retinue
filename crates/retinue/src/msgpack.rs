@@ -1,65 +1,23 @@
-//! The MessagePack subset Reticulum actually puts on the wire.
-//!
-//! RNS reaches for MessagePack in exactly one place this crate cares about: the signed
-//! artifact envelope ([`crate::artifact`]). That envelope is a map of short string keys to
-//! binary blobs, with an operator-supplied metadata map that may hold strings, integers,
-//! booleans, and arrays of the same. This module encodes and decodes that much and no more.
-//!
-//! Two properties are load-bearing.
-//!
-//! **Encoding is canonical.** Every value has exactly one representation here: the shortest
-//! header that fits. RNS emits the same shortest-form encoding, so an envelope built here is
-//! byte-identical to one built by `rnid`, which is what makes signature comparison against
-//! the oracle vectors meaningful rather than merely plausible.
-//!
-//! **Decoding is bounded.** Nesting depth, element counts, and every length are checked
-//! against the bytes that remain before anything is allocated. A map header claiming four
-//! billion pairs costs a lookup and an error, not four billion pairs of capacity. This is
-//! the same discipline `outrider::portable` applies to LXMF, for the same reason: these
-//! bytes arrive from strangers.
-//!
-//! # Provenance
-//!
-//! Written here, for [`crate::artifact`]. No MessagePack implementation was read while
-//! writing it; the subset and the shortest-form rule come from the MessagePack
-//! specification, and the choice of which types to support comes from what RNS emits. The
-//! artifact envelope this serves *is* layout-derived from Prns, and the attribution for
-//! that lives in `crates/retinue/NOTICE`.
-
 extern crate alloc;
 
 use alloc::string::String;
 use alloc::vec::Vec;
 
-/// How deep a decoded structure may nest before it is treated as hostile.
-///
-/// The envelope RNS defines is two deep (envelope map, metadata map) and its metadata values
-/// go one deeper for arrays. Sixteen leaves an order of magnitude of headroom while keeping
-/// the recursive decoder's stack use bounded on a board.
 pub const MAX_DEPTH: u32 = 16;
 
-/// A decoded MessagePack value, in the subset RNS emits.
-///
-/// Floats and extension types are deliberately absent: nothing in the artifact envelope uses
-/// them, and a type this code cannot produce is a type it need not be trusted to parse.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Value {
     Nil,
     Bool(bool),
-    /// A non-negative integer. RNS's metadata integers arrive here.
     Uint(u64),
-    /// A negative integer. Kept separate so encoding stays canonical in both directions.
     Int(i64),
     Str(String),
     Bin(Vec<u8>),
     Array(Vec<Value>),
-    /// Key order is preserved. The signature covers the encoded bytes, so a map that
-    /// re-sorted itself on decode could not be re-encoded into something that still verifies.
     Map(Vec<(Value, Value)>),
 }
 
 impl Value {
-    /// The string, if this is one.
     pub fn as_str(&self) -> Option<&str> {
         match self {
             Self::Str(value) => Some(value),
@@ -67,7 +25,6 @@ impl Value {
         }
     }
 
-    /// The bytes, if this is a binary blob.
     pub fn as_bin(&self) -> Option<&[u8]> {
         match self {
             Self::Bin(value) => Some(value),
@@ -75,7 +32,6 @@ impl Value {
         }
     }
 
-    /// The entries, if this is a map.
     pub fn as_map(&self) -> Option<&[(Value, Value)]> {
         match self {
             Self::Map(entries) => Some(entries),
@@ -83,8 +39,6 @@ impl Value {
         }
     }
 
-    /// Look a string key up in a map, preserving the "first wins" rule a duplicate key would
-    /// otherwise leave ambiguous.
     pub fn get(&self, key: &str) -> Option<&Value> {
         self.as_map()?
             .iter()
@@ -93,22 +47,15 @@ impl Value {
     }
 }
 
-/// Why a byte string is not a MessagePack value this codec accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
-    /// The value ended before its declared length did.
     Truncated,
-    /// A type this codec does not implement: a float, an extension, or a reserved byte.
     Unsupported,
-    /// A string claimed to be UTF-8 and was not.
     BadUtf8,
-    /// Nesting exceeded [`MAX_DEPTH`].
     TooDeep,
-    /// Bytes remained after a complete value. An envelope is exactly one value.
     Trailing,
 }
 
-/// Encode one value in canonical shortest form.
 pub fn encode(value: &Value) -> Vec<u8> {
     let mut out = Vec::new();
     write(value, &mut out);
@@ -127,8 +74,6 @@ fn write(value: &Value, out: &mut Vec<u8>) {
             out.extend_from_slice(text.as_bytes());
         }
         Value::Bin(bytes) => {
-            // Binary has no fixed-header form, so the fixed branch is never taken; the
-            // sentinel below simply cannot match a length.
             write_len(bytes.len(), 0, 0xc4, 0xc5, 0xc6, false, out);
             out.extend_from_slice(bytes);
         }
@@ -148,9 +93,6 @@ fn write(value: &Value, out: &mut Vec<u8>) {
     }
 }
 
-/// Ranges here are disjoint rather than cascading. Cascading arms would encode the same
-/// bytes, since match arms are tried in order, but a reader has to know that to see it, and
-/// this is a table where being wrong by one width is a silent wire bug.
 fn write_uint(n: u64, out: &mut Vec<u8>) {
     match n {
         0..=0x7f => out.push(n as u8),
@@ -174,9 +116,6 @@ fn write_uint(n: u64, out: &mut Vec<u8>) {
 }
 
 fn write_int(n: i64, out: &mut Vec<u8>) {
-    // A non-negative value has a shorter unsigned encoding, and canonical means shortest.
-    // Delegating also stops the same number having two spellings, which would otherwise
-    // make `Int(5)` encode to bytes that decode back as `Uint(5)`.
     if n >= 0 {
         write_uint(n as u64, out);
         return;
@@ -202,7 +141,6 @@ fn write_int(n: i64, out: &mut Vec<u8>) {
     }
 }
 
-/// String and binary share a header shape: an optional fixed form, then 8/16/32-bit lengths.
 fn write_len(
     len: usize,
     fixed: u8,
@@ -226,7 +164,6 @@ fn write_len(
     }
 }
 
-/// Arrays and maps count elements rather than bytes, and their fixed form holds 16.
 fn write_count(count: usize, fixed: u8, u16_tag: u8, u32_tag: u8, out: &mut Vec<u8>) {
     if count < 16 {
         out.push(fixed | count as u8);
@@ -239,11 +176,6 @@ fn write_count(count: usize, fixed: u8, u16_tag: u8, u32_tag: u8, out: &mut Vec<
     }
 }
 
-/// Decode exactly one value, which must consume every byte.
-///
-/// Trailing bytes are an error rather than a shrug: an envelope with something appended is
-/// not the envelope that was signed, and silently ignoring the tail is how a parser becomes
-/// a place to hide a second message.
 pub fn decode(bytes: &[u8]) -> Result<Value, Error> {
     let mut at = 0;
     let value = read(bytes, &mut at, 0)?;
@@ -338,11 +270,6 @@ fn read(bytes: &[u8], at: &mut usize, depth: u32) -> Result<Value, Error> {
     }
 }
 
-/// Read a big-endian length of `width` bytes.
-///
-/// The `usize` cast is safe on every target this crate builds for because `width` is at most
-/// 4; a 32-bit length that exceeds a 16-bit `usize` would be caught by [`take`] regardless,
-/// since the buffer cannot be that long.
 fn read_len(bytes: &[u8], at: &mut usize, width: usize) -> Result<usize, Error> {
     let raw = take(bytes, at, width)?;
     let mut len = 0usize;
@@ -372,9 +299,6 @@ fn read_bin(bytes: &[u8], at: &mut usize, len: usize) -> Result<Value, Error> {
     Ok(Value::Bin(take(bytes, at, len)?.to_vec()))
 }
 
-/// A container header claims a count. That claim is checked against the bytes that remain
-/// before any capacity is reserved: the cheapest possible element is one byte, so a count
-/// larger than the remaining buffer cannot be honest.
 fn read_array(bytes: &[u8], at: &mut usize, count: usize, depth: u32) -> Result<Value, Error> {
     if count > bytes.len().saturating_sub(*at) {
         return Err(Error::Truncated);
@@ -387,7 +311,6 @@ fn read_array(bytes: &[u8], at: &mut usize, count: usize, depth: u32) -> Result<
 }
 
 fn read_map(bytes: &[u8], at: &mut usize, count: usize, depth: u32) -> Result<Value, Error> {
-    // Two values per pair, so the remaining-bytes floor is twice the count.
     let pairs = count.checked_mul(2).ok_or(Error::Truncated)?;
     if pairs > bytes.len().saturating_sub(*at) {
         return Err(Error::Truncated);
@@ -428,9 +351,6 @@ mod tests {
 
     #[test]
     fn a_non_negative_int_takes_the_shorter_unsigned_encoding() {
-        // Canonical means shortest, so there is exactly one encoding of 5 and it decodes as
-        // an unsigned value. This is asymmetric on purpose: the alternative is two spellings
-        // of the same number, and a signature over "the same number" that does not match.
         for n in [0_i64, 5, 127, 128, 300] {
             assert_eq!(encode(&Value::Int(n)), encode(&Value::Uint(n as u64)));
             assert_eq!(
@@ -479,8 +399,6 @@ mod tests {
 
     #[test]
     fn a_container_cannot_claim_more_elements_than_bytes_remain() {
-        // map32 claiming four billion pairs, with nothing behind it. The bound has to be
-        // checked before the allocation, or this is an out-of-memory abort on a board.
         assert_eq!(
             decode(&[0xdf, 0xff, 0xff, 0xff, 0xff]),
             Err(Error::Truncated)
@@ -489,7 +407,6 @@ mod tests {
             decode(&[0xdd, 0xff, 0xff, 0xff, 0xff]),
             Err(Error::Truncated)
         );
-        // Same for a declared byte length that outruns the buffer.
         assert_eq!(
             decode(&[0xc6, 0xff, 0xff, 0xff, 0xff]),
             Err(Error::Truncated)
@@ -498,8 +415,6 @@ mod tests {
 
     #[test]
     fn nesting_is_bounded() {
-        // MAX_DEPTH + 2 nested one-element arrays: deep enough to trip the guard rather
-        // than the recursion.
         let deep: Vec<u8> = core::iter::repeat_n(0x91, MAX_DEPTH as usize + 2)
             .chain(core::iter::once(0xc0))
             .collect();
@@ -513,7 +428,6 @@ mod tests {
 
     #[test]
     fn unsupported_types_are_refused_rather_than_guessed() {
-        // float64 and a fixext are both well-formed MessagePack this codec declines to read.
         assert_eq!(
             decode(&[0xcb, 0, 0, 0, 0, 0, 0, 0, 0]),
             Err(Error::Unsupported)

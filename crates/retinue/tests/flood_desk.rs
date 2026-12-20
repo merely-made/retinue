@@ -1,11 +1,3 @@
-//! The address book's cap, exercised by a flood of valid announces.
-//!
-//! Forty genuine announces from forty distinct identities: the book learns its capacity,
-//! and each newcomer past it displaces a peer with no live route, visibly. Also a monument to a bench lesson: the first flood
-//! generator varied only byte 0 of the x25519 secret, which clamping (`k[0] &= 248`)
-//! collapses into five distinct keys — so the "flood" was five peers refreshing, and the
-//! hardware that reported peers=5 was right while the harness was wrong.
-
 use retinue::announce::{self, AnnounceBlob, RAND_HASH_LEN};
 use retinue::destination::DestinationName;
 use retinue::identity::PrivateIdentity;
@@ -13,8 +5,6 @@ use retinue::node::Node;
 
 fn flood_identity(index: u8) -> PrivateIdentity {
     let mut seed = [0x50_u8; 64];
-    // Byte 1, not byte 0: x25519 clamping rewrites byte 0, and an index placed there
-    // collapses forty identities into five.
     seed[1] = index;
     PrivateIdentity::from_secret_bytes(&seed)
 }
@@ -43,8 +33,6 @@ fn a_flood_fills_the_book_to_its_cap_and_evictions_are_counted() {
         32,
         "the book holds exactly its capacity"
     );
-    // The route table (16) is smaller than the book (32), so a full book always holds an
-    // unrouted peer to give up: nothing is refused, and every displacement is counted.
     assert_eq!(node.peers().evicted(), 8, "every eviction is counted");
     assert_eq!(node.refused_peers(), 0);
     for destination in destinations {

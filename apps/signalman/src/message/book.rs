@@ -1,5 +1,3 @@
-//! Delivery status, the replayable event log, and its read model.
-
 use std::collections::BTreeMap;
 
 use retinue::endpoint::PayloadMode;

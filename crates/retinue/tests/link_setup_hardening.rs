@@ -1,11 +1,3 @@
-//! Link-setup hardening: a forged proof must not be able to strand a link in setup.
-//!
-//! The router validates an inbound proof against the pending link *before* removing it, so a
-//! proof with the right link id but a bad signature is dropped and the genuine proof still
-//! establishes the link. This test plays the attacker: it bridges two endpoints by hand, and
-//! when it sees the client's link request it computes the link id and injects a garbage proof
-//! back to the client ahead of the real one.
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -33,21 +25,17 @@ async fn a_forged_proof_does_not_strand_link_setup() {
     let dest = name.destination_hash(server_id.public());
     server.register(name, b"");
 
-    // Bridge the two endpoints by hand so we can inject packets.
     let (mut client_out, client_sink) = client.attach_interface().split();
     let (mut server_out, server_sink) = server.attach_interface().split();
     let inject_sink = client_sink.clone();
     let injected = Arc::new(AtomicBool::new(false));
 
-    // client -> server, injecting a forged proof to the client the moment we see the request.
     let injected_c = Arc::clone(&injected);
     tokio::spawn(async move {
         while let Some(pkt) = client_out.recv().await {
             if pkt.packet_type == PacketType::LinkRequest
                 && let Ok(link_id) = link::link_id(&pkt)
             {
-                // Right link id, wrong signature: 99 bytes of zeroes. prove() reaches the
-                // signature check and fails, so a correct router leaves the pending link.
                 let forged = Packet {
                     ifac: false,
                     header_type: HeaderType::Type1,
@@ -68,14 +56,12 @@ async fn a_forged_proof_does_not_strand_link_setup() {
         }
     });
 
-    // server -> client (carries the genuine proof).
     tokio::spawn(async move {
         while let Some(pkt) = server_out.recv().await {
             client_sink.deliver(pkt);
         }
     });
 
-    // The link must still open despite the forged proof racing ahead of the real one.
     let stream = tokio::time::timeout(
         Duration::from_secs(8),
         client.open(dest, *server_id.public()),
@@ -90,10 +76,6 @@ async fn a_forged_proof_does_not_strand_link_setup() {
     );
 }
 
-/// Dropping an endpoint must release its runtime. Without cancellation the router task holds
-/// `Arc<Shared>` while `Shared` holds the router sender, a cycle that keeps every task and
-/// socket alive forever. With it, dropping the endpoint aborts the router, `Shared` is freed,
-/// and an attached interface's outbound channel closes — the observable proof the cycle broke.
 #[tokio::test]
 async fn dropping_the_endpoint_releases_its_tasks() {
     let mut iface = {
@@ -102,8 +84,6 @@ async fn dropping_the_endpoint_releases_its_tasks() {
             retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),
         );
         ep.attach_interface()
-        // `ep` drops here: its Drop aborts the router, so `Shared` — and the interface's
-        // outbound sender it holds — is released.
     };
     let got = tokio::time::timeout(Duration::from_secs(3), iface.next_outbound())
         .await

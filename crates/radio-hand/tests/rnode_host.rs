@@ -1,13 +1,9 @@
-//! A `tulle` RNode host against this device's RNode half: what the board answers must keep
-//! the host's link up through per-frame refusals and drop it only on a radio failure.
-
 use radio_hand::rnode::{self, Command, Pending, cmd};
 use selvage::kiss::Deframer;
 use tulle::lora::{CodingRate, LoRaParams};
 use tulle::modem::Modem;
 use tulle::rnode::{Fault, RNode, RNodeConfig};
 
-/// The board's RNode channel minus the radio: every DATA meets the executive result `tx`.
 struct Board {
     deframer: Deframer<{ rnode::DEFRAME_BUF }>,
     pending: Pending,
@@ -23,7 +19,6 @@ impl Board {
         }
     }
 
-    /// Feed host bytes; return the device's reply bytes.
     fn serve(&mut self, bytes: &[u8]) -> Vec<u8> {
         let mut replies = Vec::new();
         for &byte in bytes {
@@ -63,7 +58,6 @@ fn host_online(board: &mut Board) -> RNode {
         explicit_header: true,
         crc: true,
     };
-    // Airtime limits the board echoes as 0: recorded, not compared, so the host comes up.
     let mut host = RNode::with_config(RNodeConfig {
         st_alock: Some(209),
         lt_alock: Some(10_000),

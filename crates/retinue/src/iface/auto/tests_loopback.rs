@@ -1,6 +1,3 @@
-//! End to end on lo0, which Darwin gives both `::1` and `fe80::1`; Linux's lo has no
-//! link-local.
-
 use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -73,9 +70,6 @@ fn bindable(addr: Ipv6Addr, port: u16) -> bool {
     UdpSocket::bind(scoped(addr, port, lo0())).is_ok()
 }
 
-/// Two endpoints on lo0, one adopting `::1` and one `fe80::1`. Darwin drops lo0 multicast
-/// from `fe80::1`, so only one side's tokens multicast: the other must learn it by the
-/// reverse unicast token, and data then flows both ways.
 #[tokio::test]
 async fn peers_and_carries_on_loopback() {
     let cfg = AutoConfig {
@@ -135,8 +129,6 @@ async fn data_port_collision_is_explained() {
     assert!(error.to_string().contains("rnsd"), "{error}");
 }
 
-/// A closed endpoint stops its AutoInterface though the handle lives on, freeing the data
-/// port, and refuses a new one.
 #[tokio::test]
 async fn closing_the_endpoint_stops_discovery() {
     let cfg = ports(b"retinue-close");
@@ -162,8 +154,6 @@ fn fake_link_locals(_: &str) -> Option<Vec<Ipv6Addr>> {
     Some(FAKE_LINK_LOCALS.lock().unwrap().clone())
 }
 
-/// When the interface's link-local changes, the next job rebinds all three sockets to the
-/// new one: the old data port is released and tokens are hashed over the new address.
 #[tokio::test]
 async fn follows_a_link_local_change() {
     let cfg = ports(b"retinue-follow");

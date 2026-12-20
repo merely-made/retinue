@@ -1,42 +1,3 @@
-//! Signed artifacts: RNS's detached signature (`.rsg`) and signed message (`.rsm`).
-//!
-//! An artifact binds a message to an identity without a link, a session, or a live peer. It
-//! is what `rnid -s` and `rnid -S` write, and it is the interoperable way to hand someone a
-//! service description, an invitation, a distribution record, or a firmware manifest and let
-//! them check who stands behind it.
-//!
-//! ```text
-//! artifact = ed25519_signature(64) || envelope
-//! envelope = msgpack {
-//!     "hashtype": "sha256",
-//!     "hash":     sha256(message),          // 32 bytes
-//!     "meta":     { "signer": identity_hash(16), "pubkey": public_identity(64), .. },
-//!     "message":  message,                  // present in an .rsm, absent in an .rsg
-//! }
-//! ```
-//!
-//! The signature covers the encoded envelope, not the message: the message is reached
-//! through the hash the envelope commits to. An `.rsg` therefore travels beside the file it
-//! signs, and an `.rsm` carries its own.
-//!
-//! # What this is not
-//!
-//! A carrier, not an authorization policy. Verifying an artifact tells you which identity
-//! signed which bytes. It says nothing about whether that identity may command this node,
-//! whether the message is fresh, or whether it has been seen before. Those are
-//! [`crate::command`]'s job, and deliberately not this module's; see
-//! `design_docs/2026-08-10_fs2_command_carrier_decision.md`.
-//!
-//! # Provenance
-//!
-//! The envelope layout was read from
-//! [Prns](https://github.com/KenAKAFrosty/Prns) (`prns-core/src/identity/signed_artifact.rs`,
-//! Copyright (c) 2026 The Prns Authors, MIT OR Apache-2.0). The *vectors* this module is
-//! tested against are not: they were produced by running RNS 1.5.2's own `rnid` executable
-//! as a black box, which keeps them independent oracle evidence rather than
-//! donor-conformance evidence. See `crates/retinue/oracle/capture_signed_artifact.py` and
-//! `tests/fixtures/rns_signed_artifact.json`.
-
 extern crate alloc;
 
 use alloc::string::{String, ToString};
@@ -46,53 +7,29 @@ use crate::hash::{ADDRESS_HASH_LEN, AddressHash, full_hash};
 use crate::identity::{IDENTITY_LEN, Identity, PrivateIdentity, SIGNATURE_LEN};
 use crate::msgpack::{self, Value};
 
-/// The two metadata keys the envelope owns. An operator cannot set them, because forging
-/// them is exactly how a signer would claim to be someone else.
 const RESERVED_KEYS: [&str; 2] = ["signer", "pubkey"];
 
-/// The largest artifact this module will parse.
-///
-/// RNS itself is bounded only by memory. A node that accepts artifacts over the air needs a
-/// number, and 64 KiB is far above any plausible manifest while staying inside what a host
-/// can hold without thought. Nothing on the constrained tier accepts artifacts at all.
 pub const MAX_ARTIFACT_LEN: usize = 64 * 1024;
 
-/// What a validated artifact turned out to say.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Validated {
-    /// The identity that signed, recovered from the envelope's own `pubkey` field and
-    /// checked against the `signer` hash beside it.
     pub signer: Identity,
-    /// Operator metadata, with the two reserved keys removed. Order is as signed.
     pub metadata: Vec<(String, Value)>,
-    /// The message, when the artifact carried one (an `.rsm`).
     pub embedded_message: Option<Vec<u8>>,
 }
 
-/// Why an artifact did not validate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
-    /// Shorter than a bare signature, so there is no envelope at all.
     TooShort,
-    /// Larger than [`MAX_ARTIFACT_LEN`].
     TooLarge,
-    /// The envelope is not the map this format defines.
     BadEnvelope(msgpack::Error),
-    /// A required field was missing, or held the wrong type.
     MissingField,
-    /// `hashtype` named something other than `sha256`.
     UnsupportedHash,
-    /// The `pubkey` field is not a valid identity.
     BadKey,
-    /// `pubkey` does not hash to the `signer` beside it: the envelope contradicts itself.
     SignerMismatch,
-    /// The signer is not the identity the caller required.
     UnexpectedSigner,
-    /// An `.rsg` was validated without supplying the message it signs.
     MessageRequired,
-    /// The message does not hash to the value the envelope committed to.
     MessageMismatch,
-    /// The Ed25519 signature over the envelope did not verify.
     BadSignature,
 }
 
@@ -115,12 +52,6 @@ impl core::fmt::Display for Error {
     }
 }
 
-/// Build a signed artifact over `message`.
-///
-/// With `embed` set the message travels inside the artifact (an `.rsm`); without it the
-/// artifact is a detached signature (an `.rsg`) and the verifier must be handed the message
-/// separately. Reserved metadata keys supplied by the caller are dropped rather than
-/// honoured: the envelope names its own signer.
 pub fn create(
     signer: &PrivateIdentity,
     message: &[u8],
@@ -171,13 +102,6 @@ pub fn create(
     Ok(artifact)
 }
 
-/// Validate an artifact, returning what it says only if every check passes.
-///
-/// `message` supplies the bytes for a detached artifact; for an embedded one it is optional,
-/// and when both are present the caller's copy is the one checked, so a mismatched pair is
-/// caught rather than silently resolved in the artifact's favour. `required_signer`, when
-/// given, is checked before the signature: an artifact from the wrong identity is refused as
-/// such rather than as a bad signature.
 pub fn validate(
     artifact: &[u8],
     message: Option<&[u8]>,
@@ -224,8 +148,6 @@ pub fn validate(
         .map_err(|_| Error::BadKey)?;
     let signer = Identity::from_public_bytes(&public).map_err(|_| Error::BadKey)?;
 
-    // The envelope states the signer twice. If the two disagree, the artifact is lying about
-    // one of them, and which one hardly matters.
     if signer.hash() != claimed_signer {
         return Err(Error::SignerMismatch);
     }
@@ -273,7 +195,6 @@ mod tests {
     use super::*;
     use alloc::vec;
 
-    /// The identity the oracle capture uses. Fixed so the vectors are reproducible.
     fn oracle_identity() -> PrivateIdentity {
         let mut secret = [0u8; IDENTITY_LEN];
         secret[..32].fill(0x22);
@@ -289,8 +210,6 @@ mod tests {
         assert_eq!(validated.signer.hash(), signer.hash());
         assert!(validated.embedded_message.is_none());
         assert!(validated.metadata.is_empty());
-        // Detached means detached: without the message there is nothing to check the hash
-        // against, and guessing is not an option.
         assert_eq!(validate(&artifact, None, None), Err(Error::MessageRequired));
     }
 
@@ -319,7 +238,6 @@ mod tests {
     #[test]
     fn reserved_metadata_keys_cannot_be_supplied_by_the_caller() {
         let signer = oracle_identity();
-        // A caller trying to name a different signer gets their key dropped, not honoured.
         let artifact = create(
             &signer,
             b"payload",
@@ -359,8 +277,6 @@ mod tests {
 
     #[test]
     fn a_supplied_message_outranks_the_embedded_one() {
-        // An .rsm that also gets an explicit message must agree with it. Preferring the
-        // embedded copy here would let a caller believe it had checked its own bytes.
         let signer = oracle_identity();
         let artifact = create(&signer, b"payload", true, &[]).unwrap();
         assert_eq!(
@@ -373,7 +289,6 @@ mod tests {
     fn tampering_with_the_envelope_breaks_the_signature() {
         let signer = oracle_identity();
         let mut artifact = create(&signer, b"payload", true, &[("n", Value::Uint(1))]).unwrap();
-        // Flip a bit in the metadata value, well past the signature and the message hash.
         let last = artifact.len() - 1;
         artifact[last] ^= 0x01;
         assert!(matches!(
@@ -416,7 +331,6 @@ mod tests {
         );
         assert_eq!(validate(&[], None, None), Err(Error::TooShort));
         for cut in [SIGNATURE_LEN + 1, SIGNATURE_LEN + 8, artifact.len() - 1] {
-            // Every truncation is an error and none is a panic, which is the whole claim.
             assert!(validate(&artifact[..cut], None, None).is_err());
         }
     }

@@ -1,5 +1,3 @@
-//! Reachable application controls and the existing shared workshop surface.
-
 use cambium::{PointerClick, button, el, lens, text};
 use tabard::theme::registry::THEME_ID_DEFAULT;
 use tabard_workshop::embedded_workshop_view;
@@ -210,9 +208,6 @@ pub fn editor(state: &DesktopState) -> Child {
     )
 }
 
-// Project the shared dispatch tail's exit request into Signalman's embedded
-// surface and application close policy. Controls and exports have already been
-// synchronized by the shared native-host helper; the lens keeps its input state.
 pub fn sync_editor(state: &mut DesktopState) -> bool {
     if !state.appearance.editor_open {
         return false;

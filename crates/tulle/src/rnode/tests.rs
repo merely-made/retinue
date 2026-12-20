@@ -20,7 +20,6 @@ fn frames(bytes: &[u8]) -> Vec<Vec<u8>> {
     out
 }
 
-/// The device's answers to an init, with `tweak` applied to the echoes.
 fn device_echoes(config: &RNodeConfig, tweak: impl Fn(&mut Vec<Vec<u8>>)) -> Vec<u8> {
     let p = config.params;
     let mut echoes = vec![
@@ -76,8 +75,6 @@ fn airtime_locks_are_sent_before_the_radio_comes_up() {
     );
 }
 
-/// RNS records airtime-lock echoes but never validates them (`RNodeInterface.py` 667-692,
-/// 896-925), so any echo is recorded and the radio still comes up.
 #[test]
 fn airtime_lock_echoes_are_recorded_not_compared() {
     for (asked, echoed) in [(500_u16, 250_u16), (2_500, 7)] {
@@ -213,7 +210,6 @@ fn config_ranges_follow_rns() {
     bad = ok;
     bad.st_alock = Some(10_001);
     assert_eq!(bad.validate(), Err(ConfigError::AirtimeLimit));
-    // RNS's edges (`RNodeInterface.py` 312-326): SF 5-12, BW 7.8-1625 kHz, TX power <= 37.
     for (sf, bw, txp, valid) in [
         (5, 7_800, 0, true),
         (12, 1_625_000, 37, true),
@@ -238,7 +234,6 @@ fn telemetry_and_echoed_bitrate_are_kept() {
     let reports = [
         vec![cmd::STAT_BAT, 1, 77],
         vec![cmd::STAT_CSMA, 1, 2, 6],
-        // CHTM with escaped payload bytes (0xC0, 0xDB), unescaped before parsing.
         vec![cmd::STAT_CHTM, 0, 0xC0, 0, 0xDB, 0, 0, 0, 0, 157, 157, 0xFF],
     ];
     rnode.on_serial(
@@ -272,7 +267,6 @@ fn telemetry_and_echoed_bitrate_are_kept() {
 fn the_keepalive_is_rns_s_detect_probe() {
     let mut rnode = online(RNodeConfig::new(params()));
     rnode.keepalive();
-    // Byte for byte as RNS writes it, FENDs shared (`RNodeInterface.py` 490-494).
     let stock = [
         0xC0, 0x08, 0x73, 0xC0, 0x50, 0x00, 0xC0, 0x48, 0x00, 0xC0, 0x49, 0x00, 0xC0,
     ];

@@ -1,13 +1,3 @@
-//! Receive-only channel witness: configure a Tulle direct-PHY board and print every frame it
-//! hears, with arrival time and the Reticulum header decoded. Never transmits.
-//!
-//! ```text
-//! rf_sniff PORT [SECONDS] [BANDWIDTH_HZ]
-//! ```
-//!
-//! The profile is Postilion's trunk profile (906.875 MHz, SF8, CR 4/5, sync 0x12, 16-symbol
-//! preamble), so it hears both RNode-personality boards and Retinue stations.
-
 use std::time::{Duration, Instant};
 
 use tulle::PhyProfile;
@@ -21,7 +11,6 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The RNS header fields that say which exchange a frame belongs to.
 fn describe(frame: &[u8]) -> String {
     let Some(&flags) = frame.first() else {
         return "empty".into();

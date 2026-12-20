@@ -12,7 +12,6 @@ fn inbound_helpers_and_malformed_verified_command_counter_path() {
     seed(&mut s, &state_for_operator(&operator));
     let a = FakeApplier::new(&t);
     let mut window = FakeLiveOwner::new(&t, s, a);
-    // SAFETY: this fixture starts at a fresh simulated board boot.
     let mut r = unsafe {
         ControlRuntime::new_after_hardware_reset(NodeId([0x10; 16]), key(), recovery_facts())
     };
@@ -164,9 +163,6 @@ fn invalid_retinue_identity_journal_poisons_before_any_apply() {
     let mut s = FakeStore::blank(&t);
     let mut body = [0; MAX_DURABLE_BODY];
     let len = encode_durable(&state_for_operator(&operator), &mut body).unwrap();
-    // First grant begins after RHD1's 30-byte fixed header; its public identity follows
-    // the 16-byte controller id. Keep the hash consistent so this specifically exercises
-    // Retinue public-key parsing rather than the radio-free hash binding check.
     let public = 46..110;
     let mut invalid_public = [0; RETINUE_PUBLIC_IDENTITY_LEN];
     invalid_public[32..].fill(2);
@@ -175,7 +171,6 @@ fn invalid_retinue_identity_journal_poisons_before_any_apply() {
     body[30..46].copy_from_slice(&digest[..16]);
     crate::store::encode(0, &body[..len], &mut s.a).unwrap();
     let mut a = FakeApplier::new(&t);
-    // SAFETY: this fixture starts at a fresh simulated board boot.
     let mut r = unsafe {
         ControlRuntime::new_after_hardware_reset(NodeId([0x10; 16]), key(), recovery_facts())
     };
@@ -204,7 +199,6 @@ fn verified_status_is_journaled_before_it_is_answered_and_replay_is_refused() {
     seed(&mut s, &state_for_operator(&operator));
     let a = FakeApplier::new(&t);
     let mut window = FakeLiveOwner::new(&t, s, a);
-    // SAFETY: this fixture starts at a fresh simulated board boot.
     let mut r = unsafe {
         ControlRuntime::new_after_hardware_reset(NodeId([0x10; 16]), key(), recovery_facts())
     };
@@ -220,7 +214,6 @@ fn verified_status_is_journaled_before_it_is_answered_and_replay_is_refused() {
         pending: PairEvidence::Blank,
     };
 
-    // The board's verifier comes from its durable grants, never from the carrier.
     let mut verifier = restore_verifier::<MAX_OWNER_GRANTS>(r.state().unwrap()).unwrap();
     let request = Request {
         transaction: TransactionId([0x51; 16]),
@@ -282,7 +275,6 @@ fn verified_status_is_journaled_before_it_is_answered_and_replay_is_refused() {
         response
     );
 
-    // Exact replay is refused by the live verifier and by one rebuilt from the journal.
     assert_eq!(
         verifier.verify(&wire).err(),
         Some(retinue::command::Refusal::CounterReplayed)
@@ -293,8 +285,6 @@ fn verified_status_is_journaled_before_it_is_answered_and_replay_is_refused() {
         Some(retinue::command::Refusal::CounterReplayed)
     );
 
-    // A verified mutation reaching the Status-only observer is refused as unsupported, but
-    // its outer counter is still journaled before the refusal leaves the board.
     let mutation = apply_request(2);
     let mutation_wire = signed_command(&operator, &encoded_request(&mutation), 2);
     let mutation_verified = rebuilt.verify(&mutation_wire).unwrap();

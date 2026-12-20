@@ -1,16 +1,3 @@
-"""Paper messages (lxm:// URIs) between pinned stock LXMF and Outrider.
-
-Outrider writes a URI and stock's ingest_lxm_uri must deliver it, signature
-validated, exactly once: a second ingest of the same URI must be refused as a
-duplicate. Stock writes a URI (its message reaching the PAPER state) and Outrider
-must read, decrypt and verify it, with the scheme in upper case.
-
-Covers identity-key paper only: neither side has heard the other announce a
-ratchet. Outrider opens stock's URI through its registered delivery destination,
-the path fetched propagated messages take. Ratchet-sealed paper is covered by
-crates/outrider/tests/paper.rs.
-"""
-
 from __future__ import annotations
 
 import atexit
@@ -56,7 +43,6 @@ def main() -> int:
         delivered: list[LXMessage] = []
         router.register_delivery_callback(delivered.append)
 
-        # Outrider to stock.
         written = outrider("encode", identity.get_public_key().hex())
         sender_key = bytes.fromhex(written["PUBLIC"])
         sender_hash = bytes.fromhex(written["DESTINATION"])
@@ -74,7 +60,6 @@ def main() -> int:
         )
         duplicate_ok = again == "duplicate" and len(delivered) == 1
 
-        # Stock to Outrider.
         recipient = RNS.Identity(create_keys=False)
         recipient.load_public_key(sender_key)
         destination = RNS.Destination(recipient, RNS.Destination.OUT, RNS.Destination.SINGLE, "lxmf", "delivery")

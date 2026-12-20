@@ -1,18 +1,3 @@
-//! Gate N5's receipt: byte-exact payload both directions over real RF.
-//!
-//! One run: hear the board announce, open a resource link, publish a payload to it, and
-//! fetch back what the board's loopback service returns. The payload crossed the air twice —
-//! desktop to board as a resource the board reassembled, board to desktop as a resource the
-//! board itself published — so one byte-exact comparison proves both directions and both
-//! halves of the board's transfer machinery.
-//!
-//! ```text
-//! node_data MODEM_PORT [RUNS] [PAYLOAD_BYTES] [TIMEOUT_S]
-//! ```
-//!
-//! The caller reboots the board between runs, as with `node_link`, so every run is a whole
-//! boot-to-exchange pass and the board's bounded tables start empty.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -26,7 +11,6 @@ use tulle::PhyProfile;
 use tulle::airtime::AirtimeBudget;
 use tulle::direct_phy_serial::{DirectPhySerialConfig, DirectPhySerialLink};
 
-/// The T114 node channel's boot radio state, exactly, as in `node_link`.
 fn board_boot_profile() -> PhyProfile {
     PhyProfile {
         frequency_hz: 906_875_000,
@@ -42,8 +26,6 @@ fn board_boot_profile() -> PhyProfile {
     }
 }
 
-/// A deterministic payload that is wrong everywhere if it is wrong anywhere: no run can
-/// pass by matching a stale buffer from the run before, because each run's bytes differ.
 fn payload(run: u32, len: usize) -> Vec<u8> {
     (0..len)
         .map(|i| {
@@ -82,8 +64,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         stock::stock_policy(),
     );
     endpoint.set_link_mtu(255);
-    // Retries must clear the round trip at SF11, as node_link found: the transfer retry
-    // past request+part.
     let interface = endpoint.attach_interface();
     let driver = tokio::spawn(drive(interface, radio));
 
@@ -122,7 +102,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Wait for the board's announce, matching by derived destination.
 async fn hear_board(
     endpoint: &Endpoint,
     expected_name: &DestinationName,
@@ -143,7 +122,6 @@ async fn hear_board(
     }
 }
 
-/// One publish-and-fetch-back pass.
 async fn one_exchange(
     endpoint: &Endpoint,
     expected_name: &DestinationName,

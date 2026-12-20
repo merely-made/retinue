@@ -1,28 +1,3 @@
-"""Round-trip one message each way between Signalman's message layer and stock LXMF.
-
-Stock is the Python reference, LXMF 1.3.2 on RNS 1.6.2, used only through its public
-API, installed in a virtualenv outside this repository. From the repository root:
-
-    /path/to/venv/bin/python apps/signalman/oracle/stock_lxmf_round_trip.py
-
-It starts the `stock_lxmf` example (or the executable `SIGNALMAN_STOCK_LXMF` names),
-which listens for a Reticulum TCP interface on loopback, and runs stock in this
-process as a TCP client from a fresh config directory. Stock mines its destination
-stamp in Python, which under 1.6.2's own costs can take minutes. To make it cheap,
-run under retinue's gate rules, which give both sides one network stamp cost:
-
-    PYTHONPATH=crates/retinue/oracle/stock_rules_hook RETINUE_STOCK_RULES=1.6.2 \\
-      RETINUE_STOCK_RNS=1.6.2 RETINUE_STOCK_COST=8 /path/to/venv/bin/python ...
-
-Passes only when both directions hold:
-  1. Signalman sends; stock's delivery callback gets an empty title and the plain
-     text as content, with the message hash Signalman keyed its journal on before
-     sending, and with its signature and stamp valid.
-  2. Stock sends a titled plain message; stock records it DELIVERED, which needs
-     Signalman's proof; Signalman's journal holds it under stock's message hash,
-     with its title and content, received directly.
-"""
-
 from __future__ import annotations
 
 import os
@@ -50,7 +25,6 @@ DELIVERY_WAIT = 60
 
 
 class Example:
-    """The Signalman process, its output read line by line."""
 
     def __init__(self) -> None:
         executable = os.environ.get("SIGNALMAN_STOCK_LXMF")
@@ -163,14 +137,12 @@ def main() -> int:
         if not verdict("stock heard Signalman's announce",
                        heard_event.wait(timeout=ANNOUNCE_WAIT)):
             return exit_code
-        # Signalman sends once it has heard stock, so keep announcing until it has.
         example.tell(f"STOCK {source.hash.hex()}")
         deadline = time.time() + ANNOUNCE_WAIT
         while not arrived.wait(timeout=5) and time.time() < deadline:
             if example.match(r"SENT ([0-9a-f]{64})", 0) is None:
                 source.announce()
 
-        # 1. Signalman sends to stock.
         sent_id = example.match(r"SENT ([0-9a-f]{64})", 30)
         transport_id = example.match(r"TRANSPORT ([0-9a-f]{64})", 5)
         status = example.match(r"STATUS (.+)", 10)
@@ -190,7 +162,6 @@ def main() -> int:
             verdict("Signalman records it handed to radio", status == "handed to radio"),
         ])
 
-        # 2. Stock sends to Signalman.
         two = False
         if heard:
             outbound = RNS.Destination(heard[0], RNS.Destination.OUT, RNS.Destination.SINGLE,

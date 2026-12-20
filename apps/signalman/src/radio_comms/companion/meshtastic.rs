@@ -1,11 +1,7 @@
-//! Stock Stream API client fields; schema source is recorded in the R4 receipt.
-//! The generic wire reader in `protobuf` is outside that record (see its module docs).
 use super::frame::invalid;
 use super::protobuf::{Field, Reader, Value, write_tag, write_varint};
 use std::io;
 
-/// Largest text payload a Meshtastic-compatible radio carries in one packet: the
-/// 237-byte radio payload less five bytes of text-port envelope.
 pub const MAX_APPLICATION_PAYLOAD: usize = 237 - 5;
 
 pub(super) fn fields(bytes: &[u8]) -> io::Result<Vec<Field<'_>>> {
@@ -14,7 +10,6 @@ pub(super) fn fields(bytes: &[u8]) -> io::Result<Vec<Field<'_>>> {
     if !reader.is_complete() {
         return Err(invalid("malformed companion protobuf"));
     }
-    // Reject duplicate known/singular fields instead of accepting conflicting identities.
     let mut seen = std::collections::HashSet::new();
     if fields.iter().any(|f| !seen.insert(f.number)) {
         return Err(invalid("duplicate companion protobuf field"));

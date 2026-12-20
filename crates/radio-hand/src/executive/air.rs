@@ -1,6 +1,3 @@
-//! Transmission, listen-before-talk, and profile changes: the regulatory floor and channel
-//! citizenship, both on the one line every frame crosses.
-
 use embassy_time::{Duration, Instant, with_timeout};
 use lora_phy::DelayNs;
 use lora_phy::mod_traits::RadioKind;
@@ -14,47 +11,26 @@ use crate::observation::owner::{
 use crate::observation::{RefusalReason, RequestKind};
 use crate::service;
 
-/// How long a transmission may run before the firmware gives up on it.
 const TX_DEADLINE: Duration = Duration::from_secs(3);
 
-/// The duty-cycle accounting window, one hour, matching how the EU limits are stated.
 const DUTY_WINDOW_MS: u64 = 3_600_000;
 
-/// How many times a frame defers to a busy channel before taking its turn anyway.
-///
-/// Deferring indefinitely livelocks against a peer that transmits blind (measured on
-/// hardware), so courtesy is bounded: a collision is one retransmit, starvation is a node
-/// that never speaks. Where a region mandates carrier sense, refusal is correct instead;
-/// see [`crate::region::RegionProfile::listen_required`].
 const CAD_ATTEMPTS: u8 = 8;
 
-/// Backoff floor between listen attempts, in milliseconds. The randomised part is added on
-/// top and widens with each attempt, so two boards that collide once do not collide
-/// identically again.
 const CAD_BACKOFF_FLOOR_MS: u64 = 20;
 
 impl<'r, RK: RadioKind, DLY: DelayNs> Executive<'r, RK, DLY> {
-    /// Put one frame on the air, returning its `EVENT_TX` result code.
-    ///
-    /// Every transmission in the firmware passes through here, which is what makes the
-    /// regulatory floor unskippable by construction: no region, no transmit; a spent duty
-    /// budget refuses the frame rather than sending it over the limit. Channel-citizenship
-    /// gating (CAD) goes above the same line when it lands.
     pub async fn transmit(&mut self, frame: &[u8]) -> u8 {
         let work = self
             .observations
             .as_deref_mut()
             .and_then(OwnerObservations::next_work);
-        // The regulatory floor. `Unset` has no profile, so "no region, no transmit" falls
-        // out of the type rather than out of a flag.
         let Some(profile) = self.region.profile() else {
             self.diag.tx_no_region = self.diag.tx_no_region.saturating_add(1);
             self.refuse_observation(RequestKind::Transmit, RefusalReason::MissingRegion, work);
             return selvage::TX_NO_REGION;
         };
 
-        // The duty ledger: a fixed window matching how the limits are stated. Zero permille
-        // means the region imposes none.
         if profile.duty_permille > 0 {
             let now = Instant::now();
             match self.duty_window_start {
@@ -72,20 +48,13 @@ impl<'r, RK: RadioKind, DLY: DelayNs> Executive<'r, RK, DLY> {
             }
         }
 
-        // Channel citizenship. Pressure point 2: the band is shared, and a blind transmit
-        // steps on whoever is already talking. This is the MAC answer the collision-
-        // mitigation notes concluded was the reachable one on stock certified radios.
         if self.listen_first && !self.listen_before_talk().await {
             if profile.listen_required {
                 self.diag.tx_channel_busy = self.diag.tx_channel_busy.saturating_add(1);
-                // The radio is left in standby by the listen check, so ask for receive
-                // back: a refused transmit must never be a deaf board.
                 self.radio.prepare_rx = true;
                 self.refuse_observation(RequestKind::Transmit, RefusalReason::ChannelBusy, work);
                 return selvage::TX_CHANNEL_BUSY;
             }
-            // Courtesy spent; take the turn. See CAD_ATTEMPTS for why deferring forever is
-            // the worse failure.
             self.diag.cad_override = self.diag.cad_override.saturating_add(1);
         }
 
@@ -134,8 +103,6 @@ impl<'r, RK: RadioKind, DLY: DelayNs> Executive<'r, RK, DLY> {
             Ok(Err(_)) => selvage::TX_RADIO_FAULT,
             Err(_) => selvage::TX_TIMEOUT,
         };
-        // Measured airtime, charged to the duty ledger. Measured rather than predicted:
-        // what the ledger owes is what the antenna actually did.
         self.duty_spent_ms = self
             .duty_spent_ms
             .saturating_add(tx_started.elapsed().as_millis());
@@ -151,13 +118,6 @@ impl<'r, RK: RadioKind, DLY: DelayNs> Executive<'r, RK, DLY> {
         code
     }
 
-    /// Listen for activity, backing off until the channel is clear or the budget is spent.
-    ///
-    /// Returns whether it is our turn to talk.
-    ///
-    /// **Fails open**, counting `cad_fault`: failing closed would turn one broken register
-    /// write into a silent board, and LBT here is citizenship, not regulation. A region that
-    /// mandates LBT must fail closed via its region entry.
     async fn listen_before_talk(&mut self) -> bool {
         for attempt in 0..CAD_ATTEMPTS {
             self.invalidate_observation(CONTINUITY_CAD);
@@ -188,11 +148,6 @@ impl<'r, RK: RadioKind, DLY: DelayNs> Executive<'r, RK, DLY> {
         false
     }
 
-    /// A randomised backoff that widens with each attempt.
-    ///
-    /// Random so two boards colliding once do not collide identically again; widening so a
-    /// genuinely busy band is not hammered. Entropy failure falls back to the floor rather
-    /// than refusing, because a deterministic backoff is merely worse, not wrong.
     fn backoff_ms(&mut self, attempt: u8) -> u64 {
         let mut byte = [0_u8; 1];
         let jitter = match self.store.random(&mut byte) {
@@ -203,12 +158,6 @@ impl<'r, RK: RadioKind, DLY: DelayNs> Executive<'r, RK, DLY> {
         CAD_BACKOFF_FLOOR_MS + (jitter * width / 256)
     }
 
-    /// Apply a host profile, committing it only if every step passed.
-    ///
-    /// Returns the `EVENT_CONFIG` result code. The regulatory floor rules first: frequency
-    /// outside the region's band rejects the profile whole, and power clamps to the minimum
-    /// of request, region, and hardware — with the *clamped* value applied, stored, and
-    /// reported on the face, never the requested one.
     pub async fn apply_profile(&mut self, profile: &PhyProfile) -> u8 {
         let work = self
             .observations
@@ -222,9 +171,6 @@ impl<'r, RK: RadioKind, DLY: DelayNs> Executive<'r, RK, DLY> {
             self.refuse_observation(RequestKind::Retune, RefusalReason::InvalidProfile, work);
             return selvage::CONFIG_OUT_OF_REGION;
         }
-        // The profile's power is antenna power: the region and the board cap bound it, and the
-        // front end turns it into a chip setting. The bypass is selected while the chip setting
-        // changes, since it takes any chip level; the PA follows only a level planned for it.
         let front_end = self.radio.front_end;
         let mut clamped = *profile;
         let plan =
@@ -262,11 +208,6 @@ impl<'r, RK: RadioKind, DLY: DelayNs> Executive<'r, RK, DLY> {
         }
     }
 
-    /// Run one eight-symbol CAD observation under an exact hardware profile.
-    ///
-    /// The vendored SX126x driver fixes CAD at eight symbols. Keeping this operation
-    /// here preserves the authority boundary: scan consumers can request an observation,
-    /// but still cannot reach the radio directly.
     pub async fn observe_cad(
         &mut self,
         profile: &PhyProfile,
@@ -300,7 +241,6 @@ impl<'r, RK: RadioKind, DLY: DelayNs> Executive<'r, RK, DLY> {
         })
     }
 
-    /// Enter continuous receive under one exact capture profile.
     pub async fn arm_capture(&mut self, profile: &PhyProfile) -> Result<CaptureArm, RadioFault> {
         let apply_started = Instant::now();
         if self.apply_profile(profile).await != service::ACCEPTED {

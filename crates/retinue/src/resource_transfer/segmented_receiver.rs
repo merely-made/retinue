@@ -1,5 +1,3 @@
-//! Receiving a resource of any size as RNS segments (`Resource.py` 702-762).
-
 use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -14,42 +12,21 @@ use crate::resource::{
 };
 use crate::token::IV_LEN;
 
-/// The largest resource a [`SegmentedReceiver`] accepts unless told otherwise: 64 MiB,
-/// RNS's auto-compress limit. RNS streams segments to disk; this receiver holds them.
 pub const DEFAULT_MAX_RESOURCE_SIZE: usize = DEFAULT_MAX_DECOMPRESSED_SIZE;
 
-/// Bytes of length in front of packed metadata; see [`pack_metadata`](crate::resource::pack_metadata).
 const METADATA_FRAMING: usize = 3;
 
 type MakeReceiver = Box<dyn Fn() -> ResourceReceiver + Send + Sync>;
 type OfferFilter = Box<dyn Fn(&Advertisement) -> bool + Send + Sync>;
 
-/// The resource being received, fixed by its first advertisement.
 struct Offer {
     original_hash: Vec<u8>,
     segments: usize,
     total_size: u64,
     kind: ResourceKind,
-    /// The segment in progress, or expected next, 1-based.
     index: usize,
 }
 
-/// Receives one resource of any size over a link: a single-segment one as
-/// [`ResourceReceiver`] does, and a split one segment by segment, each with its own
-/// receiver, appending each segment's data and completing only at the last.
-///
-/// Each segment must name the first segment's hash as `o`, the expected index, and the
-/// first advertisement's segment count and total size; the total is capped (see
-/// [`with_max_size`](Self::with_max_size)). Memory is the data so far plus one segment's
-/// parts. Each segment's offer passes the per-segment receiver's own limits and accept
-/// hook, as RNS asks its `ACCEPT_APP` callback for every advertisement.
-///
-/// Each segment's receiver starts its request window where the previous segment's ended,
-/// as RNS carries the window from one resource to the next through the link.
-///
-/// Between segments a sender's cancel goes unseen: it names the next segment, whose
-/// advertisement has not arrived, and no watchdog runs. The caller's silence limit ends
-/// such a transfer.
 pub struct SegmentedReceiver {
     link: Link,
     make: MakeReceiver,
@@ -58,28 +35,21 @@ pub struct SegmentedReceiver {
     max_encoded_size: Option<usize>,
     encoded_received: usize,
     offer: Option<Offer>,
-    /// The receiver of the segment in progress; `None` between segments.
     current: Option<ResourceReceiver>,
-    /// The resource hash of the current, or last proved, segment.
     segment_hash: Option<Vec<u8>>,
     data: Vec<u8>,
     metadata: Option<Vec<u8>>,
-    /// Bytes received so far, metadata framing included: what `d` counts.
     received: u64,
     proved: usize,
     last_proof: Option<Packet>,
     complete: bool,
-    /// Whether the payload has been taken.
     delivered: bool,
     failure: Option<Error>,
     canceled: bool,
-    /// Where the last finished segment left the request window.
     carry: Option<WindowCarry>,
 }
 
 impl SegmentedReceiver {
-    /// A receiver awaiting an advertisement on `link`, building each segment's receiver
-    /// with `make` (its window, limits and accept hook).
     pub fn new(link: Link, make: impl Fn() -> ResourceReceiver + Send + Sync + 'static) -> Self {
         Self {
             link,
@@ -104,24 +74,17 @@ impl SegmentedReceiver {
         }
     }
 
-    /// Refuse a resource whose advertised total size exceeds `max_size` bytes. The sender
-    /// gets a receiver cancel and this receiver fails with [`Error::CapacityExceeded`].
-    /// A body larger than advertised fails too, and a compressed one stops inflating there.
     pub fn with_max_size(mut self, max_size: usize) -> Self {
         self.max_size = max_size;
         self
     }
 
-    /// Bound decoded data and metadata together, and the sum of sealed segment
-    /// token sizes. Each new segment is admitted against the remaining budgets.
     pub fn with_receive_limits(mut self, limits: super::ResourceReceiveLimits) -> Self {
         self.max_size = self.max_size.min(limits.max_decoded_bytes);
         self.max_encoded_size = Some(limits.max_encoded_bytes);
         self
     }
 
-    /// Silently ignore a first offer `filter` refuses, as RNS ignores a request
-    /// advertisement on a link whose destination has no request handlers.
     pub fn with_filter(
         mut self,
         filter: impl Fn(&Advertisement) -> bool + Send + Sync + 'static,
@@ -130,7 +93,6 @@ impl SegmentedReceiver {
         self
     }
 
-    /// Handle one inbound packet from the sender at tick `now`, returning packets to send.
     pub fn on_packet(
         &mut self,
         packet: &Packet,
@@ -155,7 +117,6 @@ impl SegmentedReceiver {
         self.complete || self.failure.is_some() || self.canceled
     }
 
-    /// An advertisement: the first offer, the next segment, or a re-sent one.
     fn on_offer(
         &mut self,
         packet: &Packet,
@@ -177,7 +138,6 @@ impl SegmentedReceiver {
             {
                 return current.on_packet(packet, now, &mut *iv);
             }
-            // The segment just proved, offered again: its proof was lost.
             if self.failure.is_none() && !self.canceled {
                 return self.last_proof.clone().into_iter().collect();
             }
@@ -185,8 +145,6 @@ impl SegmentedReceiver {
         if self.complete {
             return vec![];
         }
-        // Refused: after an end, and for another resource while a segment is in progress,
-        // which leaves that segment be.
         if self.ended() || self.current.is_some() {
             return vec![self.refusal(&adv, iv)];
         }
@@ -206,7 +164,6 @@ impl SegmentedReceiver {
                 }
                 1
             }
-            // Another resource offered mid-way through this one: refuse it alone.
             Some(offer) if adv.original_hash != offer.original_hash => {
                 return vec![self.refusal(&adv, iv)];
             }
@@ -246,8 +203,6 @@ impl SegmentedReceiver {
             self.failure = Some(error);
         } else if !replies.is_empty() {
             if self.max_encoded_size.is_some() {
-                // Admission checked this sum; retries of the same segment do not
-                // count twice because they return above.
                 self.encoded_received += adv.transfer_size as usize;
             }
             self.offer.get_or_insert(Offer {
@@ -263,8 +218,6 @@ impl SegmentedReceiver {
         replies
     }
 
-    /// Fold the current segment's state in after a packet: a failure or cancel ends the
-    /// resource; a completed segment is appended, and the last one completes it.
     fn settle(&mut self) {
         let Some(current) = self.current.as_mut() else {
             return;
@@ -306,8 +259,6 @@ impl SegmentedReceiver {
         if self.data.is_empty() {
             self.data = data;
         } else {
-            // Avoid Vec's geometric growth exceeding the admitted decoded
-            // payload length when a small final segment crosses capacity.
             self.data.reserve_exact(data.len());
             self.data.extend_from_slice(&data);
         }
@@ -327,7 +278,6 @@ impl SegmentedReceiver {
         }
     }
 
-    /// Fail on an offer, refusing it.
     fn fail(
         &mut self,
         error: Error,
@@ -344,8 +294,6 @@ impl SegmentedReceiver {
         cancel_packet(&self.link, CTX_RESOURCE_RCL, &adv.resource_hash, &iv())
     }
 
-    /// Run the current segment's watchdog at tick `now`; see [`ResourceReceiver::poll`].
-    /// Between segments there is nothing to do: the sender advertises.
     pub fn poll(&mut self, now: u64, iv: impl FnMut() -> [u8; IV_LEN]) -> Vec<Packet> {
         if self.ended() {
             return vec![];
@@ -358,8 +306,6 @@ impl SegmentedReceiver {
         replies
     }
 
-    /// The tick at which [`poll`](Self::poll) next has work: the current segment's
-    /// deadline. `None` between segments and once the transfer has ended.
     pub fn deadline(&self) -> Option<u64> {
         if self.ended() {
             return None;
@@ -367,8 +313,6 @@ impl SegmentedReceiver {
         self.current.as_ref()?.deadline()
     }
 
-    /// What this transfer leaves its link for the next, once a segment has run; see
-    /// [`ResourceReceiver::carry`].
     pub fn carry(&self) -> Option<WindowCarry> {
         self.current
             .as_ref()
@@ -376,8 +320,6 @@ impl SegmentedReceiver {
             .or(self.carry)
     }
 
-    /// Cancel the transfer: the sealed receiver cancel for the segment in progress, if
-    /// any. Between segments the next advertisement is refused instead.
     pub fn cancel(&mut self, iv: &[u8; IV_LEN]) -> Option<Packet> {
         if self.complete || self.failure.is_some() || self.canceled {
             return None;
@@ -387,61 +329,48 @@ impl SegmentedReceiver {
         self.current.as_mut()?.cancel(iv)
     }
 
-    /// Why the transfer failed, if it has; see [`ResourceReceiver::failure`]. A segment
-    /// out of sequence, or sizes that disagree with the first advertisement, fail with
-    /// [`Error::ResourceCorrupt`].
     pub fn failure(&self) -> Option<Error> {
         self.failure
     }
 
-    /// Whether the transfer was canceled, by the sender or by [`cancel`](Self::cancel).
     pub fn is_canceled(&self) -> bool {
         self.canceled
     }
 
-    /// Whether every segment has been received, verified and proved.
     pub fn is_complete(&self) -> bool {
         self.complete
     }
 
-    /// How many segments have been proved so far.
     pub fn segments_proved(&self) -> usize {
         self.proved
     }
 
-    /// The most recent segment proof sent, for the sender's cache request.
     pub fn last_proof(&self) -> Option<&Packet> {
         self.last_proof.as_ref()
     }
 
-    /// The proof of the final segment, once complete.
     pub fn proof_packet(&self) -> Option<Packet> {
         self.last_proof.clone().filter(|_| self.complete)
     }
 
-    /// What the resource carries, once its first advertisement is accepted.
     pub fn kind(&self) -> Option<ResourceKind> {
         self.offer.as_ref().map(|offer| offer.kind)
     }
 
-    /// The `(index, count)` of the segment in progress or expected next.
     pub fn segment(&self) -> Option<(usize, usize)> {
         self.offer
             .as_ref()
             .map(|offer| (offer.index, offer.segments))
     }
 
-    /// The whole payload, once complete. Metadata is not part of it.
     pub fn data(&self) -> Option<&[u8]> {
         (self.complete && !self.delivered).then_some(self.data.as_slice())
     }
 
-    /// The packed metadata the sender attached, once complete.
     pub fn metadata(&self) -> Option<&[u8]> {
         self.metadata.as_deref().filter(|_| self.complete)
     }
 
-    /// Take the payload and its metadata out of a completed receiver. The proof stays.
     pub fn take_payload(&mut self) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
         if !self.complete || self.delivered {
             return None;
@@ -451,7 +380,6 @@ impl SegmentedReceiver {
     }
 }
 
-/// What an advertisement says it carries, or `None` if its request id is malformed.
 fn kind_of(adv: &Advertisement) -> Option<ResourceKind> {
     let id = || <[u8; 16]>::try_from(adv.q.as_deref()?).ok();
     Some(if adv.flags & FLAG_REQUEST != 0 {
@@ -463,8 +391,6 @@ fn kind_of(adv: &Advertisement) -> Option<ResourceKind> {
     })
 }
 
-/// Whether `adv` can begin a resource: a whole one, or the first of a split one whose
-/// segment count matches its total size and whose original hash is its own.
 fn is_first_segment(adv: &Advertisement) -> bool {
     adv.i == 1
         && (adv.l == 1

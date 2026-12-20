@@ -1,5 +1,3 @@
-//! Behaviour shared by the two transport drivers.
-
 use super::*;
 use crate::packet::HeaderType;
 
@@ -96,7 +94,6 @@ async fn return_paths_are_transactional_with_output() {
                     }
                     _ => {}
                 }
-                // Queue setup can address packets too; measure only the carried send.
                 if let Some(entry) = ep.shared.path_table.lock().unwrap().get_mut(&dest) {
                     entry.learned = learned;
                     entry.used = None;
@@ -371,8 +368,6 @@ async fn forwarded_count_tracks_only_accepted_output() {
     }
 }
 
-/// A link request that is not sent leaves the bridge table as it was: nothing it would have
-/// evicted is lost, and a retransmission does not replace its unproved bridge (D36).
 #[tokio::test]
 async fn a_refused_link_request_leaves_the_bridges_as_they_were() {
     for retransmission in [false, true] {
@@ -506,7 +501,6 @@ async fn with_carriage_off_a_packet_is_not_transit() {
     assert!(b.outbound.queues.pop().is_none());
     let counters = ep.routing_counters();
     assert_eq!(counters.forwarded_packets, 0);
-    // The desktop still counts each packet it would have carried, once (D35).
     assert_eq!(counters.policy_rejected, 3);
 }
 
@@ -520,7 +514,6 @@ async fn reverse_proofs_keep_header_and_obey_hop_ceiling() {
         ep.shared.routing.lock().unwrap().max_hops = 4;
         let id = AddressHash::from_bytes([0x79; 16]);
         ep.shared.remember_reverse(id, a.id(), b.id());
-        // A matching path must not stamp a reverse proof with its transport id.
         ep.shared
             .learn_path(id, a.id(), 0, Some(AddressHash::from_bytes([0x7A; 16])));
         let mut proof = single_packet(id, vec![0x71; 48]);

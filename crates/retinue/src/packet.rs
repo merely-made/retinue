@@ -1,36 +1,5 @@
-//! The packet header and its codec.
-//!
-//! A packet is a two-byte header, one or two address fields, a context byte, and a
-//! non-empty payload:
-//!
-//! ```text
-//! byte 0   flags
-//! byte 1   hops
-//! 2..18    Type1: destination hash (16)   Type2: transport id (16)
-//! 18..34   Type2 only: destination hash (16)
-//! next     context byte
-//! rest     payload, at least one byte (RNS `Packet.py` 275)
-//! ```
-//!
-//! Flag byte 0, most significant bit first:
-//!
-//! ```text
-//! bit 7     IFAC flag
-//! bit 6     header type   (0 = one address field, 1 = two)
-//! bit 5     context flag  (announce: a ratchet key is present)
-//! bit 4     propagation   (0 = broadcast, 1 = transport)
-//! bits 3..2 destination type (single=0, group=1, plain=2, link=3)
-//! bits 1..0 packet type      (data=0, announce=1, link request=2, proof=3)
-//! ```
-//!
-//! Verified against RNS 1.3.8. A plain announce has flags `0x01`; the same announce with
-//! ratchets enabled has `0x21`, differing only in bit 5. `HEADER_MINSIZE = 19` = 2 + 16 + 1
-//! and `HEADER_MAXSIZE = 35` = 2 + 16 + 16 + 1 corroborate the address-field layout.
-
-// Needed by the test build or the tokio shell; the bare no_std lib does not reach it.
 #[allow(unused_imports)]
 use alloc::vec;
-// Needed by the test build or the tokio shell; the bare no_std lib does not reach it.
 #[allow(unused_imports)]
 use alloc::string::ToString;
 
@@ -41,36 +10,20 @@ use sha2::{Digest, Sha256};
 use crate::hash::{ADDRESS_HASH_LEN, AddressHash};
 use crate::{Error, Result};
 
-/// Smallest possible header: flags, hops, one address, context.
 pub const HEADER_MIN_LEN: usize = 2 + ADDRESS_HASH_LEN + 1;
 
-/// Largest possible header: as above, with a second address field.
 pub const HEADER_MAX_LEN: usize = 2 + ADDRESS_HASH_LEN * 2 + 1;
 
-/// The hop ceiling, RNS `Transport.PATHFINDER_M`. A packet arriving with this many hops or
-/// more is malformed (`Packet.py` 250). RNS rebroadcasts an announce only below it
-/// (`Transport.py` 1356, 2211); it forwards other packets regardless and the next hop
-/// refuses them, so retinue drops those one hop earlier with the same outcome.
 pub const MAX_HOPS: u8 = 128;
 
-/// Maximum size of a whole packet on the wire. `RNS.Reticulum.MTU`.
 pub const MTU: usize = 500;
 
-/// Maximum size of the data field: a plain (unencrypted) payload. `RNS.Reticulum.MDU` and
-/// `RNS.Packet.PLAIN_MDU`. A packet whose data exceeds this is dropped by RNS.
 pub const MDU: usize = 464;
 
-/// Maximum plaintext when the data field carries an encrypted token: the token framing
-/// (IV + HMAC + padding) eats into [`MDU`], so the plaintext limit is lower.
-/// `RNS.Packet.ENCRYPTED_MDU`. Link data, resource parts, and single-packet encryption must
-/// keep plaintext at or under this.
 pub const ENCRYPTED_MDU: usize = 383;
 
-// MDU is the protocol data cap and sits comfortably inside the raw MTU-minus-header room
-// (500 - 19 = 481); RNS reserves the difference.
 const _: () = assert!(MDU < MTU - HEADER_MIN_LEN);
 
-/// What kind of packet this is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PacketType {
     Data,
@@ -99,7 +52,6 @@ impl PacketType {
     }
 }
 
-/// What kind of destination the address field names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DestinationType {
     Single,
@@ -128,38 +80,27 @@ impl DestinationType {
     }
 }
 
-/// Whether the packet carries one address field or two.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeaderType {
-    /// One address field: the destination.
     Type1,
-    /// Two address fields: a transport hop, then the destination.
     Type2,
 }
 
-/// How the packet propagates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Propagation {
     Broadcast,
     Transport,
 }
 
-/// A decoded packet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Packet {
-    /// Bit 7 as it arrived. A logical packet never carries it: IFAC is the interface's
-    /// envelope, which [`crate::ifac::Ifac::seal`] adds and [`crate::ifac::Ifac::open`]
-    /// removes, so a decoded packet with this set reached a decoder that skipped IFAC and
-    /// must be refused. [`Packet::encode`] never writes it.
     pub ifac: bool,
     pub header_type: HeaderType,
-    /// Bit 5. On an announce this means "a ratchet key is present in the payload".
     pub context_flag: bool,
     pub propagation: Propagation,
     pub destination_type: DestinationType,
     pub packet_type: PacketType,
     pub hops: u8,
-    /// The second address field, present only when `header_type == Type2`.
     pub transport: Option<AddressHash>,
     pub destination: AddressHash,
     pub context: u8,
@@ -167,19 +108,14 @@ pub struct Packet {
 }
 
 impl Packet {
-    /// Decode a packet from the wire.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         Self::decode_with_limit(bytes, MTU)
     }
 
-    /// Decode a packet received on an interface whose hardware MTU is `max` bytes, which may
-    /// exceed [`MTU`] for a link that negotiated more (`Transport.py` 1790-1791).
     pub fn decode_with_limit(bytes: &[u8], max: usize) -> Result<Self> {
         if bytes.len() < HEADER_MIN_LEN {
             return Err(Error::Truncated);
         }
-        // RNS drops over-MTU packets; reject them here so a peer cannot get us to hold an
-        // arbitrarily large buffer as a valid packet.
         if bytes.len() > max {
             return Err(Error::Oversize);
         }
@@ -238,8 +174,6 @@ impl Packet {
         })
     }
 
-    /// Address this packet to its first relay: header type 2 naming `transport`, the relay's
-    /// identity hash. `None` (the destination is heard directly) leaves it unchanged.
     pub(crate) fn address_via(&mut self, transport: Option<AddressHash>) {
         if let Some(transport) = transport {
             self.header_type = HeaderType::Type2;
@@ -247,13 +181,6 @@ impl Packet {
         }
     }
 
-    /// The RNS packet hash: `trunc16(SHA256(masked_flags || destination || context ||
-    /// payload))`, where `masked_flags` is the low nibble of the flag byte (the high nibble
-    /// changes in transit). This is what RNS calls a packet's truncated hash, and it is the
-    /// `request_id` that ties a response to its request. Verified against RNS 1.3.8.
-    ///
-    /// Note the transport address of a header-type-2 packet is deliberately excluded, the
-    /// same way RNS excludes it, so the hash is stable across a transport hop.
     pub fn hash(&self) -> AddressHash {
         AddressHash::from_bytes(
             self.full_hash()[..ADDRESS_HASH_LEN]
@@ -262,11 +189,6 @@ impl Packet {
         )
     }
 
-    /// The full 32-byte SHA-256 packet hash: `SHA256(masked_flags || destination ||
-    /// context || payload)`. [`hash`](Self::hash) is its 16-byte truncation. A link data
-    /// **proof** carries this full hash to identify the packet it acknowledges (see
-    /// [`crate::link::Link::data_proof`]); the truncation alone is what RNS calls the
-    /// packet's truncated hash. Verified against RNS 1.3.8.
     pub fn full_hash(&self) -> [u8; 32] {
         #[cfg(test)]
         crate::probe::hit(crate::probe::Probe::PacketHash);
@@ -278,7 +200,6 @@ impl Packet {
         sha.finalize().into()
     }
 
-    /// The flag byte as [`encode`](Self::encode) writes it, IFAC bit clear.
     fn flags(&self) -> u8 {
         let mut flags = self.destination_type.to_bits() << 2 | self.packet_type.to_bits();
         if matches!(self.header_type, HeaderType::Type2) {
@@ -293,7 +214,6 @@ impl Packet {
         flags
     }
 
-    /// The encoded length of this packet on the wire.
     pub fn encoded_len(&self) -> usize {
         let header = match self.header_type {
             HeaderType::Type1 => HEADER_MIN_LEN,
@@ -302,18 +222,10 @@ impl Packet {
         header + self.payload.len()
     }
 
-    /// Whether this packet fits the MTU. A packet that does not is dropped by RNS, so a
-    /// caller building packets by hand should check this (the link, resource, and endpoint
-    /// layers keep within it by construction).
     pub fn within_mtu(&self) -> bool {
         self.encoded_len() <= MTU
     }
 
-    /// Encode a packet for the wire.
-    ///
-    /// The IFAC flag is left clear whatever [`Self::ifac`] says. Only an IFAC interface's
-    /// [`crate::ifac::Ifac::seal`] sets it, so a forwarded copy of a received packet does
-    /// not leave a plain interface carrying a flag every RNS peer drops it for.
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(HEADER_MAX_LEN + self.payload.len());
         out.push(self.flags());
@@ -334,7 +246,6 @@ mod tests {
 
     #[test]
     fn announce_flags_round_trip() {
-        // 0x01: announce, single, broadcast, one address field, no context flag.
         let p = Packet::decode(&{
             let mut v = vec![0x01, 0x00];
             v.extend_from_slice(&[0xAA; 16]);
@@ -366,8 +277,6 @@ mod tests {
 
     #[test]
     fn encode_never_sets_the_ifac_flag() {
-        // An IFAC-flagged frame decodes with the flag recorded, but its forwarded copy
-        // leaves with bit 7 clear; only `Ifac::seal` sets it.
         let mut v = vec![0x80 | 0x21, 0x03];
         v.extend_from_slice(&[0xAA; 16]);
         v.extend_from_slice(&[0x00, 0x01]);
@@ -384,7 +293,6 @@ mod tests {
         assert!(Packet::decode(&[0x01, 0x00]).is_err());
     }
 
-    /// RNS drops a packet whose data field is empty (`Packet.py` 275), for either header type.
     #[test]
     fn an_empty_data_field_is_rejected() {
         let mut v = vec![0x00, 0x00];
@@ -400,7 +308,6 @@ mod tests {
         assert_eq!(Packet::decode(&v), Err(Error::Truncated));
     }
 
-    /// Header type 2 carries the transport id first, then the destination.
     #[test]
     fn header_two_puts_the_transport_id_first() {
         let mut v = vec![0x40, 0x00];
@@ -413,7 +320,6 @@ mod tests {
         assert_eq!(p.encode(), v);
     }
 
-    /// RNS refuses a packet arriving with `PATHFINDER_M` hops or more (`Packet.py` 250).
     #[test]
     fn hops_at_the_ceiling_are_rejected() {
         let mut v = vec![0x00, MAX_HOPS - 1];
@@ -426,13 +332,10 @@ mod tests {
 
     #[test]
     fn oversize_input_is_rejected() {
-        // A buffer larger than the wire MTU is not a valid packet; the decoder must reject it
-        // rather than accept an arbitrarily large payload.
         assert!(matches!(
             Packet::decode(&vec![0u8; MTU + 1]),
             Err(Error::Oversize)
         ));
-        // A packet exactly at the MTU still decodes.
         assert!(Packet::decode(&vec![0u8; MTU]).is_ok());
     }
 
@@ -447,15 +350,12 @@ mod tests {
         .unwrap();
         p.payload = vec![0u8; MDU];
         assert!(p.within_mtu());
-        // within_mtu is the hard wire bound: payload up to MTU - header fits, beyond fails.
         p.payload = vec![0u8; MTU - HEADER_MIN_LEN];
         assert!(p.within_mtu());
         p.payload = vec![0u8; MTU - HEADER_MIN_LEN + 1];
         assert!(!p.within_mtu());
     }
 
-    /// The streamed hash matches the formula over the encoded bytes for every flag byte, and
-    /// ignores what changes in transit: hops, the transport field and the high nibble.
     #[test]
     fn full_hash_streams_the_masked_header() {
         for flags in 0..=0x7Fu8 {
@@ -486,8 +386,6 @@ mod tests {
         }
     }
 
-    /// Known answer from `oracle/capture_reqresp_response.py`: this exact request packet
-    /// hashes to the request_id RNS's handler reported. Pins the packet-hash formula.
     #[test]
     fn packet_hash_matches_rns_request_id() {
         let raw = hex::decode(

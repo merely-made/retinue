@@ -15,7 +15,6 @@ use fakes::*;
 use futures::executor::block_on;
 #[allow(unsafe_code)]
 fn runtime() -> ControlRuntime {
-    // SAFETY: each helper call represents a fresh simulated board boot.
     unsafe { ControlRuntime::new_after_hardware_reset(NodeId([0x10; 16]), key(), recovery_facts()) }
 }
 

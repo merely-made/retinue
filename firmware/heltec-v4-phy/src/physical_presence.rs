@@ -1,28 +1,14 @@
-//! Sustained post-boot physical presence on the Heltec V4 user button.
-//!
-//! GPIO0 is a boot strap.  A low level at reset is therefore deliberately
-//! insufficient: this observer first sees a released level, then a later
-//! falling edge, then an uninterrupted low hold.  The resulting token is
-//! private, non-`Copy`, and consumed by the commissioning carrier.
-
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Timer, with_timeout};
 use esp_hal::gpio::Input;
 
-/// Total time after board startup in which a physical claim gesture is heard.
 pub(crate) const PRESENCE_OBSERVATION_WINDOW: Duration = Duration::from_secs(20);
-/// Low time required after a fresh falling edge to witness physical presence.
 pub(crate) const PRESENCE_HOLD_DURATION: Duration = Duration::from_secs(3);
 
-/// Private proof of one sustained post-boot physical gesture.
-///
-/// Only this module can mint it, and the commissioning session consumes it.
 pub(crate) struct PhysicalPresence {
     _private: (),
 }
 
-/// State model for the GPIO0 gesture.  Keeping it pure makes the bootstrap-low
-/// rule and bounce handling testable without ESP GPIO hardware.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum WitnessState {
     AwaitRelease,
@@ -58,8 +44,6 @@ impl WitnessState {
     }
 }
 
-/// Wait for one entire release, press, and hold sequence while retaining GPIO
-/// custody for ordinary UI if the observation window expires.
 pub(crate) async fn observe<R: embedded_io_async::Read>(
     mut button: Input<'static>,
     rx: &mut crate::host::BootRx<R>,
@@ -70,8 +54,6 @@ pub(crate) async fn observe<R: embedded_io_async::Read>(
         let mut observed = core::pin::pin!(observed);
         match select(observed.as_mut(), rx.prefetch_query(ordinary_eligible)).await {
             Either::First(result) => result.is_ok(),
-            // Only already-permitted ordinary service can leave the claim window
-            // early. No physical-presence token is created by host bytes.
             Either::Second(Ok(true)) => false,
             Either::Second(_) => observed.await.is_ok(),
         }

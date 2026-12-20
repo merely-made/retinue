@@ -1,4 +1,3 @@
-"""Capture how RNS (receiver) solicits RESOURCE_HMU when the advert's hashmap runs out."""
 from __future__ import annotations
 import re, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path

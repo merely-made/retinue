@@ -1,9 +1,3 @@
-"""Reproduce the bounded local RNS 1.5.4 qualification, retaining each gate's log.
-
-Run with the oracle venv and CARGO_TARGET_DIR set. Output directories must be new;
-failed runs are evidence and must not be overwritten. No hardware gates are included.
-"""
-
 import argparse
 from datetime import datetime, timezone
 from importlib.metadata import version
@@ -14,6 +8,12 @@ import subprocess
 import sys
 import time
 
+CLI_DESCRIPTION = """Reproduce the bounded local RNS 1.5.4 qualification, retaining each gate's log.
+
+Run with the oracle venv and CARGO_TARGET_DIR set. Output directories must be new;
+failed runs are evidence and must not be overwritten. No hardware gates are included.
+"""
+
 REPO = Path(__file__).resolve().parents[3]
 ORACLE = REPO / "crates/retinue/oracle"
 sys.path.insert(0, str(ORACLE))
@@ -21,7 +21,7 @@ from run_live import GATES
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("lane", choices=("live", "outrider", "resource", "routing"))
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--raw-output", type=Path, help="fresh raw evidence directory (default: OUTPUT/raw)")

@@ -1,24 +1,13 @@
-//! Host-side WN0 control adapter.
-//!
-//! Postilion owns carriage orchestration; the signed command envelope remains
-//! [`retinue::command`], and the bounded semantic payload remains
-//! [`seneschal::control`]. The WN0 helpers below deliberately have no carrier or UI state;
-//! [`first_owner`] separately owns its bounded physical-presence USB adapter.
-
 use retinue::command::{Command, TargetClass};
 use retinue::hash::AddressHash;
 use retinue::identity::PrivateIdentity;
 use seneschal::control::{self, Request, Response};
 use zeroize::{Zeroize, Zeroizing};
 
-/// The local, physical-presence first-owner carrier and controller flow.
 pub mod first_owner;
-/// The ordinary-runtime, diagnostic-only control-status carrier.
 pub mod status;
-/// The ordinary-runtime, controller-authenticated control carrier.
 pub mod verified;
 
-/// Errors at the Postilion/control boundary.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum Error {
     #[error("control request is too large")]
@@ -35,14 +24,12 @@ pub enum Error {
     InvalidResponse(control::DecodeError),
 }
 
-/// Encode and sign one WN0 request for a caller-selected node and replay counter.
 pub fn sign_request(
     request: &Request,
     signer: &PrivateIdentity,
     target: AddressHash,
     counter: u64,
 ) -> Result<Vec<u8>, Error> {
-    // Both intermediates are zeroed: a commit's request carries its token.
     let mut payload = Zeroizing::new([0_u8; control::MAX_REQUEST_LEN]);
     let length =
         control::encode_request(request, &mut *payload).map_err(|_| Error::RequestTooLarge)?;
@@ -64,7 +51,6 @@ pub fn sign_request(
         .map_err(Error::Signing)
 }
 
-/// Verify the WN0 opcode and decode a response payload received from a carrier.
 pub fn decode_response_payload(
     opcode: u8,
     expected_node: AddressHash,

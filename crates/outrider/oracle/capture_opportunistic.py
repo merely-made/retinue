@@ -1,10 +1,3 @@
-"""Capture stock LXMF opportunistic delivery through Retinue's ratchet receiver.
-
-Only public LXMF and RNS APIs are called. The Python implementation source is
-not read. The Rust process prints the decrypted link-less packet before an
-Outrider opportunistic API exists.
-"""
-
 from __future__ import annotations
 
 import atexit

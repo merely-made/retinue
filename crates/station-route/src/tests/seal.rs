@@ -1,22 +1,13 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::sync::Arc;
 
 use ed25519_dalek::{Signer, SigningKey};
 
 use super::*;
 
-/// How a test signer departs from signing what it is given.
 #[derive(Clone, Copy, PartialEq)]
 enum Fault {
     None,
-    /// Signs something else entirely.
     Lies,
-    /// Signs the record without the context before it.
     DropsContext,
 }
 
@@ -88,7 +79,6 @@ fn a_viewer_can_fetch_and_check_what_the_station_signed() {
     assert_eq!(travelled.attestation, b"whose key this is");
     assert_eq!(travelled.open().unwrap(), ("home".to_string(), reading("v4-a", 7, 1)));
 
-    // The board with no reading and a station that does not sign say so.
     assert_eq!(cards(&mut viewer, READINGS)[1].badges, ["no reading yet"]);
     assert_eq!(super::station().latest_signed(&board("v4-a")), None);
 }
@@ -107,14 +97,12 @@ fn an_altered_or_reassigned_reading_does_not_verify() {
     altered.record[last] ^= 1;
     assert_eq!(altered.open(), Err(SealError::BadSignature));
 
-    // One board's signature under another board's record.
     let reassigned = SignedReading {
         record: other.record.clone(),
         ..good.clone()
     };
     assert_eq!(reassigned.open(), Err(SealError::BadSignature));
 
-    // The same reading recorded by a station holding another key.
     let elsewhere = signing_station(8, Fault::None);
     elsewhere.record(reading("v4-a", 7, 1)).unwrap();
     let claimed = SignedReading {
@@ -122,7 +110,6 @@ fn an_altered_or_reassigned_reading_does_not_verify() {
         ..signed(&elsewhere, "v4-a")
     };
     assert_eq!(claimed.open(), Err(SealError::BadSignature));
-    // No other key opens it, whether or not the bytes are a point at all.
     let strangers: Vec<_> = (0..=u8::MAX)
         .map(|first| {
             let mut key = [0; 32];
@@ -164,7 +151,6 @@ fn the_signature_covers_the_boot_the_sequence_the_uptime_and_the_values() {
         };
         assert_eq!(replayed.open(), Err(SealError::BadSignature), "{variant:?}");
     }
-    // The station's name is covered too.
     let away = SignedReading::seal("away", &base, key.as_ref()).unwrap();
     assert_ne!(away.signature, sealed.signature);
     assert_eq!(away.open().unwrap().0, "away");
@@ -183,7 +169,6 @@ fn a_reading_whose_signature_fails_is_not_shown_as_signed() {
         assert!(card.media.is_empty());
         assert!(card.values.iter().all(|value| value.label != "Signed by"));
     }
-    // The same path with an honest signer, in the same run.
     let station = signing_station(7, Fault::None);
     station.record(reading("v4-a", 7, 1)).unwrap();
     assert_eq!(cards(&mut station.viewer("agent.one"), READINGS)[0].badges, ["signed"]);
@@ -199,7 +184,6 @@ fn a_newer_reading_brings_its_own_signature() {
     assert_ne!(first.signature, second.signature);
     assert_eq!(second.open().unwrap().1.sequence, 2);
 
-    // A refused reading leaves the held one and its signature alone.
     let not_a_number = Reading {
         measures: vec![Measure::new("Noise floor", f64::NAN, "dBm")],
         ..reading("v4-a", 7, 3)

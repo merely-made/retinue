@@ -1,17 +1,5 @@
 #![forbid(unsafe_code)]
 
-//! The signal box, as a terminal.
-//!
-//! ```text
-//! signalman PORT [NAME] [BW_KHZ] [phy|rnode]
-//! signalman ratspeak PROGRAM LXMF_DIR RNS_DIR relay|receive
-//! signalman ratspeak PROGRAM LXMF_DIR RNS_DIR send DEST BODY_FILE
-//! ```
-//!
-//! One operator, one radio, a prompt. The radio work is [`postilion`]'s; the vocabulary is
-//! [`signalman`]'s; what is here is only the glass: reading lines, printing events, and
-//! keeping the prompt where a person expects it.
-
 mod ratspeak;
 
 use std::io::{BufRead, Write};
@@ -27,19 +15,11 @@ fn prompt() {
     let _ = std::io::stdout().flush();
 }
 
-/// Print an out-of-band line without eating the prompt the operator is typing at.
 fn interject(line: &str) {
     println!("\n{line}");
     prompt();
 }
 
-/// Read a station credential supplied by an invoking authority.
-///
-/// This legacy terminal deliberately does not create or persist identities.
-/// The normal route is the Mere Signalman port, which obtains a derived,
-/// scoped credential through Castellan. This escape hatch keeps the terminal
-/// useful for bench diagnosis when an authority has supplied a short-lived
-/// Reticulum secret out of band.
 fn station_identity_from_env() -> Result<PrivateIdentity, Box<dyn std::error::Error>> {
     let encoded = std::env::var("SIGNALMAN_STATION_SECRET_HEX").map_err(|_| {
         std::io::Error::new(
@@ -90,18 +70,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut config = StationConfig::new(port.clone(), name.clone(), station_identity_from_env()?);
     config.bandwidth_hz = bandwidth_hz;
     config.radio = radio;
-    // Bench override: two radios a few centimetres apart need far less than the default.
     if let Ok(dbm) = std::env::var("SIGNALMAN_TX_POWER_DBM") {
         config.tx_power_dbm = dbm.trim().parse()?;
     }
-    // Network stamps follow stock RNS 1.6.2 unless the operator names another release.
     if let Ok(version) = std::env::var("SIGNALMAN_STAMP_POLICY") {
         config.network_stamps = retinue::network_stamp::NetworkStampPolicy::for_rns(&version)
             .ok_or_else(|| {
                 format!("SIGNALMAN_STAMP_POLICY={version}: want 1.6.0, 1.6.1 or 1.6.2")
             })?;
     }
-    // Keeps the mined destination stamp, so a restart announces without mining again.
     config.stamp_storage = std::env::var_os("SIGNALMAN_STAMP_STORAGE").map(Into::into);
     let mut station = Station::open(config).await?;
 
@@ -109,8 +86,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("you are {}  ({name})", station.address());
     println!("commands: /peers  /to <prefix>  /who  /announce  /quit");
 
-    // Blocking stdin on its own thread, so the runtime keeps driving the radio while a person
-    // thinks about what to type.
     let (lines_tx, mut lines) = tokio::sync::mpsc::unbounded_channel::<String>();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
@@ -158,9 +133,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         println!("who? /to <prefix>");
                     }
                     Command::To(prefix) => {
-                        // Remembered whether or not they are in range yet: knowing an address
-                        // before hearing its owner is the ordinary case. The send resolves it
-                        // when they actually announce.
                         recipient = Some(prefix.to_string());
                         match station.find(prefix) {
                             Some(peer) => println!("talking to {}", peer.destination),
@@ -173,8 +145,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     Command::Say(text) => match recipient.clone() {
                         None => println!("pick someone first: /peers then /to <prefix>"),
                         Some(prefix) => {
-                            // One failed delivery is a message the operator should see, not
-                            // the end of the station.
                             match station.send_text(&prefix, text, SEND_PATIENCE).await {
                                 Ok(sent) => println!("{}", report(&sent, &prefix)),
                                 Err(error) => println!("(not delivered: {error})"),
@@ -187,9 +157,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    // Stdin ending is not the radio ending. A person who closes the terminal, or a script that
-    // pipes a few commands and stops, should leave a station that still announces, still
-    // receives, and still prints what arrives. Only /quit and Ctrl-C stop it.
     println!("(no more input; still listening, Ctrl-C to stop)");
     loop {
         tokio::select! {

@@ -1,14 +1,8 @@
-//! An `embedded-graphics` draw target that stores browser-ready RGBA bytes.
-//!
-//! Generic over any color convertible to `Rgb888`. No radio-face types and no
-//! wasm dependencies, so this module can move to its own crate unchanged.
-
 use alloc::{vec, vec::Vec};
 use core::{convert::Infallible, marker::PhantomData};
 
 use embedded_graphics::{pixelcolor::Rgb888, prelude::*, primitives::Rectangle};
 
-/// Row-major RGBA8 pixels, opaque, ready for a canvas `ImageData`.
 pub struct RgbaFramebuffer<C> {
     size: Size,
     rgba: Vec<u8>,
@@ -16,7 +10,6 @@ pub struct RgbaFramebuffer<C> {
 }
 
 impl<C> RgbaFramebuffer<C> {
-    /// An opaque black buffer.
     pub fn new(size: Size) -> Self {
         let mut rgba = vec![0; size.width as usize * size.height as usize * 4];
         for pixel in rgba.as_chunks_mut::<4>().0 {
@@ -45,7 +38,6 @@ impl<C> RgbaFramebuffer<C> {
         self.rgba
     }
 
-    /// RGB8 without alpha, for encoders that want opaque rows.
     pub fn to_rgb(&self) -> Vec<u8> {
         self.rgba
             .as_chunks::<4>()
@@ -77,7 +69,6 @@ impl<C> RgbaFramebuffer<C> {
         self.rgba[index + 2] = color.b();
     }
 
-    /// Encodes the buffer as an 8-bit RGB PNG.
     #[cfg(feature = "png")]
     pub fn write_png<W: std::io::Write>(&self, output: W) -> Result<(), png::EncodingError> {
         let mut encoder = png::Encoder::new(output, self.size.width, self.size.height);

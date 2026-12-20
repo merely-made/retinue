@@ -1,20 +1,13 @@
-//! SAM reply lines: `TOPIC OP KEY=VALUE ...`, where a value may be double-quoted with `\"`
-//! and `\\` escapes (SAMv3.2).
-
 use crate::{Error, Result};
 
-/// One parsed reply line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reply {
-    /// First word, e.g. `HELLO`, `SESSION`, `STREAM`.
     pub topic: String,
-    /// Second word, e.g. `REPLY`, `STATUS`.
     pub op: String,
     pairs: Vec<(String, Option<String>)>,
 }
 
 impl Reply {
-    /// Parse one line, without its newline.
     pub fn parse(line: &str) -> Result<Self> {
         let mut words = tokens(line)?.into_iter();
         let (Some(topic), Some(op)) = (words.next(), words.next()) else {
@@ -29,7 +22,6 @@ impl Reply {
         Ok(Self { topic, op, pairs })
     }
 
-    /// The value of `key`, if present with one.
     pub fn get(&self, key: &str) -> Option<&str> {
         self.pairs
             .iter()
@@ -37,7 +29,6 @@ impl Reply {
             .and_then(|(_, v)| v.as_deref())
     }
 
-    /// This reply if it is `topic op`, else a protocol error.
     pub(crate) fn expect(self, topic: &str, op: &str, line: &str) -> Result<Self> {
         if self.topic == topic && self.op == op {
             Ok(self)
@@ -46,7 +37,6 @@ impl Reply {
         }
     }
 
-    /// This reply if its `RESULT` is `OK`, else the refusal it carries.
     pub(crate) fn ok(self) -> Result<Self> {
         match self.get("RESULT") {
             Some("OK") => Ok(self),
@@ -62,7 +52,6 @@ impl Reply {
     }
 }
 
-/// Split on spaces outside double quotes, unquoting and unescaping quoted runs.
 fn tokens(line: &str) -> Result<Vec<String>> {
     let (mut out, mut cur) = (Vec::new(), String::new());
     let (mut quoted, mut escaped, mut started) = (false, false, false);

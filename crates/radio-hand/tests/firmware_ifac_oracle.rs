@@ -65,7 +65,6 @@ fn protected_ingress_refuses_wrong_credentials_plain_and_tampered_stock_frames()
         let logical = bytes(&case["logical_hex"]);
         assert_eq!(wrong.decode(&wire), Err(Error::BadIfac));
         assert_eq!(carrier.decode(&logical), Err(Error::BadIfac));
-        // Every byte is independently changed, including header, access code and payload.
         for offset in 0..wire.len() {
             let mut changed = wire.clone();
             changed[offset] ^= 1;
@@ -83,7 +82,6 @@ fn protected_ingress_refuses_wrong_credentials_plain_and_tampered_stock_frames()
 fn local_type2_growth_reserves_sixteen_bytes_before_final_carrier_admission() {
     let data = fixture();
     let carrier = protected(&data);
-    // These Type2 packets are local transformations, not stock Type2 captures.
     for case in &data["cases"].as_array().unwrap()[..2] {
         let logical = bytes(&case["logical_hex"]);
         let mut relayed = Packet::decode(&logical).unwrap();

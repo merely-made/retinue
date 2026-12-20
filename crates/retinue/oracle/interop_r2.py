@@ -1,15 +1,3 @@
-"""R2 gate: retinue path-request + address book against a transport-enabled RNS.
-
-RNS runs as a transport node hosting a target destination. retinue connects, announces
-itself, requests a path to the target, and resolves it once RNS relays the target's
-announce. Exercises retinue's path-request wire format and address-book ingestion against
-real RNS transport behaviour.
-
-Local gate. Same black-box discipline.
-
-Run from the oracle/ directory:  ./.venv/Scripts/python.exe -u interop_r2.py
-"""
-
 from __future__ import annotations
 
 import atexit
@@ -26,7 +14,7 @@ import RNS
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-TARGET_SEED = bytes([0x44] * 64)  # matches TARGET_SEED in the Rust example
+TARGET_SEED = bytes([0x44] * 64)
 
 
 def main() -> int:
@@ -56,7 +44,6 @@ def main() -> int:
         proc.kill(); return 1
 
     cfg = Path(tempfile.mkdtemp(prefix="retinue-r2-"))
-    # enable_transport = Yes makes this a transport node that answers path requests.
     (cfg / "config").write_text(
         "[reticulum]\n  enable_transport = Yes\n  share_instance = No\n"
         "  panic_on_interface_error = No\n\n[logging]\n  loglevel = 4\n\n[interfaces]\n"
@@ -67,14 +54,11 @@ def main() -> int:
     RNS.Reticulum(configdir=str(cfg))
     exit_code = 1
     try:
-        # Host the target destination this transport node knows about.
         target_identity = RNS.Identity.from_bytes(TARGET_SEED)
         target = RNS.Destination(target_identity, RNS.Destination.IN, RNS.Destination.SINGLE,
                                  "retinue", "target")
         print(f"RNS transport node hosting target {target.hash.hex()}")
 
-        # Announce the target periodically; the transport node also answers path requests
-        # for it. Either way retinue should ingest the announce and resolve the target.
         def announcer():
             for _ in range(12):
                 target.announce()

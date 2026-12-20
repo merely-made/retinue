@@ -1,30 +1,18 @@
-# Build the firmware images a package index templates and stage a verified catalog.
-#
-# protocol_parity D4: the repository keeps package templates, never built images.
-# This script builds each templated image from HEAD, then `linkboy stage-catalog`
-# completes every template with the image's length, digest, write layout and the
-# source revision, copies untemplated (third-party) packages as they are, and
-# verifies the whole staged catalog. Nothing is downloaded.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
     [string]$Index,
 
-    # The stage's firmware root; the catalog lands in its packages directory.
     [Parameter(Mandatory = $true)]
     [string]$Destination,
 
     [Parameter(Mandatory = $true)]
     [string]$LinkboyBinary,
 
-    # Needed only when the index templates the Heltec V4 package.
     [string]$Espflash,
 
-    # Build from a tree with uncommitted changes; the manifest still names HEAD.
     [switch]$AllowDirty,
 
-    # Pass --ignore-rust-version to the ESP build when the installed esp toolchain
-    # is older than the workspace's declared rust-version.
     [switch]$IgnoreRustVersion
 )
 
@@ -41,8 +29,6 @@ function Invoke-Checked {
     }
 }
 
-# Build one V4 image and return its stage-catalog arguments. Both V4 builds write the same
-# ELF path and stage-catalog reads payloads last, so each ELF is copied into the scratch.
 function Build-V4Image {
     param([string]$PackageId, [string]$Name, [string[]]$BuildFlags)
     if (-not $Espflash) { throw 'The V4 package needs -Espflash to report its write size.' }
@@ -50,19 +36,16 @@ function Build-V4Image {
     if ($espflashVersion -notmatch '\b4\.5\.0\b') {
         throw "The V4 template names espflash 4.5.0; found $espflashVersion"
     }
-    # The app descriptor records its build time; the commit time makes it repeat.
     $env:SOURCE_DATE_EPOCH = $commitTime
     $build = @('+esp', 'build', '-p', 'tulle-heltec-v4-phy', '--release',
         '--target', 'xtensa-esp32s3-none-elf') + $BuildFlags
     if ($IgnoreRustVersion) { $build += '--ignore-rust-version' }
-    # Out-Host keeps tool output out of this function's return value.
     Invoke-Checked 'cargo' $build | Out-Host
     Remove-Item Env:SOURCE_DATE_EPOCH
     $elf = Join-Path $work "$Name.elf"
     Copy-Item -LiteralPath (Join-Path $targetDir 'xtensa-esp32s3-none-elf\release\tulle-heltec-v4-phy') -Destination $elf
     $image = Join-Path $work "$Name.app.bin"
     Invoke-Checked $Espflash @('save-image', '--chip', 'esp32s3', $elf, $image) | Out-Host
-    # espflash writes the application at 0x10000, after bootloader and partition table.
     $writeBytes = 0x10000 + (Get-Item -LiteralPath $image).Length
     return @('--payload', $PackageId, $elf, '--write-bytes', $PackageId, "$writeBytes")
 }
@@ -100,8 +83,6 @@ try {
             'heltec-v4-current' {
                 $stageArgs += Build-V4Image 'retinue.heltec-v4' 'tulle-heltec-v4-phy' @('-Zbuild-std=core')
             }
-            # The node build (wall_node_management D10). The template schema has no build
-            # field, so the features are keyed on the package here.
             'heltec-v4-node' {
                 $stageArgs += Build-V4Image 'retinue.heltec-v4-node' 'tulle-heltec-v4-phy-node' @(
                     '-Zbuild-std=core,alloc', '--features', 'node')

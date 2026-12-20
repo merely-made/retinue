@@ -1,4 +1,12 @@
-"""Capture a Meshtastic-compatible device's config stream, black-box.
+import argparse
+import datetime
+import hashlib
+import json
+import time
+from pathlib import Path
+import serial
+
+CLI_DESCRIPTION = """Capture a Meshtastic-compatible device's config stream, black-box.
 
 Sends want_config (field 3 of the request message, discovered empirically by probing which
 field number triggers a response — no schema was read) framed in the publicly documented
@@ -8,15 +16,8 @@ application meanings are not asserted here.
 
 Usage: python capture_config.py COM7 [output.json] [label]
 """
-import argparse
-import datetime
-import hashlib
-import json
-import time
-from pathlib import Path
-import serial
 
-parser = argparse.ArgumentParser(description=__doc__)
+parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
 parser.add_argument("port", nargs="?", default="COM7")
 parser.add_argument("output", nargs="?", type=Path,
                     default=Path(__file__).parent.parent / "tests" / "fixtures" / "meshtastic_config.json")
@@ -35,7 +36,7 @@ if args.producer_evidence:
         "evidence": str(args.producer_evidence),
         "evidence_sha256": hashlib.sha256(args.producer_evidence.read_bytes()).hexdigest(),
     }
-WANT_CONFIG_FIELD = 3  # discovered by empirical probe, not read from any schema
+WANT_CONFIG_FIELD = 3
 
 if OUTPUT.exists():
     raise SystemExit(f"refusing to overwrite existing capture: {OUTPUT}")

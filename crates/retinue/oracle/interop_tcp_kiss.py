@@ -1,13 +1,3 @@
-"""Does a retinue KISS listener carry a stock `kiss_framing = yes` TCP client (C5)?
-
-`tcp_kiss_peer` listens with KISS framing; a stock TCPClientInterface dials it with
-`kiss_framing = yes` (`TCPInterface.py` 55-67, 322-388). Announces must go both ways
-(stock has_path to retinue, retinue learns stock's destination), a stock link must go
-ACTIVE and get a 431-byte packet (the link MDU, a full 500-byte packet) proved, and stock
-must send no tunnel synthesis on a KISS client (`TCPInterface.py` 178-179).
-
-Run from the oracle/ directory:  ./.venv/bin/python -u interop_tcp_kiss.py
-"""
 from __future__ import annotations
 
 import shutil

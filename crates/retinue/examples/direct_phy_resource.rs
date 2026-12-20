@@ -1,15 +1,3 @@
-//! Bidirectional Retinue Resource acceptance across two Tulle direct-PHY radios.
-//!
-//! The first link publishes from the initiating endpoint and fetches on the
-//! accepting endpoint. The second link exercises the complementary endpoint
-//! wrapper: the initiator fetches while the accepting endpoint publishes.
-//! Supplying a network name and passphrase after the timeout argument applies
-//! an eight-byte IFAC and subtracts it from the negotiated logical MTU.
-//! `RETINUE_DIRECT_PHY_PREFLIGHT_SECS` and `RETINUE_DIRECT_PHY_POSTFLIGHT_SECS`
-//! keep both serial handles open around RF for physical state observations.
-//! `RETINUE_DIRECT_PHY_CLIENT_DTR=false` keeps DTR deasserted for a native-USB
-//! client such as the V4 while the nRF CDC server retains the default.
-
 #[path = "support/stock.rs"]
 mod stock;
 

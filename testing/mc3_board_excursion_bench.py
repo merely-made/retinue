@@ -1,4 +1,3 @@
-"""Guarded V4 board-timed PHY excursion proof; restores both runtime profiles."""
 from __future__ import annotations
 import argparse
 import hashlib
@@ -11,6 +10,8 @@ import time
 from serial.tools.list_ports import comports
 from mc3_personality_bench import BenchPort, EXPECTED, snapshot, restore_and_check
 from o3_usb_bench import collect_events, tx, utc_now
+
+CLI_DESCRIPTION = """Guarded V4 board-timed PHY excursion proof; restores both runtime profiles."""
 
 
 def excursion_event(port, timeout=3):
@@ -55,7 +56,7 @@ def receive_exact(port, payload):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__)
+    ap = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     ap.add_argument("--output", type=Path, required=True)
     ap.add_argument("--baseline-receipt", type=Path, required=True)
     ap.add_argument("--fresh-dut-baseline", action="store_true")
@@ -90,7 +91,6 @@ def main():
         away = bytearray(home)
         away[13] = 0x12
         away[0] = 0x06
-        # Invalid duration must fail without taking the radio away.
         dut.write(away + struct.pack("<Q", 60_001))
         refused = excursion_event(dut)
         assert refused["status"] == 2, refused
@@ -102,7 +102,6 @@ def main():
         accepted = excursion_event(dut)
         assert accepted["status"] == 0, accepted
         report["events"].append({"kind": "accepted", **accepted})
-        # Deliberately issue neither host commands nor reads during this interval.
         silence = time.monotonic()
         time.sleep(3.5)
         report["events"].append({"kind": "host_silence", "duration_ms": (time.monotonic()-silence)*1000})

@@ -1,23 +1,3 @@
-"""Do two stock RNS peers keep a working link MTU through a retinue transport node?
-
-Topology:  RNS initiator  <->  retinue transport node (routing)  <->  RNS responder
-
-Both RNS peers use TCP with link MTU discovery on, so the initiator signals its interface's
-hardware MTU in the link request, and each transport hop clamps that signal to what it can
-carry (Transport.py 2063-2088). The retinue node's TCP interfaces autoconfigure 16384 bytes.
-A relay that forwarded a larger signal unchanged let the peers agree on frames it then
-refused, so the link came up and every large frame died.
-
-Cases, each linking the two RNS peers through the retinue node and sending a resource
-larger than 64 KiB, passing only if both ends hold the expected MTU and the transfer
-completes intact:
-  * tcp:   stock TCP interfaces (16384), so 16384 end to end;
-  * clamp: both peers set fixed_mtu = 65536, so only retinue's clamp keeps the link at 16384.
-It also exercises the relay's bridge validation: the proof must pass the relay's signature
-check before any link traffic is carried.
-
-Run from the oracle/ directory:  python -u interop_transit_mtu.py
-"""
 from __future__ import annotations
 import atexit, hashlib, os, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
@@ -47,7 +27,6 @@ def rns_config(prefix: str) -> Path:
 
 
 def responder() -> int:
-    """The far RNS peer: announce until linked, accept one resource, report it."""
     RNS.Reticulum(configdir=str(rns_config("retinue-transit-resp-")))
     identity = RNS.Identity()
     dest = RNS.Destination(identity, RNS.Destination.IN, RNS.Destination.SINGLE, APP, ASPECT)

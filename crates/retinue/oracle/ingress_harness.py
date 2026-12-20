@@ -1,10 +1,3 @@
-"""Shared plumbing for the announce-ingress gates.
-
-Each stock RNS node runs in its own child process (RNS state is process-global), started as
-`python -u ingress_harness.py --node CONFIG_DIR` and driven with one JSON command per stdin
-line; it answers `REPLY <json>`. The Retinue side is the `ingress_probe` example, which
-the first `Retinue` builds under CARGO_TARGET_DIR.
-"""
 from __future__ import annotations
 
 import atexit
@@ -50,7 +43,6 @@ def wait_until(predicate, timeout: float, step: float = 0.1):
 
 
 class Child:
-    """A line-oriented child process with captured, echoed output."""
 
     def __init__(self, argv: list[str], label: str, env: dict | None = None) -> None:
         self.label = label
@@ -82,7 +74,6 @@ class Child:
         return [m for m in (re.fullmatch(pattern, line) for line in lines) if m]
 
     def first_seen(self, pattern: str) -> float | None:
-        """When a line matching `pattern` first arrived, on the monotonic clock."""
         with self.lock:
             rows = list(zip(self.stamps, self.lines))
         return next((at for at, line in rows if re.fullmatch(pattern, line)), None)
@@ -107,7 +98,6 @@ class Child:
 
 
 class Retinue(Child):
-    """The ingress_probe example."""
 
     def __init__(self, env: dict) -> None:
         global _built
@@ -137,7 +127,6 @@ class Retinue(Child):
         return None if not m or m[0].group(1) == "none" else (int(m[0].group(1)), int(m[0].group(2)))
 
     def counters(self) -> dict[int, tuple[int, int, int, int]]:
-        """Per interface id: (observed, held, released, held_dropped)."""
         start = self.mark()
         self.send("counters")
         self.wait_for(r"ROUTING .*", 5, start)
@@ -145,13 +134,11 @@ class Retinue(Child):
         return {int(m.group(1)): tuple(int(m.group(i)) for i in range(2, 6)) for m in rows}
 
     def announces(self) -> list[tuple[str, int, int, int]]:
-        """(dest, iface, hops, released) for every published announce, in order."""
         return [(m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4)))
                 for m in self.matches(r"ANNOUNCE ([0-9a-f]{32}) (\d+) (\d+) (\d+)")]
 
 
 def tcp(kind: str, name: str, port: int, **options) -> str:
-    """One [[interface]] section: kind is 'server' or 'client'."""
     lines = [f"  [[{name}]]", "    enabled = yes"]
     if kind == "server":
         lines += ["    type = TCPServerInterface", "    listen_ip = 127.0.0.1", f"    listen_port = {port}"]
@@ -162,7 +149,6 @@ def tcp(kind: str, name: str, port: int, **options) -> str:
 
 
 class Stock(Child):
-    """A stock RNS node in a child process."""
 
     def __init__(self, label: str, transport: bool, interfaces: str) -> None:
         self.config = Path(tempfile.mkdtemp(prefix=f"retinue-ingress-{label}-"))
@@ -195,7 +181,6 @@ atexit.register(kill_all)
 
 
 def node_main(config_dir: str) -> None:
-    """The child side of Stock: RNS plus stdin commands, with stock-state taps."""
     import RNS
 
     require_rns(RNS.__version__)
@@ -280,7 +265,7 @@ def node_main(config_dir: str) -> None:
     for line in sys.stdin:
         try:
             result = handle(json.loads(line))
-        except Exception as e:  # report, keep serving
+        except Exception as e:
             result = {"error": repr(e)}
         print("REPLY " + json.dumps(result), flush=True)
     RNS.exit(0)

@@ -1,4 +1,3 @@
-"""Stock TCP deposit and mixed-backend propagation fetch on the Windows bench."""
 import argparse
 import contextlib
 import hashlib
@@ -16,9 +15,11 @@ import time
 import LXMF
 import RNS
 
+CLI_DESCRIPTION = """Stock TCP deposit and mixed-backend propagation fetch on the Windows bench."""
+
 
 def arguments():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("--node", nargs="+", choices=["outrider", "ratspeak"],
                         default=["outrider", "ratspeak"])
     parser.add_argument("--carrier", nargs="+", choices=["tcp", "raw", "paired"], default=["tcp"])
@@ -69,7 +70,6 @@ class Bench:
 
     def start(self, name, command, env=None):
         log = self.stack.enter_context((self.root / f"{name}.log").open("wb"))
-        # An operator's example overrides must not add another carrier or restore a store.
         clean = {k: v for k, v in os.environ.items() if not k.startswith(("OUTRIDER_", "RETINUE_ADDR"))}
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT,
                                    env=clean | (env or {}), creationflags=subprocess.CREATE_NO_WINDOW)
@@ -185,8 +185,6 @@ def exercise(bench, node, carrier, receipt):
         bench.wait("recipient route", lambda: f"FETCH_READY {node_hash.hex()}" in bench.log("recipient"), 85)
         router.announce(source.hash)
         if radio:
-            # The sender announce must cross the half-duplex pair before link setup.
-            # Wait for a gap in bridge writes, restarting the quiet period on traffic.
             paths = [bench.root / f"{side}-radio.log" for side in ("relay", "recipient")]
             sizes = None
             last_write = time.monotonic()
@@ -203,8 +201,6 @@ def exercise(bench, node, carrier, receipt):
             time.sleep(2)
         recipient.stdin.write(b"fetch\n")
         recipient.stdin.flush()
-        # A one-shot receiver closes its bridge as soon as it exits. Read its
-        # own outcome first so a clean bridge EOF cannot hide a fetch failure.
         if recipient.wait(timeout=155) != 0:
             raise RuntimeError(bench.log("recipient").splitlines()[-1])
         lines = bench.log("recipient").splitlines()
@@ -264,7 +260,6 @@ def main():
     args = arguments()
     if "MIXED_FETCH_WORKER" in os.environ:
         root, node, carrier = json.loads(os.environ["MIXED_FETCH_WORKER"])
-        # RNS owns daemon threads and Windows DB handles until interpreter exit.
         os._exit(trial(args, Path(root), node, carrier))
     required = [args.bin_dir / "signalman.exe", args.lxmd]
     for binary in ("stock_propagation_server", "stock_propagation_fetch_receive"):

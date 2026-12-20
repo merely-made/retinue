@@ -1,19 +1,3 @@
-"""Ingress burst gate: per-interface holds, fewest-hops release, a quiet neighbour.
-
-Topology: a stock flooder announces 60 unknown destinations at 20 Hz, alternately straight
-into a stock transport hub and through a second stock transport behind it, so they reach the
-hub's clients at 1 and 2 hops. Both transports run with ingress control off so they pass the
-burst on. Retinue and a stock observer sit in the same spot, as clients of the hub, with the
-same shortened burst timings. The observer also connects to Retinue's listener, a second
-Retinue interface, and announces there during the burst.
-
-Pass when Retinue holds part of the burst, learns every destination, releases a fewest-hops
-entry first (`Interface.py` 278-297), and learns the quiet neighbour promptly; and when the
-stock observer's own interface stats show it held or burst on the same traffic.
-
-Build: cargo build -p retinue --examples --all-features
-Run:   python -u interop_ingress_burst.py   (CARGO_TARGET_DIR as for the build)
-"""
 from __future__ import annotations
 
 import time
@@ -22,7 +6,6 @@ from ingress_harness import Retinue, Stock, free_port, kill_all, tcp, verdict, w
 
 TITLE = "INGRESS BURST INTEROP"
 FLOOD = 60
-# ic_burst_hold, ic_burst_penalty and ic_held_release_interval, on both sides.
 HOLD_S, PENALTY_S, RELEASE_S = 3, 3, 0.5
 
 
@@ -52,7 +35,7 @@ def main() -> int:
             quiet_at = time.monotonic()
             observer.call("announce", index=0, iface="quiet")
         time.sleep(max(0.0, started + (index + 1) / 20 - time.monotonic()))
-    for _ in range(30):  # the observer's view while the burst lands
+    for _ in range(30):
         stats = next(s for s in observer.call("stats") if s["short_name"] == "hub")
         peak["held"] = max(peak["held"], stats["held_announces"])
         peak["burst"] |= bool(stats["burst_active"])
@@ -64,7 +47,6 @@ def main() -> int:
     quiet_seen = [a for a in announces if a[0] == quiet]
     quiet_learned_at = retinue.first_seen(rf"ANNOUNCE {quiet} .*")
     quiet_lag = quiet_learned_at - quiet_at if quiet_learned_at and quiet_at else None
-    # A release is the announce published as its interface's release count moved.
     released, count = [], 0
     for a in announces:
         if a[1] == wire and a[3] != count:

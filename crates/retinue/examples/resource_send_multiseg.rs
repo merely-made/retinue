@@ -1,7 +1,3 @@
-//! retinue sends a multi-megabyte resource to RNS as several segments (each ~1 MB), with
-//! per-segment windowed transfer + HMU + proof. Verifies each segment's returned proof.
-//! Driven by `oracle/interop_send_multiseg.py`.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -35,7 +31,6 @@ async fn send(i: &mut TcpInterface, p: &Packet) {
     i.send(p).await.expect("send");
 }
 
-/// Drive one segment to completion: advertise, serve requests + HMU, verify the proof.
 async fn send_segment(
     iface: &mut TcpInterface,
     link: &Link,
@@ -134,13 +129,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut ivc = 100u64;
     let mut all_ok = true;
-    // The whole-resource identity is the FIRST segment's hash, shared across all segments so
-    // RNS groups them into one resource. Taken from the first segment as built: a random
-    // hash re-drawn on a map-hash collision changes it.
     let mut original_hash = None;
 
     for (idx, chunk) in data.chunks(MAX_SEGMENT_SIZE).enumerate() {
-        // Fresh random hash per segment.
         let rh = [(idx as u8).wrapping_add(1), 0x5A, 0x12, 0x34];
         ivc += 1;
         let token = link.seal(&resource::content(chunk, &rh), &iv(ivc));

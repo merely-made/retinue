@@ -1,6 +1,3 @@
-//! truchman against a scripted SAM bridge: each command line gets a canned answer, and a
-//! connection can then turn into an echoing data stream.
-
 use std::io;
 use std::sync::{Arc, Mutex};
 
@@ -18,8 +15,6 @@ enum Act {
 
 type Script = Arc<dyn Fn(&str) -> Vec<Act> + Send + Sync>;
 
-/// A bridge answering every `HELLO` with 3.1 and every other line by `script`. The lines it
-/// received, `HELLO` excluded, land in the returned log.
 async fn fake(
     script: impl Fn(&str) -> Vec<Act> + Send + Sync + 'static,
 ) -> (Bridge, Arc<Mutex<Vec<String>>>) {
@@ -73,7 +68,6 @@ async fn fake(
     (Bridge::new(addr), log)
 }
 
-/// Destination and private-key base64 for a destination with a 4-byte key certificate.
 fn keypair(seed: u8) -> (String, String) {
     let mut public: Vec<u8> = (0..384).map(|i| (i as u8).wrapping_mul(seed)).collect();
     public.extend([5, 0, 4, 0, 7, 0, 4]);
@@ -102,7 +96,6 @@ async fn generates_destinations_and_resolves_names() {
     assert_eq!(key.destination(), &dest);
     assert_eq!(key.expose_base64(), private);
     assert_eq!(bridge.resolve("peer.i2p").await.unwrap(), dest);
-    // A base64 destination needs no lookup.
     assert_eq!(bridge.resolve(&public).await.unwrap(), dest);
     let missing = bridge.lookup("nobody.i2p").await.unwrap_err();
     assert_eq!(missing.result(), Some("KEY_NOT_FOUND"));
@@ -119,7 +112,6 @@ async fn a_transient_session_connects_and_keeps_bytes_sent_with_the_status() {
                 "SESSION STATUS RESULT=OK DESTINATION={s}"
             ))]
         } else if line.starts_with("STREAM CONNECT") {
-            // Data arriving in the same segment as the status must not be lost.
             vec![
                 Act::Raw(b"STREAM STATUS RESULT=OK\nearly".to_vec()),
                 Act::Echo,
@@ -270,7 +262,6 @@ async fn the_session_answers_pings_and_notices_the_bridge_closing() {
                 Act::Line("PING 42".into()),
             ]
         } else {
-            // The PONG: now drop the session.
             vec![Act::Close]
         }
     })
@@ -316,7 +307,6 @@ async fn values_that_would_break_the_line_never_reach_the_bridge() {
     );
     assert!(bridge.lookup("x.i2p NAME=y").await.is_err());
     assert!(log.lock().unwrap().is_empty());
-    // Positive control: a clean command on the same bridge does reach it.
     let _ = bridge.lookup("x.i2p").await;
     assert_eq!(*log.lock().unwrap(), ["NAMING LOOKUP NAME=x.i2p"]);
 }
@@ -324,8 +314,6 @@ async fn values_that_would_break_the_line_never_reach_the_bridge() {
 #[tokio::test]
 async fn a_session_looks_names_up_on_its_own_connection() {
     let (public, private) = keypair(15);
-    // A bridge that accepts exactly one connection, the session's, then stops listening:
-    // a lookup that opened a fresh connection would be refused, not answered.
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let bridge = Bridge::new(listener.local_addr().unwrap());
     let (p, s) = (public.clone(), private.clone());
@@ -376,8 +364,6 @@ async fn a_session_looks_names_up_on_its_own_connection() {
     let missing = session.lookup("gone.b32.i2p").await.unwrap_err();
     assert_eq!(missing.result(), Some("KEY_NOT_FOUND"));
     assert!(session.lookup("a b").await.is_err());
-    // Positive control: a fresh-connection lookup on the same bridge is refused, so the
-    // answers above can only have come over the session's connection.
     assert!(matches!(
         bridge.lookup("peer.b32.i2p").await,
         Err(Error::Io(_))
@@ -394,7 +380,6 @@ async fn a_lookup_fails_cleanly_once_the_session_is_gone() {
                 "SESSION STATUS RESULT=OK DESTINATION={private}"
             ))]
         } else {
-            // The lookup: drop the session instead of answering.
             vec![Act::Close]
         }
     })

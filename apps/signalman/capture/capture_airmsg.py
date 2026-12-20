@@ -1,13 +1,3 @@
-"""Capture live over-the-air packets a Meshtastic-compatible node receives, black-box.
-
-The observer node (OBS_PORT) is opened over USB; we send want_config (field 3, found
-empirically) to start a client session, drain the config dump, then listen while a SECOND
-node nearby transmits over the air. Received over-the-air packets are streamed to us as
-FromRadio frames of a variant distinct from the config sections. We save them raw and record
-their structure; meanings are not asserted here.
-
-Usage: python capture_airmsg.py COM7 [seconds]
-"""
 import json, sys, time
 from pathlib import Path
 import serial
@@ -49,7 +39,6 @@ s.reset_input_buffer()
 s.write(frame(varint((3 << 3) | 0) + varint(0x11223344)))
 s.flush()
 
-# Phase 1: drain the config dump.
 buf = bytearray()
 last = time.time()
 while time.time() - last < 1.5:
@@ -60,7 +49,6 @@ while time.time() - last < 1.5:
 config_frames = deframe(buf)
 print(f"config dump: {len(config_frames)} frames; now listening {SECS}s for over-the-air packets...")
 
-# Phase 2: live listen for received over-the-air packets.
 live = bytearray()
 t0 = time.time()
 last_report = 0

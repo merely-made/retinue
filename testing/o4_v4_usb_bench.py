@@ -1,4 +1,3 @@
-"""Bounded active-radio USB observation receipt for an already-flashed V4."""
 from __future__ import annotations
 
 import argparse
@@ -15,6 +14,8 @@ from o3_usb_bench import (
     Port, collect_events, discovery, drain, observation_request, request_cursor, request_profile,
     tx, utc_now,
 )
+
+CLI_DESCRIPTION = """Bounded active-radio USB observation receipt for an already-flashed V4."""
 
 V4_SERIAL = "44:1B:F6:6A:FA:64"
 T114_SERIAL = "TULLE-T114-01"
@@ -33,7 +34,7 @@ def cursor_with_rx(port: Port, request_id: int, boot_id: int, after: int) -> tup
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("--v4", default="COM7")
     parser.add_argument("--t114", default="COM10")
     parser.add_argument("--output", type=Path, required=True)
@@ -108,8 +109,6 @@ def main() -> int:
             ordinary_rx.extend(seen)
             request_id += 1
             overlap_reads += 1
-            # Host workload pacing only: keep collection present across the RF sequence.
-            # Device timing conclusions use neither this sleep nor host wall-clock deltas.
             time.sleep(0.25)
         budget_exhausted = worker.is_alive() and overlap_reads == 64
         worker.join(40)

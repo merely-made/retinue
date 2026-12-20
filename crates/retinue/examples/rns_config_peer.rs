@@ -1,9 +1,3 @@
-//! Retinue half of `oracle/interop_rns_config.py`: attach the interfaces an RNS config file
-//! describes, then announce `retinue.rns-config` until stock links to it.
-//!
-//! `rns_config_peer CONFIG`: prints `ATTACHED <name>` per enabled section, `DEST <hash>`,
-//! `LINK <id>` once a link is up, and `HOLD_END` when stock closes it.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -24,7 +18,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         PrivateIdentity::from_secret_bytes(&[0x5c; 64]),
         stock::stock_policy(),
     ));
-    // Hold listeners and UDP handles for the life of the run.
     let mut attached = Vec::new();
     for section in config.interfaces {
         let section = section?;

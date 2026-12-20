@@ -1,7 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-//! Real control runtime and A/B codec; simulated quiet owner and configuration applier.
-
 use std::{
     convert::Infallible,
     fs::{self, File, OpenOptions},
@@ -19,7 +15,6 @@ use serde::Serialize;
 pub const NODE: NodeId = NodeId([0x10; 16]);
 const PAGE: usize = 4096;
 
-/// Public test fixture only. Never use this key or the semantic key for commissioning.
 pub fn owner() -> PrivateIdentity {
     PrivateIdentity::from_secret_bytes(&[0x30; 64])
 }
@@ -218,8 +213,6 @@ pub struct Board {
 impl Board {
     pub async fn open(directory: &Path) -> Result<Self> {
         let mut board = Self {
-            // SAFETY: a fresh host process models a reset before any simulated radio work.
-            // This is not a claim about a physical hardware reset or quiet-window behavior.
             runtime: unsafe {
                 ControlRuntime::new_after_hardware_reset(
                     NODE,

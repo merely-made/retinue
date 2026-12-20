@@ -1,8 +1,3 @@
-//! Read-only management facts for one Postilion station.
-//!
-//! This module retains observations and classifies only application data that Outrider can
-//! decode. Product roles, staleness policy, and graph identities belong to the host.
-
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -19,10 +14,8 @@ use retinue::identity::Identity;
 
 use crate::{Peer, StationRadioConfig};
 
-/// Ordinary host default. Callers own this policy through [`crate::StationConfig`].
 pub const DEFAULT_ANNOUNCE_HISTORY_BOUND: usize = 256;
 
-/// Application data classification backed by a successful Outrider decode.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AnnounceKind {
     Delivery(DeliveryAnnounce),
@@ -30,7 +23,6 @@ pub enum AnnounceKind {
     Unknown,
 }
 
-/// One announce observation aged against the snapshot's single capture instant.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AnnounceObservation {
     pub fact: AnnounceFact,
@@ -38,7 +30,6 @@ pub struct AnnounceObservation {
     pub age: Duration,
 }
 
-/// Public, non-secret station facts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StationFact {
     pub identity: Identity,
@@ -47,14 +38,12 @@ pub struct StationFact {
     pub radio: StationRadioConfig,
 }
 
-/// Per-interface ingress accounting in the same deterministic order as `interfaces`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InterfaceAnnounceCounters {
     pub interface: InterfaceId,
     pub counters: AnnounceIngressCounters,
 }
 
-/// Point-in-time endpoint counters. These are observations, not delivery receipts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ManagementCounters {
     pub routing: RoutingCounters,
@@ -63,7 +52,6 @@ pub struct ManagementCounters {
     pub announce_ingress: Vec<InterfaceAnnounceCounters>,
 }
 
-/// One bounded, deterministic management read model.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ManagementSnapshot {
     pub generation: ManagementGeneration,
@@ -76,13 +64,10 @@ pub struct ManagementSnapshot {
     pub counters: ManagementCounters,
 }
 
-/// One ordered source revision. Endpoint topology and Postilion observation changes advance
-/// independently without being collapsed into a lossy hash.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ManagementGeneration {
     pub endpoint: u64,
     pub observations: u64,
-    /// Monotonic within one endpoint revision; resets only after `endpoint` advances.
     pub route_expirations: u64,
 }
 
@@ -155,7 +140,6 @@ impl StoredObservation {
     }
 }
 
-/// The synchronized host state shared by the announce task and snapshot callers.
 pub(crate) struct ManagementState {
     current: BTreeMap<AddressHash, StoredObservation>,
     history: VecDeque<StoredObservation>,
@@ -173,8 +157,6 @@ impl ManagementState {
         }
     }
 
-    /// Refresh current peer data and append the observation to bounded history. Returns
-    /// whether this destination was first seen, preserving `PeerAppeared` semantics.
     pub(crate) fn observe(&mut self, peer: Peer, observed_at: Instant) -> bool {
         let fresh = !self.current.contains_key(&peer.destination);
         let stored = StoredObservation {
@@ -219,8 +201,6 @@ impl ManagementState {
     }
 }
 
-/// Classify by the announced aspect first, as stock's handlers filter (`Handlers.py` 8-12):
-/// almost any app data reads as some delivery announce, a plain-text node name included.
 fn classify(fact: &AnnounceFact) -> AnnounceKind {
     let decoded = if fact.destination == delivery_destination(&fact.identity) {
         DeliveryAnnounce::decode(&fact.app_data)
@@ -326,7 +306,6 @@ mod tests {
             metadata: Vec::new(),
         };
         let encoded = propagation.encode().unwrap();
-        // Encoding adds the implementation name and version that LXMF 1.3.2 requires.
         let sent = PropagationAnnounce::decode(&encoded).unwrap();
         assert!(sent.names_implementation());
         assert_eq!(
@@ -353,8 +332,6 @@ mod tests {
         );
     }
 
-    /// NomadNet and other apps announce a plain UTF-8 name. Stock's delivery handler never
-    /// sees those, and neither does our delivery decoder.
     #[test]
     fn plain_text_from_another_aspect_is_not_a_delivery_peer() {
         let node = DestinationName::new("nomadnetwork", ["node"]);

@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! How often the station samples and records a board, and the one action
-//! that asks to change it.
-
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -15,19 +6,14 @@ use chirograph::{
     IntentReference,
 };
 
-/// The intent a viewer invokes to ask for another cadence.
 pub const CADENCE_INTENT: &str = "station.cadence.set";
-/// The payload schema that intent's form composes.
 pub const CADENCE_SCHEMA: &str = "station.cadence/v1";
-/// The form's one field.
 pub const CADENCE_FIELD: &str = "every";
 
-/// A collection interval in whole seconds, never zero.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Cadence(u32);
 
 impl Cadence {
-    /// `None` for zero.
     pub const fn from_secs(secs: u32) -> Option<Self> {
         if secs == 0 { None } else { Some(Self(secs)) }
     }
@@ -40,12 +26,10 @@ impl Cadence {
         Duration::from_secs(self.0 as u64)
     }
 
-    /// The exact value the form offers and a payload carries: `300s`.
     pub fn value(self) -> String {
         format!("{}s", self.0)
     }
 
-    /// Reads back a [`value`](Self::value); anything else is `None`.
     pub fn parse(value: &str) -> Option<Self> {
         let secs = value.strip_suffix('s')?;
         if secs.is_empty() || secs.starts_with('0') || !secs.bytes().all(|b| b.is_ascii_digit()) {
@@ -54,7 +38,6 @@ impl Cadence {
         Self::from_secs(secs.parse().ok()?)
     }
 
-    /// What a person reads: "Every 5 minutes".
     pub fn label(self) -> String {
         let (count, unit) = match self.0 {
             secs if secs % 3600 == 0 => (secs / 3600, "hour"),
@@ -96,8 +79,6 @@ pub(crate) fn action(choices: &[Cadence]) -> AdvertisedAction {
     }
 }
 
-/// The cadence a payload asks for, or why it is not one this station's form
-/// composes. The payload must be byte for byte what the form writes.
 pub(crate) fn requested(choices: &[Cadence], payload: &[u8]) -> Result<Cadence, String> {
     let mut values: BTreeMap<String, String> = chirograph::wire::decode(payload)
         .map_err(|error| format!("payload does not match {CADENCE_SCHEMA}: {error}"))?;

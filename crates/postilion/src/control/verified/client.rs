@@ -1,5 +1,3 @@
-//! The carrier-neutral signed control client and its receipts.
-
 use std::future::Future;
 use std::io;
 
@@ -16,17 +14,12 @@ use zeroize::{Zeroize, Zeroizing};
 
 use super::super::sign_request;
 
-/// Carrier-neutral exchange of one signed outer command for one WN0 response.
-///
-/// Implementations receive only the signed wire bytes. The signer stays with the
-/// [`ControlClient`] that built them.
 pub trait ControlExchange {
     type Error;
 
     fn exchange(&mut self, command: &[u8]) -> impl Future<Output = Result<Response, Self::Error>>;
 }
 
-/// Why a signed control exchange did not yield a usable answer.
 #[derive(Debug, thiserror::Error)]
 pub enum ControlClientError<E> {
     #[error("control carrier failure")]
@@ -51,31 +44,22 @@ pub enum ControlClientError<E> {
     StatusTransactionMismatch,
 }
 
-/// The controller-side facts every mutable request carries beside its outer counter.
-///
-/// `sequence` is this controller's monotonic mutation sequence, which the board binds to
-/// the semantic request so an evicted result can never make an old change executable
-/// again; `expected_generation` is the known-good generation the controller last read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Mutation {
     pub sequence: u64,
     pub expected_generation: ConfigGeneration,
 }
 
-/// The token a board mints at a provisional apply. It is zeroed when dropped, is not
-/// `Copy` or `Clone`, and its `Debug` shows nothing of it.
 #[derive(Default, PartialEq, Eq)]
 pub struct CommitToken(Zeroizing<[u8; COMMIT_TOKEN_LEN]>);
 
 impl CommitToken {
-    /// Moves the token out of `source`, zeroing it there.
     pub fn take_from(source: &mut [u8; COMMIT_TOKEN_LEN]) -> Self {
         let token = Self(Zeroizing::new(*source));
         source.zeroize();
         token
     }
 
-    /// The token's bytes, for building the commit.
     pub fn expose(&self) -> &[u8; COMMIT_TOKEN_LEN] {
         &self.0
     }
@@ -87,7 +71,6 @@ impl std::fmt::Debug for CommitToken {
     }
 }
 
-/// The board's answer to a provisional apply: what a commit must name.
 #[derive(PartialEq, Eq)]
 pub struct ProvisionalReceipt {
     pub transaction: TransactionId,
@@ -111,7 +94,6 @@ impl std::fmt::Debug for ProvisionalReceipt {
     }
 }
 
-/// The board's answer to a commit or revert: the generation now known-good.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AppliedReceipt {
     pub transaction: TransactionId,
@@ -119,7 +101,6 @@ pub struct AppliedReceipt {
     pub known_good_generation: ConfigGeneration,
 }
 
-/// A verified controller's view of one node's public control status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VerifiedStatus {
     pub transaction: TransactionId,
@@ -128,7 +109,6 @@ pub struct VerifiedStatus {
     pub status: ControlStatusV1,
 }
 
-/// The carrier-neutral controller. It owns the signer borrow and the node it addresses.
 pub struct ControlClient<'a, C> {
     carrier: C,
     signer: &'a PrivateIdentity,
@@ -148,7 +128,6 @@ impl<'a, C> ControlClient<'a, C> {
         self.carrier
     }
 
-    /// The carrier, between signed exchanges, for the unsigned diagnostics it also carries.
     pub fn carrier_mut(&mut self) -> &mut C {
         &mut self.carrier
     }
@@ -162,8 +141,6 @@ impl<C> ControlClient<'_, C>
 where
     C: ControlExchange,
 {
-    /// Signs and sends one `Status` request under `counter`, and returns the node's
-    /// verified-controller status once the answer has been bound back to this request.
     pub async fn status(
         &mut self,
         counter: u64,
@@ -197,9 +174,6 @@ where
         })
     }
 
-    /// Stages `public` as the provisional candidate with empty sealed credentials and
-    /// applies it. The board rolls it back at `lifetime_ms` after applying, or on reboot,
-    /// unless [`Self::commit`] names the returned generation and token first.
     pub async fn provisional_apply(
         &mut self,
         counter: u64,
@@ -239,8 +213,6 @@ where
         })
     }
 
-    /// Confirms the exact armed candidate a [`ProvisionalReceipt`] describes. Every
-    /// buffer that held the token here is zeroed before this returns.
     pub async fn commit(
         &mut self,
         counter: u64,
@@ -260,7 +232,6 @@ where
         applied
     }
 
-    /// Abandons the armed candidate named by `change` and restores known-good now.
     pub async fn revert(
         &mut self,
         counter: u64,
@@ -312,7 +283,6 @@ where
         request: &Request,
         counter: u64,
     ) -> Result<Response, ControlClientError<C::Error>> {
-        // Zeroed on drop: a commit's signed bytes carry its token.
         let wire = Zeroizing::new(
             sign_request(
                 request,

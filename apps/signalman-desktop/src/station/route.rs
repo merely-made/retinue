@@ -1,17 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The station's Graphshell route, mounted beside the actor (station route
-//! plan, SR3).
-//!
-//! The actor feeds it one signed reading of the station's own counters per
-//! cadence and offers it at Djinn. The window holds a clone of the same
-//! [`Mounted`] station to list what is waiting and to approve or refuse it;
-//! approval is a call here, never on the route (D1).
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -30,17 +16,11 @@ use station_route::{
 use super::{OpenedStation, StationEvent, StationSettings};
 use crate::network::LayoutWake;
 
-/// The route viewers open at Djinn.
 pub const ROUTE: &str = "signalman-station";
-/// The most viewers answered at once; Djinn's own limit also holds.
 const MAX_VIEWERS: usize = 4;
-/// Approved cadences, by board, beside the station's device-id record (D10).
 const CADENCES_FILE: &str = "station-cadences.json";
-/// A board's cadence until the owner approves another.
 const DEFAULT_CADENCE_SECS: u32 = 300;
 
-/// Whether a station that opens offers its route (D9): yes, unless
-/// `SIGNALMAN_STATION_ROUTE` is `off`.
 pub fn offered_from_env() -> bool {
     offered(std::env::var("SIGNALMAN_STATION_ROUTE").ok().as_deref())
 }
@@ -49,16 +29,11 @@ fn offered(switch: Option<&str>) -> bool {
     !switch.is_some_and(|value| value.trim().eq_ignore_ascii_case("off"))
 }
 
-/// Where the route stands, for the window's status line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RouteStatus {
-    /// Switched off by the owner; the station runs without it.
     Off,
-    /// Not served, and why.
     NotServed(String),
-    /// Offered at Djinn. Who may view it is the owner's policy there.
     Offered,
-    /// Djinn withdrew the offer.
     Withdrawn,
 }
 
@@ -73,17 +48,12 @@ impl RouteStatus {
     }
 }
 
-/// What the actor tells the window about the route.
 pub enum RouteUpdate {
-    /// The route exists; the window keeps this handle to it.
     Mounted(Mounted),
     Status(RouteStatus),
-    /// A reading was recorded or the waiting requests changed.
     Changed,
 }
 
-/// The mounted station and its one attached board, shared by the actor, the
-/// viewers Djinn admits and the window.
 #[derive(Clone)]
 pub struct Mounted {
     station: StationRoute,
@@ -93,8 +63,6 @@ pub struct Mounted {
 }
 
 impl Mounted {
-    /// A station of `name` with one board, at the cadence saved for it under
-    /// `data_root` or the default.
     fn open(
         name: &str,
         signer: Option<Arc<dyn ReadingSigner>>,
@@ -128,10 +96,6 @@ impl Mounted {
         })
     }
 
-    /// A station that signs nothing and is offered nowhere, for fixtures.
-    ///
-    /// # Errors
-    /// When cadences saved under `data_root` cannot be read.
     pub fn local(name: &str, board: &str, data_root: &Path) -> Result<Self, String> {
         Self::open(
             name,
@@ -142,7 +106,6 @@ impl Mounted {
         )
     }
 
-    /// One application's view of the route, in this process.
     pub fn viewer(&self, app: &str) -> station_route::Viewer {
         self.station.viewer(app)
     }
@@ -155,7 +118,6 @@ impl Mounted {
         &self.board_label
     }
 
-    /// How often the attached board is recorded.
     pub fn cadence(&self) -> Option<Cadence> {
         self.station.cadence(&self.board)
     }
@@ -168,11 +130,6 @@ impl Mounted {
         self.station.pending()
     }
 
-    /// Approve a waiting request and save the cadence it sets.
-    ///
-    /// # Errors
-    /// When the request is no longer waiting, or the cadence took effect but
-    /// could not be saved.
     pub fn approve(&self, id: RequestId) -> Result<Approved, String> {
         let approved = self.station.approve(id).map_err(|error| error.to_string())?;
         save_cadence(&self.data_root, &approved.board, approved.every).map_err(|error| {
@@ -184,16 +141,11 @@ impl Mounted {
         Ok(approved)
     }
 
-    /// Refuse a waiting request; nothing changes.
-    ///
-    /// # Errors
-    /// When the request is no longer waiting.
     pub fn refuse(&self, id: RequestId) -> Result<Pending, String> {
         self.station.refuse(id).map_err(|error| error.to_string())
     }
 }
 
-/// The readings key as the route's signer. The attestation is encoded once.
 struct ReadingsKey {
     key: SitedStationReadingSigner,
     attestation: Vec<u8>,
@@ -213,8 +165,6 @@ impl ReadingSigner for ReadingsKey {
     }
 }
 
-/// Ask Djinn for the readings key, apart from the station's own (D6), and
-/// set the route up signing with it there (dramatis persona document D106).
 fn mount(settings: &StationSettings, opened: &OpenedStation) -> Result<Mounted, String> {
     let keys = opened
         .authority
@@ -234,10 +184,6 @@ fn mount(settings: &StationSettings, opened: &OpenedStation) -> Result<Mounted, 
     )
 }
 
-/// Djinn's custody for Signalman, stating on every hello both what custody
-/// needs and the route this station offers. Djinn asks the owner once, about
-/// the first declaration it sees, so the two are one statement (D11). It is
-/// stated whether or not the route is offered this run.
 pub(super) fn authority(settings: &StationSettings) -> DjinnStationAuthority {
     let authority = DjinnStationAuthority::default();
     match offer(settings) {
@@ -253,8 +199,6 @@ fn offer(settings: &StationSettings) -> Result<Offer, ServeError> {
     Offer::new(SIGNALMAN_APP, ROUTE, settings.name.clone(), MAX_VIEWERS)
 }
 
-/// Mount the route and offer it at Djinn, telling the window each step. The
-/// station runs on whatever happens here.
 pub(super) fn start(
     settings: &StationSettings,
     opened: &OpenedStation,
@@ -301,7 +245,6 @@ pub(super) fn start(
     Some(Feed::new(mounted, boot, Instant::now()))
 }
 
-/// The station's own counters at one capture (D7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Counts {
     interfaces: usize,
@@ -336,12 +279,8 @@ impl Counts {
     }
 }
 
-/// Records the attached board at its cadence and notices what the window
-/// should redraw for.
 pub(super) struct Feed {
     mounted: Mounted,
-    /// This run of the station; a later run's readings are newer whatever
-    /// their sequence.
     boot: u64,
     opened: Instant,
     sequence: u64,
@@ -361,8 +300,6 @@ impl Feed {
         }
     }
 
-    /// Record `counts` if the board's cadence has come round. Returns whether
-    /// the window has something new to show.
     pub(super) fn tick(&mut self, counts: Counts, now: Instant) -> Result<bool, String> {
         let mut changed = false;
         let cadence = self

@@ -1,5 +1,3 @@
-//! Logical MTU, payload limits, pause assessment and action bounds.
-
 use super::*;
 
 #[test]
@@ -161,7 +159,6 @@ fn pause_assessment_rejects_a_clock_before_retained_link_activity() {
     );
 }
 
-/// Actions are bounded, and say so when they fill.
 #[test]
 fn actions_report_overflow_rather_than_dropping_silently() {
     let mut actions = Actions::<2>::new();

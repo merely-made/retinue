@@ -1,5 +1,3 @@
-//! Verified-command operations: arm, commit, refuse, revert, status, and outer-counter journaling.
-
 use super::*;
 
 impl ControlRuntime {
@@ -94,11 +92,6 @@ impl ControlRuntime {
         let finish = guard.finish().await;
         self.complete_live(result, finish)
     }
-    /// Journals a verified command's outer counter and answers it with a refusal.
-    ///
-    /// For a verified command whose arguments the board cannot use: the counter must still
-    /// become durable so the same envelope can never be replayed, and the controller learns
-    /// why nothing changed.
     pub async fn refuse_verified<Q>(
         &mut self,
         q: &mut Q,
@@ -135,12 +128,6 @@ impl ControlRuntime {
         let finish = guard.finish().await;
         self.complete_live(result, finish)
     }
-    /// Abandons the armed candidate named by `change` and restores known-good now.
-    ///
-    /// The outer counter is journaled first. A controller without commit rights, or a
-    /// change id that does not name the armed candidate, is answered with a refusal after
-    /// that journaling; nothing else moves. Otherwise the rollback is journaled, known-good
-    /// is re-applied to the hardware, and the response reports the restored generation.
     #[allow(clippy::too_many_arguments)]
     pub async fn revert_verified<Q>(
         &mut self,
@@ -206,15 +193,6 @@ impl ControlRuntime {
         let finish = guard.finish().await;
         self.complete_live(result, finish)
     }
-    /// Answers one verified read-only request with the public control status.
-    ///
-    /// The accepted outer counter becomes durable inside the quiet window before any response
-    /// exists, exactly as for a mutation: a Status the board answered but did not journal would
-    /// be replayable after reboot. Only [`Operation::Status`] is observed; every other verified
-    /// operation is refused as unsupported after its counter is journaled, so a slice that
-    /// implements mutations must route them before falling back here. The body is the fixed
-    /// public status payload, bound to the request transaction with `VerifiedController`
-    /// authority; it never includes configuration, grants, receipts, or secrets.
     #[allow(clippy::too_many_arguments)]
     pub async fn observe_status<Q>(
         &mut self,

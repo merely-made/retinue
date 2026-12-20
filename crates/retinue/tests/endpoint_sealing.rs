@@ -1,5 +1,3 @@
-//! Tokens sealed with `encrypt_for` and opened with `decrypt_for`, outside any packet.
-
 use std::io;
 use std::time::Duration;
 
@@ -49,7 +47,6 @@ async fn sealed_tokens_use_the_advertised_ratchet_and_open_with_it() {
         (b"stored".to_vec(), current)
     );
 
-    // The ratchet's token does not open with the identity key alone.
     assert!(retinue::token::decrypt_to_identity(&receiver_id, &token).is_err());
 
     let unknown =

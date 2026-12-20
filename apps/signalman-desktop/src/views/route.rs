@@ -1,7 +1,3 @@
-//! The station's route in the Network section: where it stands, the attached
-//! board's cadence and last reading, and what is waiting for the owner
-//! (station route plan, SR3, D8).
-
 use cambium::{button, el, text};
 
 use crate::state::DesktopState;

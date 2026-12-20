@@ -1,9 +1,3 @@
-//! Bidirectional stamped LXMF delivery across two Tulle direct-PHY radios.
-//!
-//! Each direction carries one small Data message and one 4 KiB
-//! Resource-backed message. The receiver authenticates the sender and enforces
-//! the cost advertised by its `lxmf.delivery` destination.
-
 #[path = "support/stamp_policy.rs"]
 mod stamp_policy;
 

@@ -1,12 +1,9 @@
-//! The controller and its caller-facing operations.
-
 use super::{
     Acknowledgement, ConfigError, ControllerConfig, ControllerError, ControllerEvent,
     ControllerState, CoverageEvidence, CoveragePolicy, Excursion, PauseOutcome, ReturnReason,
     StopCapability, Transition,
 };
 
-/// Dependency-free controller. It never receives packets and never touches radio hardware.
 #[derive(Debug, Eq, PartialEq)]
 pub struct Controller {
     pub(super) config: ControllerConfig,
@@ -52,7 +49,6 @@ impl Controller {
         self.state
     }
 
-    /// Admits an excursion after home pause, target return capability, coverage and policy checks.
     pub fn request_excursion(
         &mut self,
         now: u64,
@@ -82,7 +78,6 @@ impl Controller {
         self.pause_for_departure(now, request, coverage, home_pause, None)
     }
 
-    /// Rechecks a finite deferral with a fresh caller-owned home adapter result.
     pub fn continue_excursion(
         &mut self,
         now: u64,
@@ -106,7 +101,6 @@ impl Controller {
         self.pause_for_departure(now, request, coverage, home_pause, Some(defer_deadline))
     }
 
-    /// Marks an active excursion's requested work as complete and requests return home.
     pub fn finish(&mut self, now: u64) -> Result<ControllerEvent, ControllerError> {
         if !matches!(self.state, ControllerState::Away { .. }) {
             return Err(ControllerError::NotReturning);
@@ -114,7 +108,6 @@ impl Controller {
         self.request_return(now, ReturnReason::Completed)
     }
 
-    /// Cancels a deferred request or makes an active excursion return-required.
     pub fn cancel(&mut self, now: u64) -> Result<ControllerEvent, ControllerError> {
         self.request_return(now, ReturnReason::Cancelled)
     }
@@ -161,7 +154,6 @@ impl Controller {
         }
     }
 
-    /// Starts the return only after the target adapter reports its actual pause result.
     pub fn begin_return(
         &mut self,
         now: u64,
@@ -192,7 +184,6 @@ impl Controller {
         self.pause_for_return(now, target, reason, return_by, interruption, target_pause)
     }
 
-    /// Advances deadlines. `ReturnRequired` must be followed by `begin_return` with real adapter state.
     pub fn tick(
         &mut self,
         now: u64,
@@ -290,10 +281,6 @@ impl Controller {
         }
     }
 
-    /// Completes only a matching, current transition. The radio owner must
-    /// correlate this ID with the exact commanded target and observed result;
-    /// this model does not authenticate endpoints. A stale acknowledgement
-    /// changes nothing.
     pub fn acknowledge(
         &mut self,
         now: u64,

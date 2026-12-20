@@ -1,8 +1,3 @@
-//! Deterministic desktop receipt for voice capture and playback state.
-//!
-//! Host device callbacks are covered by the CPAL boundary in `audio`; these
-//! tests inject its typed events so CI never opens a microphone or speaker.
-
 use std::time::Duration;
 
 use cambium_genet_winit_host::Harness;

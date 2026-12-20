@@ -1,5 +1,3 @@
-//! Pure package/device compatibility and the immutable write plan.
-
 mod admit;
 #[cfg(test)]
 mod tests;
@@ -39,8 +37,6 @@ pub struct PackageIdentity {
     pub publisher_signature: Option<PublisherSignature>,
 }
 
-/// The exact ordered artifacts approved for this device. A plan carries these rather than an
-/// aggregate hash so a sparse write stays inspectable and cannot lose an offset in presentation.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PackagePartIdentity {
     pub kind: FirmwarePartKind,
@@ -49,7 +45,6 @@ pub struct PackagePartIdentity {
     pub sha256: String,
 }
 
-/// The version and, where supplied, exact executable accepted for the approved write.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HelperIdentity {
     pub program: String,
@@ -253,7 +248,6 @@ fn describe_ranges(ranges: &[FlashRange]) -> String {
         .join(", ")
 }
 
-/// Every reason is structured so a CLI and a future graphical face can render the same refusal.
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
 pub enum RefusalReason {
     #[error("the exact board revision was not selected by the owner")]

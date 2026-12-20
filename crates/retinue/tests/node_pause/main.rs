@@ -1,5 +1,3 @@
-//! Node pause assessment, forced interruption, and payload budgets.
-
 use retinue::Packet;
 use retinue::announce::RAND_HASH_LEN;
 use retinue::destination::DestinationName;

@@ -5,7 +5,6 @@ const MESSAGE_ID: [u8; 32] = [2; 32];
 
 #[test]
 fn a_ticket_stamp_is_the_truncated_hash_of_ticket_and_message_id() {
-    // hashlib.sha256(bytes([1]*16) + bytes([2]*32)).digest()[:16], RNS's truncated_hash.
     assert_eq!(
         hex::encode(ticket_stamp(&[1; 16], &MESSAGE_ID)),
         "ac2bca3db969f4464f7b2759d64430ea"
@@ -76,14 +75,12 @@ fn a_ticket_goes_into_a_raw_field_map_where_a_dictionary_insert_would() {
     assert_eq!(empty[0], 0x81);
     assert_eq!(Ticket::from_fields(&empty), Some(ticket));
 
-    // {7: b"meta"} gains the ticket after its own entry.
     let meta = [0x81, 0x07, 0xc4, 4, b'm', b'e', b't', b'a'];
     let appended = ticket.insert_into(&meta).unwrap();
     assert_eq!(appended[0], 0x82);
     assert_eq!(&appended[1..8], &meta[1..]);
     assert_eq!(Ticket::from_fields(&appended), Some(ticket));
 
-    // A second ticket replaces the first where it stood.
     let newer = Ticket {
         expires: 9.0,
         ticket: [8; 16],
@@ -133,9 +130,7 @@ mod book {
         let mut book = TicketBook::new();
         let first = book.issue(PEER, NOW, [1; 16]).unwrap();
         assert_eq!(first.expires, NOW + 21.0 * DAY);
-        // More than 14 days left: the same ticket, not the fresh bytes.
         assert_eq!(book.issue(PEER, NOW + 6.0 * DAY, [2; 16]), Some(first));
-        // Less than 14 days left: a new one.
         let renewed = book.issue(PEER, NOW + 8.0 * DAY, [2; 16]).unwrap();
         assert_eq!(renewed.ticket, [2; 16]);
 
@@ -143,7 +138,6 @@ mod book {
         assert_eq!(book.issue(PEER, NOW + 8.5 * DAY, [3; 16]), None);
         assert!(book.issue(PEER, NOW + 9.0 * DAY, [3; 16]).is_some());
 
-        // Both issued tickets validate until they expire; grace only delays cleanup.
         assert_eq!(book.inbound(&PEER, NOW + 20.0 * DAY).len(), 2);
         assert_eq!(book.inbound(&PEER, NOW + 22.0 * DAY), vec![[2; 16]]);
         book.clean(NOW + 25.0 * DAY);
@@ -190,7 +184,6 @@ mod book {
         assert_eq!(book.outbound(&theirs, NOW), Some(given));
         assert_eq!(book.outbound(&theirs, given.expires), None);
 
-        // The reply carries the ticket stamp, which the peer's book accepts at any cost.
         let mut reply = LxmfPayload::text(NOW + 1.0, b"", b"reply");
         assert!(book.stamp(&mut reply, theirs, me.public(), NOW).unwrap());
         let received = decode(&signed(&me, theirs, &reply)).unwrap();

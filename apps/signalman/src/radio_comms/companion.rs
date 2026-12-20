@@ -1,9 +1,3 @@
-//! Attended stock companion connection, over host-supplied exclusive byte I/O.
-//!
-//! Device firmware owns its keys and radio execution. The public journal owns
-//! application intents and observed facts. This client neither commissions nor
-//! flashes a device. Dropping the session retires all unresolved commands; it
-//! never retries a command whose serial write may have reached the firmware.
 mod frame;
 pub mod meshcore;
 pub mod meshtastic;
@@ -21,11 +15,6 @@ use tokio::{
     time::{Instant, timeout},
 };
 
-/// Open a stock companion's serial port at the companions' 115200 baud.
-///
-/// Windows releases a port's handle only once its pending overlapped read has been canceled,
-/// so a reconnect straight after a disconnect can be refused for a moment. That refusal is
-/// retried briefly; every other error, and a port another program holds, still fails.
 pub async fn open_port(path: impl AsRef<std::path::Path>) -> io::Result<serial2_tokio::SerialPort> {
     const ATTEMPTS: u32 = 20;
     let mut attempt = 1;
@@ -58,8 +47,6 @@ struct Pending {
     peer: String,
     deadline: Instant,
 }
-/// One exclusive serial owner. Poll continuously, including while no drafts are queued.
-/// Each poll has a bounded receive wait; the host must stop on any returned error.
 pub struct CompanionSession<T: AsyncRead + AsyncWrite + Unpin> {
     frames: Frames<T>,
     owner: RadioComms,
@@ -71,8 +58,6 @@ pub struct CompanionSession<T: AsyncRead + AsyncWrite + Unpin> {
     firmware: Option<RadioFirmware>,
 }
 impl<T: AsyncRead + AsyncWrite + Unpin> CompanionSession<T> {
-    /// Handshake before exposing an adapter. An existing journal must match the
-    /// actual public identity, realm and channel. Channel secrets are discarded.
     pub async fn connect(
         io: T,
         protocol: CompanionProtocol,
@@ -90,7 +75,6 @@ impl<T: AsyncRead + AsyncWrite + Unpin> CompanionSession<T> {
                         return Err(invalid("Meshtastic channel index must be 0..7"));
                     }
                     let nonce = random_id()?;
-                    // Request a fresh configuration transaction on the stock stream.
                     frames.send(&meshtastic::configure(nonce)).await?;
                     let mut node = None;
                     let mut enabled_channel = false;
@@ -107,7 +91,6 @@ impl<T: AsyncRead + AsyncWrite + Unpin> CompanionSession<T> {
                         {
                             let version = std::str::from_utf8(version).map_err(as_io)?;
                             device_summary = Some(format!("Meshtastic firmware {version}"));
-                            // DeviceMetadata.hw_model = 9; zero is UNSET.
                             let hw_model = uint(metadata, 9)?;
                             firmware = Some(RadioFirmware {
                                 vendor: FirmwareVendor::Meshtastic,
@@ -223,7 +206,6 @@ impl<T: AsyncRead + AsyncWrite + Unpin> CompanionSession<T> {
     pub fn owner(&self) -> RadioComms {
         self.owner.clone()
     }
-    /// The firmware the radio reported at connect, for `FirmwareCatalog::standing`.
     pub fn firmware(&self) -> Option<&RadioFirmware> {
         self.firmware.as_ref()
     }
@@ -272,8 +254,6 @@ impl<T: AsyncRead + AsyncWrite + Unpin> CompanionSession<T> {
         .await
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "MeshCore contacts timed out"))?
     }
-    /// Receive a frame, expire pending observations, and dispatch at most one
-    /// persisted intent. Receive timeouts preserve partial framing state.
     pub async fn poll(&mut self) -> io::Result<bool> {
         if self.fault || self.owner.lock().map_err(as_io)?.fault.is_some() {
             return Err(invalid("companion journal/session failed; stop connection"));
@@ -302,7 +282,6 @@ impl<T: AsyncRead + AsyncWrite + Unpin> CompanionSession<T> {
             .collect();
         for key in expired {
             let p = self.pending.remove(&key).unwrap();
-            // A missing recipient ACK does not undo observed device acceptance.
             self.owner
                 .notice(format!(
                     "{}: acknowledgement window ended; no recipient acknowledgement observed",
@@ -334,7 +313,6 @@ impl<T: AsyncRead + AsyncWrite + Unpin> CompanionSession<T> {
         if self.protocol == CompanionProtocol::MeshCore && self.meshcore_sync {
             self.meshcore_sync = false;
             self.frames.send(&[10]).await?;
-            // Only one command in flight on this request/response protocol.
             let deadline = Instant::now() + Duration::from_secs(5);
             loop {
                 let frame = tokio::time::timeout_at(deadline, self.frames.next())
@@ -438,7 +416,6 @@ impl<T: AsyncRead + AsyncWrite + Unpin> CompanionSession<T> {
                 (payload, 0, RadioFact::MeshCoreOperation { timestamp })
             }
         };
-        // Publish the uncertain/dispatched marker BEFORE touching the byte link.
         self.owner
             .update(&record.message.id, DeliveryStatus::Unknown, vec![fact])
             .map_err(as_io)?;
@@ -572,7 +549,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin> CompanionSession<T> {
                 }
             }
             0x83 => self.meshcore_sync = true,
-            _ => (), // RF logs, advert/path changes carry no delivery assertion.
+            _ => (),
         }
         Ok(())
     }
@@ -646,8 +623,6 @@ impl<T: AsyncRead + AsyncWrite + Unpin> CompanionSession<T> {
             }
             let error = uint(routing, 3)?;
             if let Some(p) = self.pending.get(&request) {
-                // A local routing success can be an implicit relay ACK. Only a
-                // matched remote sender earns ProtocolAcknowledged; no proof is verified.
                 if destination != u32::from_str_radix(&local, 16).map_err(as_io)? {
                     return Ok(());
                 }
@@ -745,7 +720,6 @@ impl<T: AsyncRead + AsyncWrite + Unpin> CompanionSession<T> {
 }
 impl<T: AsyncRead + AsyncWrite + Unpin> Drop for CompanionSession<T> {
     fn drop(&mut self) {
-        // Include a command interrupted before its correlation was returned.
         if let Ok(records) = self.owner.records() {
             for r in records {
                 if r.message.direction == Direction::Outgoing

@@ -1,6 +1,3 @@
-//! [`Store`] over a `HashMap`, the desktop's container. A map has no order, so a removed
-//! entry needs no place to go back to.
-
 use std::collections::HashMap;
 
 use super::Store;
@@ -45,7 +42,6 @@ impl<V> Store<V> for HashMap<AddressHash, V> {
         mut keep: impl FnMut(&AddressHash, &V) -> bool,
         mut removed: impl FnMut(AddressHash, V, ()),
     ) {
-        // `extract_if` hands the removed entries over in one pass, as `retain` would scan.
         for (key, value) in self.extract_if(|key, value| !keep(key, value)) {
             removed(key, value, ());
         }

@@ -1,25 +1,3 @@
-"""I2P4: stock RNS I2PInterface against retinue's I2P interface, on two different routers.
-
-Stock RNS 1.5.7 runs in a child process with an I2PInterface on a local i2pd (its SAM
-bridge at 127.0.0.1:7656, as i2plib defaults). Retinue runs as murm-i2p's `rns_i2p_peer`
-example on an embedded emissary. A loopback TCP control runs the same exchange first.
-
-Each variant: both sides announce until each has heard the other; retinue opens a link to
-RNS's destination and echoes; RNS opens a link to retinue's and echoes; retinue sends RNS a
-12,000-byte Resource; RNS sends retinue one. Variants: retinue dials RNS (RNS connectable),
-and RNS dials retinue (retinue connectable), each with no access code and with a 16-byte
-one. After the first dial variant, the keyfile check: retinue's `i2p_keyfile` names the file
-RNS wrote and yields the b32 RNS reports. After that, the reconnect check: RNS is killed and
-restarted on the same storage without announcing; retinue must redial about every 15 s,
-come back online, keep its route, and echo again.
-
-Needs i2pd running with SAM on 127.0.0.1:7656 (see the I2P3 receipt's i2pd.conf).
-
-Run from the oracle/ directory:
-    ./.venv/Scripts/python.exe -u interop_i2p.py [--receipt FILE] [--storage EMISSARY_DIR]
-
-Use --example PATH to run a binary already built by the workspace's guarded launcher.
-"""
 from __future__ import annotations
 
 import hashlib, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
@@ -39,7 +17,6 @@ def payload(n: int) -> bytes:
 
 
 class Proc:
-    """A child speaking a line protocol: commands on stdin, events on stdout."""
 
     def __init__(self, label, argv, cwd=None):
         self.label, self.lines, self.cursor, self.t0 = label, [], 0, time.monotonic()
@@ -60,7 +37,6 @@ class Proc:
             pass
 
     def expect(self, pattern, timeout):
-        """The next line from the cursor matching `pattern`, as (time, match), or None."""
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             while self.cursor < len(self.lines):
@@ -91,10 +67,6 @@ def sam_up() -> bool:
 
 
 def rns_config(cfg: Path, block: str, static_identity: bool = False):
-    """A non-transport RNS config. `static_identity` sets `static_transport_identity`: without
-    it RNS swaps in a fresh ephemeral transport identity at every start (Transport.py
-    332-335), and I2PInterface names its keyfile from that identity (I2PInterface.py 234),
-    so a connectable node would get a new b32 on every restart."""
     static = "  static_transport_identity=Yes\n" if static_identity else ""
     (cfg / "config").write_text(
         "[reticulum]\n  enable_transport=No\n  share_instance=No\n  panic_on_interface_error=No\n"
@@ -103,9 +75,6 @@ def rns_config(cfg: Path, block: str, static_identity: bool = False):
 
 
 def i2pd_resolves(b32: str, limit: float) -> float | None:
-    """Seconds until i2pd answers a fresh-connection NAMING LOOKUP for `b32` with OK, or None.
-    Stock RNS's first lookup of a peer must succeed: one failure closes its I2P event loop for
-    good (I2PInterface.py 106-112)."""
     t0 = time.monotonic()
     while time.monotonic() - t0 < limit:
         try:
@@ -122,10 +91,6 @@ def i2pd_resolves(b32: str, limit: float) -> float | None:
 
 
 def ifac_lines(ifac, explicit_size: bool = False) -> str:
-    """The section's access code. `explicit_size` adds `ifac_size = 128` (bits, the stream
-    default): RNS I2P peers created from `peers =` copy the parent's ifac_size before
-    Reticulum.py fills in its default (I2PInterface.py 366), so without it they carry None
-    and fail on every frame."""
     if not ifac:
         return ""
     size = "    ifac_size = 128\n" if explicit_size else ""
@@ -133,16 +98,13 @@ def ifac_lines(ifac, explicit_size: bool = False) -> str:
 
 
 EXAMPLE: list[str] = []
-RETINUE_SAM: list[str] = []  # ["--sam", "HOST:PORT"] to put retinue on an external router
-RETINUE_EXTRA: list[str] = []  # further example flags, such as --keep-session
+RETINUE_SAM: list[str] = []
+RETINUE_EXTRA: list[str] = []
 RECOVERY_WINDOW = [900.0]
-RNS_LOGLEVEL = [3]  # --rns-loglevel N for every RNS child; the restart check raises it to 7
+RNS_LOGLEVEL = [3]
 
 
 def build_example() -> bool:
-    """Build `rns_i2p_peer` once and record its path. It is run directly, not through
-    `cargo run`: on Windows, killing cargo leaves its child, and the embedded router with
-    it, running."""
     if "--example" in sys.argv:
         path = Path(sys.argv[sys.argv.index("--example") + 1]).resolve()
         if not path.is_file():
@@ -175,7 +137,6 @@ def rns(cfg: Path) -> Proc:
 
 
 def exchange(r: Proc, n: Proc, limit: float) -> dict:
-    """Announce until both have heard each other, then echo and send a Resource each way."""
     out, t0 = {}, time.monotonic()
     ready = r.expect(r"READY ([0-9a-f]{32}) ([0-9a-f]{32})", 300)
     dest = n.expect(r"DEST ([0-9a-f]{32})", 120)
@@ -218,7 +179,6 @@ def exchange(r: Proc, n: Proc, limit: float) -> dict:
 
 
 def variant(name, carrier, ifac, storage, extra=None) -> dict:
-    """One exchange. `carrier` is tcp, dial (retinue dials RNS) or listen (RNS dials retinue)."""
     print(f"\n=== {name} ===", flush=True)
     cfg = Path(tempfile.mkdtemp(prefix=f"retinue-i2p4-{name}-"))
     procs, result = [], {"name": name, "ifac": bool(ifac)}
@@ -275,7 +235,6 @@ def variant(name, carrier, ifac, storage, extra=None) -> dict:
 
 def keyfile_and_reconnect(cfg: Path, r: Proc, n: Proc, procs: list, result: dict) -> dict:
     out = {}
-    # F4: retinue names the keyfile RNS wrote and reads the b32 RNS reports.
     storage = cfg / "storage"
     k = subprocess.run(EXAMPLE + ["keyfile", str(storage), "I2P"], cwd=REPO, capture_output=True, text=True)
     m = re.search(r"KEYFILE (.+) (\S+\.b32\.i2p)", k.stdout)
@@ -284,15 +243,12 @@ def keyfile_and_reconnect(cfg: Path, r: Proc, n: Proc, procs: list, result: dict
     out["keyfile_ok"] = bool(m) and Path(m.group(1)).name in files and m.group(2) == result["rns_b32"]
     print(f"  keyfile: {k.stdout.strip()} vs RNS files {files}, RNS b32 {result['rns_b32']}", flush=True)
 
-    # Reconnect: kill RNS, restart on the same storage without announcing.
     r.send(f"ROUTE {result['rns_dest']}")
     before = r.expect(rf"ROUTE {result['rns_dest']} (true|false)", 30)
     out["route_before"] = bool(before) and before[1].group(1) == "true"
     killed = time.monotonic()
     n.kill(); procs.remove(n)
     time.sleep(3)
-    # The restarted node logs at level 7, so its log shows the accepted connection, the
-    # spawned interface and any link request.
     config = cfg / "config"
     config.write_text(config.read_text(encoding="utf-8").replace(f"loglevel={RNS_LOGLEVEL[0]}", "loglevel=7"),
                       encoding="utf-8")
@@ -304,11 +260,7 @@ def keyfile_and_reconnect(cfg: Path, r: Proc, n: Proc, procs: list, result: dict
     out["back_online"] = bool(online)
     if online:
         out["recovery_s"] = round(online[0] - killed, 1)
-    # Redial cadence (the owner's condition): the first redial after the stream ends, and
-    # each redial after a refused one, comes about 15 s later.
     replies = [(at, m.group(1)) for at, m in r.seen(r"SAM_REPLY STREAM STATUS (\S+)", killed)]
-    # A redial starts with its first SAM command: STREAM CONNECT on a kept session, or
-    # SESSION CREATE when the peer recreates its session (`fresh_session_per_redial`).
     starts = [at for at, _ in r.seen(r"SAM_CMD (STREAM CONNECT|SESSION CREATE)", killed)]
     gaps = []
     if offline:
@@ -324,8 +276,6 @@ def keyfile_and_reconnect(cfg: Path, r: Proc, n: Proc, procs: list, result: dict
     r.send(f"ROUTE {result['rns_dest']}")
     after = r.expect(rf"ROUTE {result['rns_dest']} (true|false)", 30)
     out["route_kept"] = bool(after) and after[1].group(1) == "true"
-    # Beyond the owner's condition, reported on its own: a fresh link to the restarted node,
-    # with interface counters around it, and one more attempt 30 s after a failure.
     r.send("STATS")
     r.send(f"ECHO {result['rns_dest']} after-restart")
     echo = r.expect(r"ECHO_OK echo:after-restart|ECHO_ERR .*", 300)
@@ -347,7 +297,6 @@ def keyfile_and_reconnect(cfg: Path, r: Proc, n: Proc, procs: list, result: dict
 
 
 def run_rns(cfg: str) -> int:
-    """The stock RNS side: one destination that echoes link data and accepts Resources."""
     import RNS
     RNS.Reticulum(configdir=cfg)
     print(f"TRANSPORT {RNS.Transport.identity.hash.hex()}", flush=True)
@@ -481,8 +430,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    # Windows pipes and redirects default to cp1252; verbose RNS logs carry characters it
-    # cannot encode, and one failed print would kill the thread relaying a child's lines.
     sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     if sys.argv[1:2] == ["--rns"]:
         raise SystemExit(run_rns(sys.argv[2]))

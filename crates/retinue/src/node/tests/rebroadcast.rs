@@ -1,5 +1,3 @@
-//! Relayed announces: jitter, the retry, neighbour suppression and the announce cap.
-
 use super::*;
 
 fn transit(seed: u8, name: &str) -> Node<32, 8, 4, 4> {
@@ -56,8 +54,6 @@ fn relayed_announces_set_the_complete_transport_header() {
     assert_eq!(decoded.hops, announce.hops + 1);
 }
 
-/// RNS holds a relayed announce for a random 0-0.5 s, sends it on every interface including
-/// the one it came from, and tries once more after the 5 s grace (`Transport.py` 765-829).
 #[test]
 fn a_relay_sends_after_a_jitter_on_every_known_interface_then_retries_once() {
     let destination = announcer(0x71);
@@ -90,12 +86,9 @@ fn a_relay_sends_after_a_jitter_on_every_known_interface_then_retries_once() {
         Some(packet)
     );
     assert_eq!(relay.next_rebroadcast(), None, "one retry only");
-    // Counted once per accepted send (D23).
     assert_eq!(relay.transport_counters().forwarded_announces, 4);
 }
 
-/// Two neighbours heard relaying the announce at our hop count end our retry
-/// (`Transport.py` 2183-2194). Before our first send they only count, as in RNS.
 #[test]
 fn heard_neighbour_rebroadcasts_cancel_our_retry() {
     let destination = announcer(0x72);
@@ -124,8 +117,6 @@ fn heard_neighbour_rebroadcasts_cancel_our_retry() {
     assert_eq!(counters.forwarded_announces, 1);
 }
 
-/// Our rebroadcast heard passed on with one more hop ends the retry (`Transport.py`
-/// 2196-2201).
 #[test]
 fn our_rebroadcast_passed_on_cancels_the_retry() {
     let destination = announcer(0x73);
@@ -141,8 +132,6 @@ fn our_rebroadcast_passed_on_cancels_the_retry() {
     assert_eq!(relay.transport_counters().suppressed_rebroadcasts, 1);
 }
 
-/// With the interface's airtime known, relayed announces keep to 2 % of it: the rest wait in
-/// the queue rather than being dropped (`Transport.py` 1522-1585).
 #[test]
 fn the_announce_cap_queues_rather_than_drops() {
     let mut relay = transit(0x67, "relay");
@@ -172,7 +161,6 @@ fn the_announce_cap_queues_rather_than_drops() {
     assert_eq!(counters.dropped_announces, 0);
 }
 
-/// A flood cannot displace announces still waiting for their first send.
 #[test]
 fn a_full_rebroadcast_table_refuses_rather_than_displaces() {
     let mut relay = transit(0x68, "relay");
@@ -188,8 +176,6 @@ fn a_full_rebroadcast_table_refuses_rather_than_displaces() {
     );
 }
 
-/// A destination re-announcing while its relay waits for the retry takes over that retry, so
-/// repeats of a few destinations cannot keep the bounded table full of unsent entries.
 #[test]
 fn re_announcing_cannot_pin_the_rebroadcast_table() {
     let mut relay = transit(0x69, "relay");
@@ -211,7 +197,6 @@ fn re_announcing_cannot_pin_the_rebroadcast_table() {
     assert_eq!(relay.transport_counters().refused_rebroadcasts, 0);
 }
 
-/// A board whose poll holds one action, for relays that do not fit.
 fn narrow(seed: u8) -> Node<32, 1, 4, 4> {
     Node::new(
         PrivateIdentity::from_secret_bytes(&[seed; 64]),
@@ -220,7 +205,6 @@ fn narrow(seed: u8) -> Node<32, 1, 4, 4> {
     .with_transport_config(TransportConfig::transit())
 }
 
-/// The interfaces a set of actions sends on, in order.
 fn sends<const N: usize>(actions: &Actions<N>) -> alloc::vec::Vec<InterfaceId> {
     actions
         .iter()
@@ -231,15 +215,12 @@ fn sends<const N: usize>(actions: &Actions<N>) -> alloc::vec::Vec<InterfaceId> {
         .collect()
 }
 
-/// A relay sends on as many interfaces as one poll holds and keeps the rest owed for the next
-/// (D22). An interface whose cap queues it is owed nothing more.
 #[test]
 fn a_relay_that_does_not_fit_carries_its_remainder() {
     use crate::rebroadcast::{AnnounceCap, CapRate, Offer, Rebroadcast};
     let mut relay = narrow(0x6B);
     relay.poll(0, 2, None);
     relay.poll(0, 3, None);
-    // Interface 3's budget is spent for a long while.
     let airtime = 1_000_000;
     relay.set_first_hop_airtime(3, airtime).unwrap();
     let spender = announcer(0x7A).announce(&blob([0x7A; RAND_HASH_LEN]), None);
@@ -278,8 +259,6 @@ fn a_relay_that_does_not_fit_carries_its_remainder() {
     assert!(relay.poll(due, 1, None).is_empty());
 }
 
-/// An owed interface that is forgotten is owed nothing; forgetting the interface a relay was
-/// heard on purges the relay (D12).
 #[test]
 fn forgetting_an_interface_settles_what_a_relay_owes_it() {
     for heard_on_forgotten in [false, true] {
@@ -301,8 +280,6 @@ fn forgetting_an_interface_settles_what_a_relay_owes_it() {
     }
 }
 
-/// The table holds the first interfaces named. One named after it is full is served, its
-/// announces learned and relayed, but relays do not go out on it (D34).
 #[test]
 fn an_interface_past_the_table_is_served_but_not_a_relay_target() {
     let mut relay = transit(0x6D, "relay");
@@ -323,8 +300,6 @@ fn an_interface_past_the_table_is_served_but_not_a_relay_target() {
     assert_eq!(out, (1..extra).collect::<alloc::vec::Vec<_>>());
 }
 
-/// A shell that wakes at `next_rebroadcast` and polls always makes progress: the next wake is
-/// later, or there is none, so a deadline-driven board cannot spin.
 #[test]
 fn polling_at_the_next_rebroadcast_moves_it_on() {
     let mut relay = transit(0x6A, "relay");

@@ -1,5 +1,3 @@
-//! Owner pages 2-6: firmware, review, prepare, install, verify or recover.
-
 use cambium::{button, el, text};
 use linkboy::{ReceiptResult, StateImpact};
 
@@ -82,8 +80,6 @@ pub(super) fn choose_firmware(state: &DesktopState) -> Child {
         ),
     ))
 }
-
-// ------------------------------------------------------------ 3. review
 
 fn ranges(label: &str, ranges: &[linkboy::FlashRange]) -> Child {
     if ranges.is_empty() {
@@ -239,8 +235,6 @@ pub(super) fn review_changes(state: &DesktopState) -> Child {
     ))
 }
 
-// ----------------------------------------------------------- 4. prepare
-
 pub(super) fn prepare_device(state: &DesktopState) -> Child {
     let view = state.view();
     let before = view
@@ -277,8 +271,6 @@ pub(super) fn prepare_device(state: &DesktopState) -> Child {
         ),
     ))
 }
-
-// ----------------------------------------------------------- 5. install
 
 pub(super) fn install(state: &DesktopState) -> Child {
     let pct = state.progress.map(|p| (p * 100.0).round() as u32);
@@ -320,8 +312,6 @@ pub(super) fn install(state: &DesktopState) -> Child {
         ),
     ))
 }
-
-// ---------------------------------------------------- 6. verify/recover
 
 pub(super) fn verify_or_recover(state: &DesktopState) -> Child {
     let view = state.view();

@@ -1,10 +1,3 @@
-"""R4 windowed SEND gate: retinue sends a 120 KB (259-part) resource to RNS with HMU.
-
-RNS receives it in RAM (ACCEPT_APP), reassembles, verifies, and proves; retinue verifies
-the returned proof. Exercises the sender's HMU emission.
-
-Run from the oracle/ directory:  ./.venv/Scripts/python.exe -u interop_send_large.py
-"""
 from __future__ import annotations
 import atexit, hashlib, re, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path

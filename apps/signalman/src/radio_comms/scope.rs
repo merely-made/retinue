@@ -1,9 +1,6 @@
 use super::{AdapterError, ConversationId, ProtocolKind};
 use serde::{Deserialize, Serialize};
 
-/// Public identity returned by one stock companion. No synthetic identity is
-/// created for the other protocol. Realm names remain host-owned configuration.
-/// The 8-bit Meshtastic channel hash alone is not a realm identifier.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "companion", deny_unknown_fields)]
 pub enum CompanionScope {

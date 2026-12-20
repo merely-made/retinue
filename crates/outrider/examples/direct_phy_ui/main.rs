@@ -1,11 +1,3 @@
-//! Real Retinue/Outrider host projection across two Tulle direct-PHY radios.
-//!
-//! The headed receipt first attaches an open Retinue interface, then reopens
-//! the same carrier with IFAC. It projects real link admission, authenticated
-//! direct delivery, propagation storage/fetch, and a host-side delivery
-//! failure to both on-device UIs. Snapshot bytes remain a host-edge concern:
-//! Tulle carries them opaquely while its packet driver owns each radio.
-
 use outrider::PropagationCost;
 use outrider::StampCost;
 use std::io;
@@ -399,7 +391,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         entries: vec![prepared.entry],
     };
     println!("propagation batch: {} packed bytes", batch.encode()?.len());
-    // A close lost on air would otherwise hold the node's link for the stock 180 s.
     let propagation_state = PropagationNode::new(
         PropagationStore::new(PropagationStoreLimits {
             max_entries: 4,

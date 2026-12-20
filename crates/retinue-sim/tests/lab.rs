@@ -1,6 +1,3 @@
-//! The lab topology's two traces: determinism and the routes they take. The face mapping
-//! is tested in `face.rs`, under the `face` feature.
-
 #[path = "../examples/lab/scenarios.rs"]
 mod scenarios;
 
@@ -12,7 +9,6 @@ fn path(names: &[&str]) -> Vec<String> {
     names.iter().map(|name| (*name).to_owned()).collect()
 }
 
-/// Fire's route to garage after each of fire's events, as (time, via).
 fn fire_route_to_garage(trace: &Trace) -> Vec<(u64, Option<String>)> {
     let mut changes: Vec<(u64, Option<String>)> = Vec::new();
     for event in &trace.events {
@@ -81,9 +77,6 @@ fn cold_cut_routes_through_church_and_water() {
     assert!(!shortcut_used, "nothing crosses the cut edge");
 }
 
-/// Fire and garage are leaves, ridge, church and water relay (Ruling 56). In both traces the
-/// leaves forward nothing, every relay forwards something, and every send names a first
-/// relay.
 #[test]
 fn the_leaf_sender_forwards_nothing_and_still_addresses_its_relay() {
     for scenario in [scenarios::cold(), scenarios::warm()] {
@@ -159,7 +152,6 @@ fn warm_cut_loses_sends_until_the_next_announce_then_reroutes() {
             "message {} is lost",
             message.id
         );
-        // Its request names water, which cannot hear it; church hears it and drops it.
         let request = trace
             .events
             .iter()
@@ -194,8 +186,6 @@ fn warm_cut_loses_sends_until_the_next_announce_then_reroutes() {
     let rerouted = rerouted.delivered.as_ref().expect("the reroute delivers");
     assert_eq!(rerouted.path, path(&["fire", "church", "water", "garage"]));
 
-    // Fire's route moves from water to church once garage's next announce arrives: at the
-    // announce interval, long before the route TTL would have expired it.
     let changes = fire_route_to_garage(&trace);
     let [.., (via_water_at, water), (via_church_at, church)] = changes.as_slice() else {
         panic!("route history {changes:?}");
@@ -210,9 +200,6 @@ fn warm_cut_loses_sends_until_the_next_announce_then_reroutes() {
     }
 }
 
-/// S7's wedge, end to end. Four sends lost behind the cut fill fire's four pending slots, and
-/// a fifth inside their deadline is refused. After the deadline the slots are free, so the
-/// send after the reroute goes out and is delivered, where before Ruling 28 it was refused.
 #[test]
 fn lost_requests_expire_so_the_send_after_the_reroute_is_not_refused() {
     let mut scenario = scenarios::warm();
@@ -222,7 +209,6 @@ fn lost_requests_expire_so_the_send_after_the_reroute_is_not_refused() {
         to: "garage".into(),
         payload: format!("message {n}"),
     };
-    // Fire's route to garage is via water, one relay, until the 600 s announce.
     let deadline = link_request_timeout(1);
     scenario.sends = vec![
         send(10_000, 1),
@@ -261,7 +247,6 @@ fn lost_requests_expire_so_the_send_after_the_reroute_is_not_refused() {
     assert_eq!(last.path, path(&["fire", "church", "water", "garage"]));
 }
 
-/// The trace's `link_request_expired` events, as (index, time, node, message).
 fn expiries(trace: &Trace) -> Vec<(usize, u64, String, Option<u32>)> {
     trace
         .events
@@ -276,9 +261,6 @@ fn expiries(trace: &Trace) -> Vec<(usize, u64, String, Option<u32>)> {
         .collect()
 }
 
-/// Ruling 55: each lost warm send's request expires at the first poll at or after its
-/// deadline, one relay away, and the event carries fire's state with the face line.
-/// Nothing expires in the cold trace, where the one send is delivered.
 #[test]
 fn warm_lost_requests_expire_at_their_deadlines() {
     assert!(expiries(&run(&scenarios::cold()).unwrap()).is_empty());
@@ -288,8 +270,6 @@ fn warm_lost_requests_expire_at_their_deadlines() {
     let expected: Vec<(u64, String, Option<u32>)> = trace.messages[1..4]
         .iter()
         .map(|lost| {
-            // Nodes wake at their earliest deadline, as the firmware does, so a request
-            // expires exactly at its deadline rather than at the next beat.
             (
                 lost.sent_at + link_request_timeout(1),
                 "fire".to_owned(),
@@ -328,9 +308,6 @@ fn warm_lost_requests_expire_at_their_deadlines() {
     }
 }
 
-/// Ruling 54 through the trace: a send at a deadline, before that tick's poll, expires the
-/// overdue requests inside `open_link`. They are recorded ahead of the send that freed their
-/// slots; one not yet due waits for a later poll.
 #[test]
 fn open_link_expiries_precede_the_send_that_freed_them() {
     let mut scenario = scenarios::warm();
@@ -349,7 +326,6 @@ fn open_link_expiries_precede_the_send_that_freed_them() {
         send(183_000, 5),
         send(180_000 + 20_000, 6),
     ];
-    // Each request expires at its own deadline; the third's falls exactly on the sixth send.
     assert_eq!(182_000 + deadline, 200_000);
     let trace = run(&scenario).unwrap();
 
@@ -365,9 +341,6 @@ fn open_link_expiries_precede_the_send_that_freed_them() {
         [Some(3)]
     );
     assert!(at_send.iter().all(|(i, ..)| *i < send_6));
-    // Ruling 76: the expiry carries fire's state before the sixth send's request is added,
-    // so only the fourth request is pending. The request's own transmit, after it was added,
-    // counts two.
     let pending = |i: usize| match &trace.events[i] {
         Event::LinkRequestExpired { state, .. } | Event::Transmit { state, .. } => {
             state.pending_links
@@ -392,8 +365,6 @@ fn open_link_expiries_precede_the_send_that_freed_them() {
             .iter()
             .any(|event| matches!(event, Event::SendRefused { .. }))
     );
-    // The others expire at their own deadlines too. The fourth sees the sixth send's
-    // request still pending; the last leaves nothing.
     assert_eq!(
         got.iter()
             .filter(|(_, t, ..)| *t != 200_000)
@@ -408,7 +379,6 @@ fn open_link_expiries_precede_the_send_that_freed_them() {
     );
 }
 
-/// A node name is a destination aspect, so a dot in it is a scenario error, not a panic.
 #[test]
 fn a_dotted_node_name_is_refused() {
     let mut scenario = scenarios::cold();
@@ -419,9 +389,6 @@ fn a_dotted_node_name_is_refused() {
     );
 }
 
-/// Relays send each announce after a jitter of at most RNS's half second and retry once, 5.5 s
-/// on, unless they hear it passed on first (`Transport.py` 765-829, 2180-2203). Each relayed
-/// announce names the frame that brought it.
 #[test]
 fn relays_rebroadcast_after_a_jitter_and_retry_at_most_once() {
     use retinue::node::{REBROADCAST_GRACE, REBROADCAST_WINDOW};

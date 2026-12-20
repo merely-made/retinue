@@ -1,14 +1,3 @@
-//! The node loop, forever.
-//!
-//! Modelled on `channels::serve_rnode`: the owner keeps exclusive custody of the radio and
-//! flash, only the interrupt wait is raced, and collection is never raced. Beside it run the
-//! node's own heartbeat and `wake_at` deadline, as on the T114, so announces, relays and link
-//! timers keep time with nobody attached.
-//!
-//! No banner and no session: USB startup stays quiet. The host observes, and a claimed board's
-//! controller sends signed commands ([`NodeControl`]); every host write goes through
-//! [`BoundedHost`], so nothing a host does or fails to do holds the radio.
-
 use embassy_futures::select::{Either4, select4};
 use embassy_time::{Instant, Timer};
 use lora_phy::DelayNs;
@@ -24,10 +13,6 @@ use crate::control_boot::ControlReady;
 use crate::radio_owner::{RxSetupFault, V4RadioOwner};
 use crate::{channels, heap, power, wake_input};
 
-/// The board as a node, forever.
-///
-/// `control_ready` serves signed commands and the status request through the owner's quiet
-/// window, and its armed candidate's deadline is waited on as the modem loop waits on it.
 pub async fn serve<RK, DLY, L>(
     mut owner: V4RadioOwner<RK, DLY>,
     channel: &'static mut V4NodeChannel,
@@ -43,12 +28,9 @@ where
 {
     let mut host = BoundedHost::new(host);
     let mut control = NodeControl::new(control_ready);
-    // Outside the loop, so a busy host cannot reset the announce cadence.
     let mut heartbeat = Heartbeat::new(channel.heartbeat());
 
     loop {
-        // A served command or an expiry applied a configuration: the node follows it before
-        // the next packet (D6, D9), with the allowance of the profile now running.
         if owner.take_config_change() {
             channel.follow(owner.relay_in_force(), &owner.profile());
         }
@@ -72,8 +54,6 @@ where
 
         let mut host_packet = [0_u8; 64];
         let mut radio_frame = [0_u8; selvage::MAX_RADIO_FRAME_LEN];
-        // Only the interrupt wait is raced. A completed level-high IRQ wins at once, so a
-        // deadline already due cannot repeatedly cancel the waiter before collection.
         let radio_wait = async {
             if wake_input::radio_is_high() {
                 Ok(())
@@ -81,7 +61,6 @@ where
                 owner.wait_rx_irq().await
             }
         };
-        // An unconfirmed provisional change rolls back on time without a host frame.
         let expiry = async {
             match control.deadline_ms() {
                 Some(deadline_ms) => Timer::at(Instant::from_millis(deadline_ms)).await,
@@ -98,7 +77,6 @@ where
         let _awake = power::Awake::new();
         match woken {
             Either4::Second(Ok(())) => {
-                // Deliberately not raced: the frame is in the radio until it is read out.
                 let Some(frame) = (match owner.collect(&mut radio_frame).await {
                     Ok(frame) => frame,
                     Err(_) => {
@@ -108,7 +86,6 @@ where
                 }) else {
                     continue;
                 };
-                // The channel counts and shows the frame itself once it decodes.
                 let mut exec = owner.executive();
                 let _ = channel
                     .serve(

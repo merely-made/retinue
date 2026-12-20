@@ -1,9 +1,3 @@
-//! Print a lab trace: `cargo run -p retinue-sim --example lab -- cold|warm`.
-//!
-//! With `--faces` (and `--features face`), print the trace's face track instead
-//! (`retinue-sim.face-track/v1`), a separate file derived from the same run:
-//! `cargo run -p retinue-sim --example lab --features face -- cold --faces`.
-
 mod scenarios;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

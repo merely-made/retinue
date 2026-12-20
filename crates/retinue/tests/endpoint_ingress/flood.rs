@@ -1,8 +1,5 @@
-//! Link-request floods stay within the inbound link caps.
-
 use super::*;
 
-/// A raw interface into `hub` that sends crafted link requests and collects the proofs.
 struct RequestWire {
     out: retinue::endpoint::OutboundPackets,
     sink: retinue::endpoint::InterfaceSink,
@@ -14,8 +11,6 @@ impl RequestWire {
         Self { out, sink }
     }
 
-    /// Send one link request for `destination` with ephemeral `seed`, returning the
-    /// initiator half that can verify its proof.
     fn request(
         &self,
         destination: retinue::hash::AddressHash,
@@ -41,7 +36,6 @@ impl RequestWire {
         pending
     }
 
-    /// Every proof the hub sends until the wire has been quiet for a moment.
     async fn proofs(&mut self) -> Vec<retinue::Packet> {
         let mut proofs = Vec::new();
         while let Ok(Some(pkt)) =
@@ -54,7 +48,6 @@ impl RequestWire {
         proofs
     }
 
-    /// The next `n` proofs, without waiting for the wire to go quiet.
     async fn proofs_n(&mut self, n: usize) -> Vec<retinue::Packet> {
         let mut proofs = Vec::new();
         while proofs.len() < n {
@@ -77,7 +70,6 @@ fn inbound_links(ep: &Endpoint) -> usize {
         .count()
 }
 
-/// Prove whichever of `pending` each proof answers, returning the established links.
 fn establish(
     pending: &[retinue::link::PendingLink],
     proofs: &[retinue::Packet],
@@ -95,13 +87,11 @@ fn establish(
 }
 
 impl RequestWire {
-    /// Activate `link` on the hub the way an initiator does: send its RTT packet.
     fn activate(&self, link: &retinue::link::Link, iv: u8) {
         assert!(self.sink.deliver(link.rtt_packet(0.01, &[iv; 16])));
     }
 }
 
-/// Wait until `ep` holds `n` inbound links.
 async fn await_inbound_links(ep: &Endpoint, n: usize) {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while inbound_links(ep) != n && tokio::time::Instant::now() < deadline {
@@ -114,10 +104,6 @@ fn has_link(ep: &Endpoint, link: &retinue::link::Link) -> bool {
     ep.link_facts().iter().any(|f| f.id == link.id())
 }
 
-/// A flood of link requests cannot raise the inbound link count past its caps (review #18).
-///
-/// A request at a cap displaces the oldest link that never activated, and is refused only
-/// when every link it could displace is active. A slot frees when its link closes.
 #[tokio::test]
 async fn a_link_request_flood_stays_at_the_inbound_caps() {
     use retinue::endpoint::InboundLinkLimits;
@@ -151,7 +137,6 @@ async fn a_link_request_flood_stays_at_the_inbound_caps() {
     );
     assert_eq!(hub.routing_counters().inbound_links_evicted, 17);
 
-    // Two quiet links that activate fill the total cap.
     let pending: Vec<_> = (100..102)
         .map(|seed| wire.request(quiet_dest, server, seed))
         .collect();
@@ -165,14 +150,12 @@ async fn a_link_request_flood_stays_at_the_inbound_caps() {
         "the total cap binds across destinations"
     );
 
-    // At the total cap, a third quiet request displaces a stale busy link.
     let pending = [wire.request(quiet_dest, server, 200)];
     quiet_links.extend(establish(&pending, &wire.proofs().await));
     wire.activate(&quiet_links[2], 2);
     assert_eq!(hub.routing_counters().inbound_links_evicted, 18);
     assert_eq!(inbound_links(&hub), 5);
 
-    // Every quiet link is active now, so a fourth is refused outright.
     wire.request(quiet_dest, server, 201);
     assert!(wire.proofs().await.is_empty(), "nothing stale to displace");
     assert_eq!(hub.routing_counters().inbound_links_refused, 1);
@@ -181,7 +164,6 @@ async fn a_link_request_flood_stays_at_the_inbound_caps() {
         "active links are never displaced"
     );
 
-    // Close one from the initiator side: its slot frees for a new request.
     assert!(wire.sink.deliver(quiet_links[0].close_packet(&[0x42; 16])));
     await_inbound_links(&hub, 4).await;
     wire.request(quiet_dest, server, 202);
@@ -189,8 +171,6 @@ async fn a_link_request_flood_stays_at_the_inbound_caps() {
     assert_eq!(inbound_links(&hub), 5);
 }
 
-/// Requests that never complete the handshake cannot lock a destination out: a genuine
-/// initiator still gets a link, and keeps it however many stale requests follow.
 #[tokio::test]
 async fn half_open_requests_cannot_lock_out_a_genuine_initiator() {
     use retinue::endpoint::InboundLinkLimits;
@@ -237,8 +217,6 @@ async fn half_open_requests_cannot_lock_out_a_genuine_initiator() {
             .expect("the genuine initiator gets a link");
     stream.write_all(b"hello").await.unwrap();
 
-    // The application finds the genuine link among the queued ones (displaced stale ones
-    // read as ended), and its data arrives.
     let mut served = None;
     for _ in 0..5 {
         let accepted = tokio::time::timeout(Duration::from_secs(1), hub.accept())
@@ -258,7 +236,6 @@ async fn half_open_requests_cannot_lock_out_a_genuine_initiator() {
         .unwrap();
     assert_eq!(&got, b"hello");
 
-    // More stale requests displace each other, never the active link.
     for seed in 10..30 {
         wire.request(dest, *hub_id.public(), seed);
     }
@@ -272,8 +249,6 @@ async fn half_open_requests_cannot_lock_out_a_genuine_initiator() {
     assert_eq!(&got, b"again");
 }
 
-/// Links waiting for `accept` are bounded per destination, so a destination nobody accepts
-/// from cannot accumulate links without limit, and does not block another destination.
 #[tokio::test]
 async fn unaccepted_links_are_bounded_per_destination() {
     use retinue::endpoint::InboundLinkLimits;
@@ -302,7 +277,6 @@ async fn unaccepted_links_are_bounded_per_destination() {
     assert_eq!(admitted, 64, "the destination's backlog holds 64 links");
     assert_eq!(hub.routing_counters().inbound_links_refused, 36);
 
-    // Another destination of the same kind is unaffected.
     wire.request(other_dest, *hub_id.public(), 300);
     assert_eq!(
         wire.proofs().await.len(),
@@ -310,7 +284,6 @@ async fn unaccepted_links_are_bounded_per_destination() {
         "the backlog is per destination"
     );
 
-    // Taking one from the queue makes room for one more.
     let _stream = tokio::time::timeout(Duration::from_secs(1), hub.accept())
         .await
         .expect("a queued link is ready")
@@ -319,8 +292,6 @@ async fn unaccepted_links_are_bounded_per_destination() {
     assert_eq!(wire.proofs().await.len(), 1);
 }
 
-/// The caps hold for reliable links too, and a reliable link's slot frees when its driver
-/// gives up on a peer that stopped answering.
 #[tokio::test]
 async fn reliable_links_are_capped_and_free_their_slot_when_the_driver_gives_up() {
     use retinue::endpoint::InboundLinkLimits;
@@ -335,7 +306,6 @@ async fn reliable_links_are_capped_and_free_their_slot_when_the_driver_gives_up(
         total: 8,
         per_destination: 2,
     });
-    // A short RTT estimate keeps the give-up (five backed-off tries) under a second.
     hub.set_reliable_initial_rtt(Duration::from_millis(10));
     let name = DestinationName::new("flood", ["reliable"]);
     let dest = name.destination_hash(hub_id.public());
@@ -345,7 +315,6 @@ async fn reliable_links_are_capped_and_free_their_slot_when_the_driver_gives_up(
     let pending: Vec<_> = (0..2)
         .map(|seed| wire.request(dest, *hub_id.public(), seed))
         .collect();
-    // Activate promptly: the hub times its channel by the request-to-RTT-packet delay.
     let links = establish(&pending, &wire.proofs_n(2).await);
     for (i, link) in links.iter().enumerate() {
         wire.activate(link, i as u8);
@@ -357,7 +326,6 @@ async fn reliable_links_are_capped_and_free_their_slot_when_the_driver_gives_up(
     );
     assert_eq!(hub.routing_counters().inbound_links_refused, 1);
 
-    // Write to one; the wire never proves it, so the driver gives up and closes the link.
     let mut stream = tokio::time::timeout(Duration::from_secs(1), hub.accept_reliable())
         .await
         .expect("a queued link is ready")
@@ -379,7 +347,6 @@ async fn reliable_links_are_capped_and_free_their_slot_when_the_driver_gives_up(
     );
 }
 
-/// A best-effort reader that falls too far behind gets an error, not a stream with a hole.
 #[tokio::test]
 async fn an_overrun_best_effort_stream_fails_instead_of_losing_bytes_silently() {
     use tokio::io::AsyncReadExt;
@@ -397,14 +364,12 @@ async fn an_overrun_best_effort_stream_fails_instead_of_losing_bytes_silently() 
     let pending = [wire.request(dest, *hub_id.public(), 0)];
     let link = establish(&pending, &wire.proofs().await).remove(0);
 
-    // Far more than the stream's buffer and queue hold, with nobody reading.
     let chunk = [0x5au8; 400];
     let mut sent = 0usize;
     for n in 0u32..1_000 {
         let mut iv = [0u8; 16];
         iv[..4].copy_from_slice(&n.to_be_bytes());
         assert!(wire.sink.deliver(link.data_packet(&chunk, &iv)));
-        // Let the router take it, so the router's own queue is not what overflows.
         for _ in 0..4 {
             tokio::task::yield_now().await;
         }

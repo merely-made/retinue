@@ -1,5 +1,3 @@
-//! The host handle to a running direct-PHY serial pump.
-
 use std::io;
 use std::path::Path;
 use std::time::Duration;
@@ -17,11 +15,6 @@ use crate::link::Received;
 use crate::lora::LoRaParams;
 use crate::serial::{PumpError, PumpStatus, TransmitError};
 
-/// Cloneable control lane for publishing host projections while a packet
-/// driver owns the radio link.
-///
-/// This handle carries opaque snapshot bytes only. It cannot transmit or
-/// receive radio frames, inspect the display schema, or shut the link down.
 #[derive(Clone)]
 pub struct DirectPhyUiControl {
     ui_snapshot: mpsc::Sender<UiSnapshotRequest>,
@@ -44,7 +37,6 @@ impl DirectPhyUiControl {
     }
 }
 
-/// A running serial connection to Tulle direct-PHY firmware.
 pub struct DirectPhySerialLink {
     tx: mpsc::Sender<TxRequest>,
     profile: mpsc::Sender<ProfileRequest>,
@@ -77,13 +69,10 @@ impl DirectPhySerialLink {
         Ok(Self::spawn_io(port, profile, params, budget, config))
     }
 
-    /// Queue an ordinary packet through the shared airtime gate.
     pub async fn send(&self, frame: impl Into<Vec<u8>>) -> Result<Duration, TransmitError> {
         self.queue(frame.into(), false).await
     }
 
-    /// Queue a Reticulum announce through the same duty gate plus this interface's
-    /// announce-specific pacing cap.
     pub async fn send_announcement(
         &self,
         frame: impl Into<Vec<u8>>,
@@ -91,11 +80,6 @@ impl DirectPhySerialLink {
         self.queue(frame.into(), true).await
     }
 
-    /// Apply a new complete radio profile without dropping the serial session.
-    ///
-    /// Some native-USB firmware cannot observe a host detach and emits its online
-    /// event only once per boot. Reconfiguration therefore belongs inside the
-    /// running pump, serialized against transmit and UI commands.
     pub async fn reconfigure(&self, profile: PhyProfile) -> Result<(), ReconfigureError> {
         let command = direct_phy::encode_configure(profile)
             .map_err(|error| ReconfigureError::InvalidProfile(format!("{error:?}")))?;
@@ -213,18 +197,12 @@ impl DirectPhySerialLink {
         }
     }
 
-    /// Obtain the UI-only control lane before moving this link into a packet
-    /// driver.
     pub fn ui_control(&self) -> DirectPhyUiControl {
         DirectPhyUiControl {
             ui_snapshot: self.ui_snapshot.clone(),
         }
     }
 
-    /// Publish an opaque, versioned host projection to the on-device UI.
-    ///
-    /// Tulle owns framing and acknowledgement only. The payload schema remains
-    /// `radio-face`'s responsibility at the host and firmware edges.
     pub async fn publish_ui_snapshot(&self, snapshot: &[u8]) -> Result<(), UiSnapshotError> {
         self.ui_control().publish(snapshot).await
     }
@@ -233,9 +211,6 @@ impl DirectPhySerialLink {
         self.rx.recv().await
     }
 
-    /// Discards frames already delivered by the serial pump but not yet assigned
-    /// to a protocol adapter. The personality runtime uses this at a profile
-    /// boundary so an old-profile frame is never delivered to the new adapter.
     pub(crate) fn discard_buffered_rx(&mut self) -> usize {
         let mut discarded = 0;
         while self.rx.try_recv().is_ok() {

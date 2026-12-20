@@ -1,10 +1,3 @@
-"""Measure rejected retune, unchanged listening, and read-only flash counts.
-
-Requires the observation/flashcounts T114 firmware in US915 modem mode.
-The deliberately out-of-region configuration must be rejected before SPI.
-No persisted setting is changed. V4 receives the original runtime PHY and
-sends three synthetic frames after rejection to check continued reception.
-"""
 from __future__ import annotations
 
 import argparse
@@ -20,6 +13,14 @@ from serial.tools.list_ports import comports
 from o3_usb_bench import (
     Port, collect_events, discovery, drain, request_cursor, request_profile, tx, utc_now,
 )
+
+CLI_DESCRIPTION = """Measure rejected retune, unchanged listening, and read-only flash counts.
+
+Requires the observation/flashcounts T114 firmware in US915 modem mode.
+The deliberately out-of-region configuration must be rejected before SPI.
+No persisted setting is changed. V4 receives the original runtime PHY and
+sends three synthetic frames after rejection to check continued reception.
+"""
 
 
 def probe(port: Port, command: bytes, pattern: bytes) -> dict:
@@ -48,7 +49,7 @@ def air(port: Port) -> dict:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("--t114", default="COM10")
     parser.add_argument("--v4", default="COM6")
     parser.add_argument("--output", type=Path, required=True)
@@ -90,8 +91,6 @@ def main() -> int:
         raw = bytes.fromhex(records[0]["raw_record"])
         if len(raw) != 40 or raw[30:32] != bytes((1, 3)) or int.from_bytes(raw[32:36], "big") == 0:
             raise RuntimeError("expected Retune/InvalidProfile with nonzero work id")
-        # Read the retained refusal repeatedly; each reply must preserve its bytes
-        # and cursor metadata. Request ids are transport correlation only.
         reads = []
         started = time.perf_counter()
         for _ in range(64):

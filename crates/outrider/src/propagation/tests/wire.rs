@@ -1,5 +1,3 @@
-//! Captured request grammar and fractional announce transition boundaries.
-
 use super::*;
 
 #[test]
@@ -104,8 +102,6 @@ fn propagation_flexibility_is_subtracted_before_target_quantization() {
     }
 }
 
-/// LXMF 1.3.2 refuses a propagation announce without implementation name and version, so
-/// encoding fills in Outrider's and keeps a caller's own.
 #[test]
 fn encoding_names_the_implementation_as_stock_1_3_2_requires() {
     let announce = PropagationAnnounce::decode(&captured_announce()).unwrap();

@@ -1,11 +1,3 @@
-//! RNS UDPInterface: one raw packet per IPv4 datagram, IFAC-sealed when configured, with no
-//! framing, handshake or keepalive (`UDPInterface.py` 40-151).
-//!
-//! The usual stock config listens on `0.0.0.0` and forwards to a subnet broadcast on the same
-//! port, so a host hears its own frames. Announce and link echoes are already dropped by the
-//! router; this carrier also drops any frame it sent within the last 2 s, which covers path
-//! requests and plain data.
-
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::Arc;
@@ -20,19 +12,13 @@ use crate::auto::HashRing;
 use crate::endpoint::{Endpoint, InterfaceId, InterfaceSink, OutboundPackets};
 use crate::ifac::Ifac;
 
-/// Stock's hardware MTU for UDP (`UDPInterface.py` 74).
 pub const HW_MTU: usize = 1064;
-/// Stock's bitrate guess, which sizes the announce cap (`UDPInterface.py` 41, 80).
 pub const BITRATE_GUESS: u64 = 10_000_000;
-/// Receive buffer: past every frame a peer may legally send.
 pub(crate) const RX_BUF: usize = 2048;
-/// Pause after a failed receive, so a dead socket cannot spin.
 pub(crate) const RX_ERROR_PAUSE: Duration = Duration::from_millis(100);
 const ECHO_RING: usize = 32;
 const ECHO_WINDOW_MS: u64 = 2_000;
 
-/// Whether a received frame is within stock's bound: the packet left after removing an
-/// `ifac`-byte code may be at most `hw_mtu + ifac` (`Transport.py` 1790-1791).
 pub(crate) fn frame_fits(len: usize, hw_mtu: usize, ifac: usize) -> bool {
     len.saturating_sub(ifac) <= hw_mtu + ifac
 }
@@ -41,22 +27,14 @@ pub(crate) fn frame_hash(frame: &[u8]) -> [u8; 32] {
     Sha256::digest(frame).into()
 }
 
-/// Where the carrier receives and sends: stock's `listen_ip`/`listen_port` and
-/// `forward_ip`/`forward_port`. A missing `listen` makes it send-only, a missing `forward`
-/// receive-only (stock needs both; `UDPInterface.py` 90-114).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct UdpConfig {
     pub listen: Option<SocketAddrV4>,
     pub forward: Option<SocketAddrV4>,
-    /// Set SO_REUSEADDR on the receive socket, so carriers on one host can share a
-    /// broadcast port. Stock sets nothing; off by default.
     pub reuse_address: bool,
 }
 
 impl UdpConfig {
-    /// Stock's `device` option: listen on and forward to the subnet broadcast of `device`'s
-    /// first IPv4 address (`UDPInterface.py` 83-87). Binding the broadcast address means the
-    /// carrier hears broadcasts only.
     #[cfg(all(feature = "auto", unix))]
     pub fn device(device: &str, listen_port: u16, forward_port: u16) -> io::Result<Self> {
         let netif = super::netinfo::find(device)?
@@ -75,14 +53,11 @@ impl UdpConfig {
     }
 }
 
-/// Frame counters of one UDP carrier.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct UdpCounters {
     pub rx: u64,
     pub tx: u64,
-    /// Frames this carrier itself sent within the last 2 s, heard back and dropped.
     pub own_echo: u64,
-    /// Frames past stock's size bound, dropped.
     pub oversize: u64,
 }
 
@@ -94,11 +69,9 @@ struct Counters {
     oversize: AtomicU64,
 }
 
-/// A running UDP carrier. It stops when the endpoint closes or detaches its interface.
 #[derive(Debug)]
 pub struct UdpHandle {
     pub id: InterfaceId,
-    /// The bound receive address, if the carrier listens.
     pub local: Option<SocketAddr>,
     counters: Arc<Counters>,
 }
@@ -116,13 +89,6 @@ impl UdpHandle {
 }
 
 impl Endpoint {
-    /// Attach an RNS UDPInterface. Stock peers that set `network_name` or `passphrase`
-    /// without `ifac_size` use [`Ifac::for_stream`]'s 16-byte codes.
-    ///
-    /// Each frame is sent from one ephemeral, broadcast-enabled socket, as stock sends from a
-    /// fresh one (`UDPInterface.py` 130-135). The interface takes stock's 10 Mbit/s bitrate
-    /// guess. Its frame limit is the protocol MTU plus the code: [`HW_MTU`] bounds only what
-    /// is received.
     pub async fn attach_udp(&self, cfg: UdpConfig, ifac: Option<Ifac>) -> io::Result<UdpHandle> {
         let rx = cfg
             .listen
@@ -186,7 +152,6 @@ async fn run(
         tokio::select! {
             packet = out.recv() => {
                 let Some(packet) = packet else { return };
-                // Receive-only drops what it is offered; a packet IFAC cannot seal is skipped.
                 let (Some((socket, to)), Ok(wire)) = (&tx, out.encode(&packet)) else { continue };
                 sent.insert(frame_hash(&wire), now_ms());
                 if socket.send_to(&wire, *to).await.is_ok() {

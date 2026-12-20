@@ -1,9 +1,5 @@
-//! Link bridges, the reverse table, and link MTU clamping.
-
 use super::*;
 
-/// The reverse table carries a proof once, only from the interface its packet left by,
-/// within `REVERSE_TIMEOUT`, and holds at most `REVERSE_TABLE_CAPACITY` return paths.
 #[tokio::test]
 async fn reverse_table_is_consumed_on_use_expires_and_is_bounded() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0xB1; 64]));
@@ -108,9 +104,6 @@ async fn a_link_bridge_accepts_only_its_two_interfaces() {
     assert_eq!(counters.policy_rejected, 1);
 }
 
-/// A routing endpoint with a radio side `a` and an IFAC'd 255-byte side `b`, a learned
-/// destination behind `b`, and that destination's link request, addressed through the
-/// endpoint and asking for 500 bytes.
 pub(super) fn transit_fixture() -> (
     Endpoint,
     Interface,
@@ -174,8 +167,6 @@ fn link_data(link_id: AddressHash) -> Packet {
     }
 }
 
-/// A carried request is clamped to the smaller side less its access code (255 - 8), and
-/// keeps its link id. Its bridge waits for the proof, with the per-hop deadline.
 #[tokio::test]
 async fn a_carried_link_request_is_clamped_to_both_sides() {
     let (endpoint, a, b, _, pending, request) = transit_fixture();
@@ -194,9 +185,6 @@ async fn a_carried_link_request_is_clamped_to_both_sides() {
     );
 }
 
-/// A carried request's proof deadline includes the outbound interface's MTU airtime
-/// (`Transport.py` 2059-2062, 3200-3202): 6 s per hop ahead plus 3.3 s, or what a configured
-/// bitrate gives in its place.
 #[tokio::test]
 async fn a_carried_request_waits_for_the_outbound_airtime() {
     for bitrate in [None, Some(1_200)] {
@@ -216,8 +204,6 @@ async fn a_carried_request_waits_for_the_outbound_airtime() {
     }
 }
 
-/// A request whose MTU must be lowered under a link mode this node cannot encode is
-/// dropped and takes no slot; one that already fits is carried as it is.
 #[tokio::test]
 async fn a_relay_drops_a_request_it_cannot_clamp() {
     let (endpoint, a, b, _, pending, mut request) = transit_fixture();
@@ -245,8 +231,6 @@ async fn a_relay_drops_a_request_it_cannot_clamp() {
     );
 }
 
-/// With the destination's identity unknown, the proof cannot be checked; it is carried
-/// only from the destination's side.
 #[tokio::test]
 async fn without_the_destinations_identity_only_its_side_proves() {
     let (endpoint, a, b, responder, pending, request) = transit_fixture();
@@ -270,8 +254,6 @@ async fn without_the_destinations_identity_only_its_side_proves() {
     assert!(bridge.proof_deadline.is_none());
 }
 
-/// A proof this node does not send on, here for the hop ceiling, leaves its bridge
-/// unvalidated; RNS marks a bridge validated only as it transmits the proof.
 #[tokio::test]
 async fn a_proof_validates_its_bridge_only_once_carried() {
     let (endpoint, a, b, responder, pending, request) = transit_fixture();
@@ -280,8 +262,6 @@ async fn a_proof_validates_its_bridge_only_once_carried() {
     b.outbound.queues.delivery_complete();
     let trailer = link::request_trailer(&carried).unwrap().unwrap();
     let (_, mut proof) = link::accept(&carried, &responder, &[0x99; 64], trailer).unwrap();
-    // Forwarded, it would carry `PATHFINDER_M` hops, which the next hop refuses
-    // (`Packet.py` 250).
     proof.hops = MAX_HOPS - 1;
     route(&endpoint.shared, b.id(), proof);
     assert!(a.outbound.queues.pop().is_none());
@@ -290,9 +270,6 @@ async fn a_proof_validates_its_bridge_only_once_carried() {
     assert!(bridge.proof_deadline.is_some());
 }
 
-/// Nothing crosses a carried link before its destination proves it: early data, a proof
-/// signed by another identity, and the real proof heard from the initiator's side are all
-/// dropped. The real proof from the destination's side validates the bridge.
 #[tokio::test]
 async fn a_bridge_carries_nothing_until_the_destination_proves_it() {
     let (endpoint, a, b, responder, pending, request) = transit_fixture();
@@ -325,8 +302,6 @@ async fn a_bridge_carries_nothing_until_the_destination_proves_it() {
     );
 }
 
-/// At capacity a request displaces the stalest unproved link; with every slot validated,
-/// it is refused and not carried.
 #[tokio::test]
 async fn a_full_transit_table_never_evicts_a_validated_link() {
     let (endpoint, a, b, responder, pending, request) = transit_fixture();
@@ -371,8 +346,6 @@ async fn a_full_transit_table_never_evicts_a_validated_link() {
         .get_mut(&unproved)
         .unwrap()
         .proof_deadline = Some(now + LINK_TRANSPORT_TTL);
-    // A fresh request: a byte-identical retransmission of the refused one is now a
-    // duplicate, filtered before transit as RNS's packet hashlist filters it.
     let (fresh, mut fresh_request) = link::PendingLink::open(
         request.destination,
         *responder.public(),
@@ -392,14 +365,12 @@ async fn a_full_transit_table_never_evicts_a_validated_link() {
     assert!(!bridges.contains_key(&unproved));
 }
 
-/// With every slot validated, a link unheard for the RNS link timeout yields to a new
-/// request, so finished links cannot lock a transport node out of carrying more.
 #[tokio::test]
 async fn an_idle_validated_link_yields_to_a_new_request() {
     let (endpoint, a, b, _, pending, request) = transit_fixture();
     let now = Instant::now();
     let Some(idle_since) = now.checked_sub(LINK_TRANSPORT_IDLE) else {
-        return; // A monotonic clock this young cannot express an idle link.
+        return;
     };
     let validated = |byte: u8, seen| {
         (
@@ -425,7 +396,6 @@ async fn an_idle_validated_link_yields_to_a_new_request() {
     assert!(!bridges.contains_key(&AddressHash::from_bytes([1; 16])));
 }
 
-/// A destination answers with no more than the interface that heard the request carries.
 #[tokio::test]
 async fn a_responder_clamps_the_link_to_its_receiving_interface() {
     let identity = PrivateIdentity::from_secret_bytes(&[0x9A; 64]);
@@ -447,8 +417,6 @@ async fn a_responder_clamps_the_link_to_its_receiving_interface() {
     assert_eq!(pending.prove(&proof).unwrap().mtu(), 300);
 }
 
-/// A signalled MTU of 0 means the protocol MTU (`Link.py` 194), and a request below the
-/// smallest workable link is held to that floor.
 #[tokio::test]
 async fn a_responder_floors_what_it_offers() {
     let identity = PrivateIdentity::from_secret_bytes(&[0x9C; 64]);
@@ -490,9 +458,6 @@ const TCP: crate::endpoint::HwMtu = crate::endpoint::HwMtu::Auto {
     bitrate: 10_000_000,
 };
 
-/// A transit hop between two autoconfigured TCP interfaces keeps 16384 end to end, clamps a
-/// larger request to it, and drops the trailer of a request leaving by a protocol interface
-/// (`Transport.py` 2063-2088).
 #[tokio::test]
 async fn a_transit_hop_clamps_to_what_both_interfaces_signal() {
     for (out_mtu, asked, carried) in [
@@ -538,8 +503,6 @@ async fn a_transit_hop_clamps_to_what_both_interfaces_signal() {
     }
 }
 
-/// A responder offers what its receiving interface signals: 16384 on TCP, 1196 on Auto,
-/// and at most the configured ceiling.
 #[tokio::test]
 async fn a_responder_offers_its_signalled_hardware_mtu() {
     let identity = PrivateIdentity::from_secret_bytes(&[0xA4; 64]);

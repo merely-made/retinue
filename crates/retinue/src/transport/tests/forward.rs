@@ -1,5 +1,3 @@
-//! The forwarding decisions, against both containers where they hold a table.
-
 use core::cell::Cell;
 
 use super::*;
@@ -77,7 +75,6 @@ fn the_crossing_gate_keeps_its_order() {
         cross_gate(&refused, 0, 2, || true, |_| true),
         Err(Refusal::Ingress)
     );
-    // At the ceiling the memory is not consulted, and egress is asked first.
     let ran = Cell::new(false);
     let remembered = || {
         ran.set(true);
@@ -194,14 +191,11 @@ fn the_hop_sequence_keeps_its_order() {
     ];
     for (n, ((decision, looked, asked), expected)) in cases.into_iter().enumerate() {
         assert_eq!(decision, expected, "case {n}");
-        // The route is read only after the memory, and egress only with a route.
         assert_eq!(looked, n >= 5, "case {n}: route read");
         assert_eq!(asked, n >= 6, "case {n}: egress asked");
     }
 }
 
-/// A packet not addressed to this node as its transport hop, such as a type-2 request for
-/// one of its own destinations, is local whatever the carriage policy, and nothing is asked.
 #[test]
 fn a_packet_not_addressed_to_this_hop_bypasses_every_transit_check() {
     let refused = Carriage {
@@ -265,14 +259,12 @@ fn an_unsent_request_leaves_the_bridges_as_they_were<S: TestStore<LinkBridge<u64
             IDLE,
         )
     };
-    // New, into room.
     let mut store = S::default();
     let (record, undo) = admit(&mut store, 1, 10);
     assert_eq!(record, BridgeRecord::New { evicted: None });
     assert_eq!(store.get(&key(1)), Some(&bridge(10, Some(40))));
     unsent_request(&mut store, &key(1), undo);
     assert_eq!(store, S::default());
-    // A retransmission replaces an unproved bridge; a validated one stands.
     for deadline in [Some(40), None] {
         let mut store = S::default();
         store.insert(key(1), bridge(10, deadline)).unwrap();
@@ -287,7 +279,6 @@ fn an_unsent_request_leaves_the_bridges_as_they_were<S: TestStore<LinkBridge<u64
         unsent_request(&mut store, &key(1), undo);
         assert_eq!(store, before, "{deadline:?}");
     }
-    // New into a full table: the evicted bridge comes back where it stood.
     let mut store: S = filled(cap, |n| bridge(n as u64, Some(1_000)));
     let before = store.clone();
     let (record, undo) = admit(&mut store, cap + 5, 20);
@@ -308,7 +299,6 @@ fn proofs_go_back_by_their_return_path<S: TestStore<ReverseEntry<u64>>>() {
         ingress: false,
         ..ON
     };
-    // (link proof, arrived, hops, carriage, egress, decision, path kept)
     let cases = [
         (true, 2, 0, ON, true, Transit::Local, true),
         (false, 2, 0, off(), true, Transit::CarriageOff, true),

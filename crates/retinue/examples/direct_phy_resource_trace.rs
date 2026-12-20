@@ -1,10 +1,3 @@
-//! Trace the Retinue Resource state machines directly over two Tulle
-//! direct-PHY radios.
-//!
-//! This bypasses `Endpoint` while keeping the real Link, Resource codec, and
-//! RF packets. It is a bench diagnostic for separating Resource/HMU behavior
-//! from Endpoint routing and session registration.
-
 use std::time::Duration;
 
 use retinue::destination::DestinationName;
@@ -115,7 +108,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut iv = iv_gen();
     let mut random_hash = [0_u8; RANDOM_HASH_LEN];
     random_hash.copy_from_slice(&[0x51, 0x52, 0x53, 0x54]);
-    // Three seconds covers a request-plus-part round trip on this profile.
     let timing = Timing {
         rtt: 3_000,
         floor: 3_000,

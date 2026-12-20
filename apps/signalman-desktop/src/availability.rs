@@ -1,5 +1,3 @@
-//! Signalman's owner-facing projection of stored radio observations.
-
 use signalman::observation::persistence::{
     DurableCapture, PersistenceError, ReadLimits, Retention, StoreOutcome, StoredCapture,
     encode_stored, read, retained_capture, store, write_stored,
@@ -61,8 +59,6 @@ pub fn export_capture(path: &Path, capture: &AvailabilityCapture) -> Result<(), 
     write_stored(path, &capture.stored).map_err(persistence_message)
 }
 
-/// Admit one collector-supplied capture into the live projection and optional
-/// durable path. Disabled durability executes the storage API's zero-write path.
 pub fn accept_live_capture(
     source: String,
     stored: StoredCapture,
@@ -98,8 +94,6 @@ pub fn accept_live_capture(
     ))
 }
 
-/// Apply the owner's current bounds to a collector bundle before the same
-/// retained envelope is projected and optionally written.
 pub fn accept_live_bundle(
     source: String,
     bundle: &ObservationBundle,

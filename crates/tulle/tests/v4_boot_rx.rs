@@ -1,4 +1,3 @@
-//! Exercise the actual board adapter without linking ESP hardware drivers.
 #![forbid(unsafe_code)]
 
 #[path = "../../../firmware/heltec-v4-phy/src/host/boot_rx.rs"]
@@ -75,7 +74,6 @@ async fn permitted_read_only_queries_select_ordinary_service() {
     }
 }
 
-/// What stock Reticulum writes on opening an RNode: detect, then firmware, platform and MCU.
 const RNS_OPENING: [u8; 13] = [
     0xc0, 0x08, 0x73, 0xc0, 0x50, 0x00, 0xc0, 0x48, 0x00, 0xc0, 0x49, 0x00, 0xc0,
 ];
@@ -107,7 +105,6 @@ async fn an_rnode_detect_cannot_bypass_a_pending_claim() {
 
 #[tokio::test]
 async fn a_first_owner_frame_keeps_the_claim_window() {
-    // Version 1, then the request tag; split so its opening FEND arrives alone.
     let mut rx = BootRx::new(Input::new(&[&[0xc0], &[0x01, 0x01, 0xc0]]));
     assert!(!rx.prefetch_query(true).await.unwrap());
     assert_eq!(drain(&mut rx).await, [0xc0, 0x01, 0x01, 0xc0]);

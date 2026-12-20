@@ -1,11 +1,3 @@
-//! A retinue TCP client that survives its hub restarting, for `oracle/interop_tcp_reconnect.py`.
-//!
-//! Dials RETINUE_HOST:RETINUE_PORT by name and prints, one per line:
-//! `DEST <hash>`, `ATTACHED <id> <online>`, `ONLINE <id> <online>` on each change, and
-//! `LEARNED <hash> <id>` per announce heard. It announces once on first coming online.
-//! Commands on stdin: `ANNOUNCE`, and `LINK <hash>`, which prints `ROUTE <hash> <id|none>`
-//! then `LINKED` or `LINK_FAILED`.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -94,7 +86,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Stdin lines, read on a thread: the crate's tokio has no stdin.
 fn stdin_lines() -> mpsc::UnboundedReceiver<String> {
     let (tx, rx) = mpsc::unbounded_channel();
     std::thread::spawn(move || {

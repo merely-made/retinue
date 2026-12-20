@@ -1,4 +1,3 @@
-//! Local-only stock network stamp qualification peer. Driven by oracle/interop_network_stamps.py.
 use retinue::endpoint::{Endpoint, NetworkStampPolicy, StampDirectory};
 use retinue::stamp::StampCost;
 use retinue::{AddressHash, DestinationName, PrivateIdentity, RatchetPolicy, RatchetStore};
@@ -36,7 +35,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(StampCost::from_fp(args[i].parse()?))
     };
     let policy = if args[1] == "default" {
-        // The stock 1.6.2 defaults; only enforcement is chosen.
         NetworkStampPolicy {
             enforce: args[2] == "enforce",
             ..Default::default()

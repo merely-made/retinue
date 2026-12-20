@@ -1,5 +1,3 @@
-//! Coverage policy and latched coverage-loss returns.
-
 use tulle::personality::{
     Acknowledgement, ControllerError, ControllerEvent, ControllerState, CoverageEvidence,
     CoveragePolicy, InterruptionPolicy, PauseOutcome, ReturnReason, StopCapability,

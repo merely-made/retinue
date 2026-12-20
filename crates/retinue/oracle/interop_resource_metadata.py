@@ -1,17 +1,3 @@
-"""Resource metadata gate, both directions: RNS's `Resource(data, metadata=...)`.
-
-First stock RNS sends Retinue's Endpoint a Resource with metadata. RNS frames the packed
-metadata in front of the data and sets the advertisement's metadata flag (0x20); Retinue
-must hand back the data alone and the metadata separately, and prove the transfer so the
-RNS sender concludes COMPLETE.
-
-Then Retinue publishes a Resource with metadata to an RNS destination that accepts every
-Resource. RNS must conclude COMPLETE with the exact data and the metadata Retinue sent as
-`resource.metadata`, and Retinue's publish must return Ok on RNS's proof.
-
-Build: cargo build -p retinue --examples --all-features --locked
-Run:   python -u interop_resource_metadata.py   (CARGO_TARGET_DIR as for the build)
-"""
 from __future__ import annotations
 
 import hashlib
@@ -23,10 +9,10 @@ from library_gate import RESOURCE_STATUS, Retinue, payload, start_rns, supervise
 TITLE = "RESOURCE METADATA INTEROP"
 LENGTH = 120_000
 SEED = 0x3E7A
-SINK_SEED = bytes([0x5A] * 64)  # RNS_SINK_SEED in examples/library_oracle/main.rs
+SINK_SEED = bytes([0x5A] * 64)
 PAYLOAD = payload(LENGTH, SEED)
 RNS_METADATA = {"name": "rns.bin", "size": LENGTH, "tags": ["a", "b"]}
-RETINUE_METADATA = {"name": "retinue.bin", "n": 7}  # RETINUE_METADATA in examples/library_oracle/resource.rs
+RETINUE_METADATA = {"name": "retinue.bin", "n": 7}
 
 
 def main() -> int:
@@ -42,7 +28,6 @@ def main() -> int:
         received_concluded = threading.Event()
         state: dict[str, object] = {}
 
-        # Phase 1: RNS sends to Retinue, with metadata.
         class Linker:
             aspect_filter = "retinue.library-resource"
 
@@ -78,7 +63,6 @@ def main() -> int:
         if link is not None:
             link.teardown()
 
-        # Phase 2: Retinue sends to RNS, with metadata.
         identity = RNS.Identity.from_bytes(SINK_SEED)
         sink = RNS.Destination(identity, RNS.Destination.IN, RNS.Destination.SINGLE,
                                "retinue", "library-sink")
@@ -87,7 +71,7 @@ def main() -> int:
             state["received_status"] = resource.status
             try:
                 data = resource.data.read() if hasattr(resource.data, "read") else bytes(resource.data or b"")
-            except Exception as error:  # report, do not mask the verdict
+            except Exception as error:
                 data = b""
                 state["read_error"] = repr(error)
             state["received_data"] = data

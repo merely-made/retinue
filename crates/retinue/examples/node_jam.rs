@@ -1,19 +1,3 @@
-//! Hold the channel busy, so a board's listen-before-talk has something to hear.
-//!
-//! Pressure point 2's receipt needs an occupied band. This transmits back-to-back frames
-//! from a modem for a stated span, filling the air the way a chatty neighbour would. The
-//! board under test should find the channel busy, back off, and say so in its counters —
-//! and, crucially, should still get its traffic out once the jam ends rather than having
-//! given up permanently.
-//!
-//! ```text
-//! node_jam MODEM_PORT [SECONDS] [FRAME_BYTES]
-//! ```
-//!
-//! Not a Reticulum peer and not pretending to be: the frames are junk, sent only to occupy
-//! the channel. Deliberately at the board's own profile, because a jam on a different
-//! spreading factor is a jam the board's CAD would not see.
-
 use std::time::Duration;
 
 use tulle::PhyProfile;
@@ -43,8 +27,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut radio = DirectPhySerialLink::open(
         &port,
         profile,
-        // A jam is precisely the case an airtime budget exists to prevent, so it is opened
-        // wide on purpose. This tool is a bench instrument, never a shipped path.
         AirtimeBudget::new(600_000, 600_000),
         DirectPhySerialConfig {
             online_timeout: Duration::from_secs(10),

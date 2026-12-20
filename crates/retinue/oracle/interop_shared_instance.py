@@ -1,25 +1,3 @@
-"""Does retinue attach to a stock shared instance as a stock local client does (review A6)?
-
-Topology, all on loopback TCP with free ports (the user's rnsd is untouched):
-
-    third party T --TCP--> P1 shared instance <--local-- P2, P3 stock clients
-                                              <--local-- retinue (shared_instance_peer)
-
-Passes on stock state only:
-  (a) hop transparency: retinue's hops to P2's destination D equal P3's RNS.Transport.hops_to;
-      to T's destination, retinue's wire hops plus one equal P2's and P3's hops_to (retinue
-      keeps wire hops, one fewer than RNS's; Transport.py 1936-1939). D's 0 also follows from
-      saturation, so retinue's route to D must name no transport node and its route to T
-      must name P1's.
-  (b) a link from retinue to D goes ACTIVE in P2, and P2 proves a packet on it.
-  (c) after P1 is killed and restarted, P2 regains has_path(retinue's destination) within
-      30 s with no announce from retinue: its path response 10 s after reconnecting
-      (LocalInterface.py 153-185; Transport.py 3705-3709).
-
-The node half (`--node CONFIG_DIR`) is also used by interop_tunnel.py.
-
-Run: CARGO_TARGET_DIR=... ./.venv/bin/python -u interop_shared_instance.py
-"""
 from __future__ import annotations
 
 import json
@@ -40,7 +18,6 @@ from ingress_harness import REPO, Child, free_port, verdict, wait_until
 
 
 def example(name: str, env: dict) -> Child:
-    """Build and start a retinue example; returns once it printed UP."""
     subprocess.run(["cargo", "build", "--quiet", "-p", "retinue", "--example", name], cwd=REPO, check=True)
     target = Path(os.environ.get("CARGO_TARGET_DIR", REPO.parent.parent / "target"))
     child = Child([str(target / "debug" / "examples" / name)], name, env)
@@ -63,7 +40,6 @@ def ask(child: Child, command: str, pattern: str, timeout: float = 5):
 
 
 class Node(Child):
-    """A stock RNS process driven by JSON lines; `reticulum` and `interfaces` are config text."""
 
     def __init__(self, label: str, reticulum: str, interfaces: str = "", config: Path | None = None):
         if config is None:
@@ -92,7 +68,6 @@ class Node(Child):
 
 
 def node_main(config_dir: str) -> None:
-    """The child side of Node: RNS plus stdin commands, with stock-state taps."""
     import RNS
 
     require_rns(RNS.__version__)
@@ -168,7 +143,7 @@ def node_main(config_dir: str) -> None:
     for line in sys.stdin:
         try:
             result = handle(json.loads(line))
-        except Exception as e:  # report, keep serving
+        except Exception as e:
             result = {"error": repr(e)}
         print("REPLY " + json.dumps(result), flush=True)
     RNS.exit(0)
@@ -183,8 +158,6 @@ def main() -> int:
     t = Node("t", "  share_instance = No\n  enable_transport = No\n",
              "  [[p1]]\n    type = TCPClientInterface\n    enabled = yes\n"
              f"    target_host = 127.0.0.1\n    target_port = {tcp_port}\n")
-    # Stock programs share rnsd's configuration directory; each still takes an ephemeral
-    # transport identity, which is why retinue reaches P2's destination with header type 1.
     p2, p3 = Node("p2", shared, config=p1.config), Node("p3", shared, config=p1.config)
     ok = verdict("P2 and P3 are local clients of P1", p2.client and p3.client and not p1.client)
 
@@ -209,8 +182,6 @@ def main() -> int:
                   f"retinue {r_d}, P3 {s_d}")
     ok &= verdict("(a) hops to the third party match P2's and P3's hops_to", r_t is not None
                   and r_t + 1 == s_t2 == s_t3, f"retinue wire {r_t}, P2 {s_t2}, P3 {s_t3}")
-    # Saturation makes D read 0 either way, so check the hop-0 versus one-past distinction on
-    # retinue's own route: D is reached directly, T through P1 (Transport.py 1416-1437).
     via_d, via_t = route_via(d)[1], route_via(td)[1]
     ok &= verdict("(a) D's route names no transport node, T's names P1", via_d == "-"
                   and via_t == p1.transport_id, f"D via {via_d}, T via {via_t}, P1 {p1.transport_id}")

@@ -1,21 +1,8 @@
-//! The state a board's UI loop keeps around [`Controller`].
-//!
-//! Every board runs the same few lines between its events and the controller:
-//! `LocalStatus::display_on` follows the controller, a press records
-//! `WakeSource::Button`, and a host snapshot is dropped once older than its
-//! validity. [`BoardState`] holds them once, for the firmwares and the mirror.
-//! Panel power, frames and LEDs stay with the board.
-
 use crate::{
     controller::{Action, Controller, InputEvent, InputProfile, Screen},
     status::{HostSnapshot, LocalStatus, WakeSource},
 };
 
-/// Controller, local status and the current host snapshot.
-///
-/// `T` is the board's timestamp for when the snapshot arrived (an
-/// `embassy_time::Instant` on the boards, `()` when the caller tracks age
-/// itself); [`BoardState::expire_host`] turns it into an age.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BoardState<T> {
     profile: InputProfile,
@@ -62,12 +49,10 @@ impl<T: Copy> BoardState<T> {
         self.controller.screen(&self.local, self.host())
     }
 
-    /// Whether the panel should be lit: on, or forced on by a fault.
     pub fn panel_lit(&self) -> bool {
         self.controller.display_on() || self.local.fault.is_some()
     }
 
-    /// Replaces local status; `display_on` stays the controller's.
     pub fn set_local(&mut self, local: LocalStatus) {
         self.local = local;
         self.local.display_on = self.controller.display_on();
@@ -85,8 +70,6 @@ impl<T: Copy> BoardState<T> {
         self.host = None;
     }
 
-    /// Drops the snapshot if `age_secs(received_at)` has reached its validity.
-    /// Returns whether it was dropped.
     pub fn expire_host(&mut self, age_secs: impl FnOnce(T) -> u32) -> bool {
         let expired = self
             .host
@@ -97,7 +80,6 @@ impl<T: Copy> BoardState<T> {
         expired
     }
 
-    /// A classified press: records the wake source, then lets the controller act.
     pub fn press(&mut self, event: InputEvent) -> Action {
         self.local.last_wake = WakeSource::Button;
         let host = self.host.as_ref().map(|(snapshot, _)| snapshot);

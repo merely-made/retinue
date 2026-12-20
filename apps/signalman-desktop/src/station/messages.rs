@@ -1,4 +1,3 @@
-//! Bounded, acknowledged handoff from the application journal to its station.
 use super::*;
 use signalman::message::{Message, MessageEvent, MessageId, MessageStatus, QueuedReason};
 use std::collections::HashSet;
@@ -16,8 +15,6 @@ impl StationSender {
             .map(|pending| pending.len())
             .map_err(|_| "station handoff unavailable".into())
     }
-    /// Return whether this persisted intent was newly accepted by the actor.
-    /// Capacity or a stopped actor refuses without losing the journal intent.
     pub fn submit(&self, message: Message) -> Result<bool, String> {
         let id = message.id();
         let mut pending = self
@@ -36,8 +33,6 @@ impl StationSender {
         pending.insert(id);
         Ok(true)
     }
-    /// Release capacity only after the application persisted a terminal attempt
-    /// observation. A failed journal write retains the reservation.
     pub fn acknowledge(&self, id: MessageId) {
         if let Ok(mut pending) = self.pending.lock() {
             pending.remove(&id);

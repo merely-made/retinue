@@ -1,5 +1,3 @@
-# Finite attended stock-radio acceptance. Both radios must already be configured
-# compatibly, with contacts exchanged. This runner never flashes/configures them.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('meshtastic', 'meshcore')][string]$Protocol,

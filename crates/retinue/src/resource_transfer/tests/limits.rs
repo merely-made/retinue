@@ -1,4 +1,3 @@
-//! Explicit encoded and decoded Resource receive budgets.
 use super::*;
 use crate::Error;
 use crate::link::{CTX_RESOURCE_ADV, CTX_RESOURCE_RCL};
@@ -149,7 +148,7 @@ fn multipart_last_segment_obeys_remaining_decoded_budget() {
     drive(&mut sender, &mut bounded);
     assert!(sender.is_done());
     assert_eq!(bounded.segments_proved(), 1);
-    let extra = [1, 2]; // The advertised remaining budget is only one byte.
+    let extra = [1, 2];
     let token = send.seal(&content(&extra, &random), &iv());
     let second = Outgoing::new(&extra, &token, random, false).with_segment(2, 2, total, original);
     let mut sender = ResourceSender::from_outgoing(send, second);

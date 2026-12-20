@@ -14,7 +14,6 @@ fn endpoint(seed: u8) -> Endpoint {
     )
 }
 
-/// Run a carrier for `ep` over the given streams, opened one per attempt.
 fn spawn_carrier(ep: &Endpoint, streams: Vec<DuplexStream>, framing: Framing) -> Arc<Mutex<usize>> {
     let interface = ep.attach_interface_with_frame_limit(HW_MTU).unwrap();
     let (outbound, sink) = interface.split();
@@ -66,7 +65,6 @@ async fn hdlc_kiss_and_ax25_carriers_exchange_announces() {
     }
 }
 
-/// Capture the HDLC wire bytes of one announce from `ep`.
 async fn announce_wire(ep: &Endpoint) -> Vec<u8> {
     let (left, mut right) = duplex(4096);
     spawn_carrier(ep, vec![left], Framing::Hdlc);
@@ -89,7 +87,6 @@ async fn a_stalled_partial_frame_is_discarded_after_100_ms() {
     let (head, tail) = wire.split_at(wire.len() / 2);
     right.write_all(head).await.unwrap();
     tokio::time::sleep(Duration::from_millis(150)).await;
-    // The tail alone is junk until the next flag; the stalled head is gone.
     right.write_all(&tail[..tail.len() - 1]).await.unwrap();
     right.write_all(&[hdlc::FLAG]).await.unwrap();
     assert!(!announce_received(&receiver).await);
@@ -160,7 +157,6 @@ async fn ax25_frames_carry_the_header_and_headerless_frames_are_dropped() {
     );
     tokio::time::sleep(Duration::from_millis(2_100)).await;
 
-    // A peer's announce without the header is not AX.25 and goes nowhere.
     let peer = endpoint(4);
     let (mut out, _) = peer.attach_interface().split();
     peer.announce(&name(), b"ax25");

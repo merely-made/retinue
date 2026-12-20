@@ -1,5 +1,3 @@
-//! Bounded GPX track import.
-
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use sha2::{Digest, Sha256};
@@ -42,8 +40,6 @@ fn valid_gpx_parent(name: &[u8], parent: Option<&[u8]>) -> bool {
 }
 
 pub(super) fn valid_utc_time(value: &str) -> bool {
-    // GPX timestamps are RFC 3339 UTC. Keep the literal source value, but do
-    // reject empty, non-UTC, and impossible-shape inputs before persistence.
     fn number(bytes: &[u8]) -> Option<u32> {
         std::str::from_utf8(bytes).ok()?.parse().ok()
     }
@@ -86,7 +82,6 @@ pub(super) fn valid_utc_time(value: &str) -> bool {
             && fraction[1..].iter().all(|byte| byte.is_ascii_digit()))
 }
 
-/// Read GPX without loading external entities or resources.
 pub fn import_gpx(bytes: &[u8], limits: ImportLimits) -> Result<ImportedTrack, ImportError> {
     if bytes.len() > limits.max_bytes {
         return Err(ImportError::TooLarge);

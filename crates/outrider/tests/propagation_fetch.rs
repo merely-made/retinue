@@ -55,7 +55,6 @@ async fn heard(endpoint: &Endpoint, destination: AddressHash) -> PeerAnnounce {
     }
 }
 
-/// A node that is also a known sender, and a recipient registered with ratchets.
 struct Pair {
     node: Arc<Endpoint>,
     node_identity: PrivateIdentity,
@@ -206,7 +205,6 @@ async fn a_default_fetch_from_our_node_is_acknowledged_and_drains_it() {
         store,
         NodePolicy::from_announce(&node_announce()),
     ));
-    // Each fetch is one link: serve it until the client closes it.
     let serve = || {
         let (endpoint, node) = (Arc::clone(&pair.node), Arc::clone(&node));
         tokio::spawn(async move {
@@ -347,7 +345,6 @@ async fn fetch_splits_haves_opens_each_entry_and_acknowledges_everything_receive
                 .await
                 .unwrap();
 
-            // The next session is refused outright.
             let mut refused = node.accept_resource().await.unwrap();
             let list = refused.session.receive_raw_request().await.unwrap();
             refused
@@ -442,7 +439,6 @@ async fn wants_are_capped_past_held_ids_and_an_unregistered_fetch_asks_for_nothi
                 .respond_value_auto(list.request_id, &packed(ids(&offered)))
                 .await
                 .unwrap();
-            // The held id takes no slot: the first two others are wanted.
             let get = session.receive_raw_request().await.unwrap();
             assert_eq!(
                 request_data(&get.packed),
@@ -477,7 +473,6 @@ async fn wants_are_capped_past_held_ids_and_an_unregistered_fetch_asks_for_nothi
     assert_eq!(receipt.haves, vec![held]);
     assert!(matches!(receipt.acknowledgement, Acknowledgement::NotSent));
 
-    // Nothing could be opened, and all of it would be acknowledged: refused up front.
     let unregistered = Endpoint::with_network_stamp_policy(
         PrivateIdentity::from_secret_bytes(&[0x64; 64]),
         retinue::network_stamp::NetworkStampPolicy::rns_1_6_0(),

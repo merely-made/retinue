@@ -1,53 +1,22 @@
-// Copyright 2026 Mark AB (markik)
-// SPDX-License-Identifier: MIT OR Apache-2.0
-
-//! The clip container: a self-describing block of encoded speech.
-//!
-//! A clip is what a recorded voice message *is* on the wire. It names its own
-//! codec, mode, sample rate, and frame geometry, so a receiver can decode one
-//! without out-of-band agreement and a later codec can be added without a
-//! format break. Frames follow the header back to back.
-//!
-//! The clip is deliberately only the payload. It carries no sender,
-//! recipient, timestamp, signature, or routing: those belong to whatever
-//! envelope carries it (an LXMF field, a Reticulum resource, a file). Keeping
-//! that line means a host with no radio stack can still decode a clip.
-
 use crate::{Error, adpcm, lpc10};
 
-/// Leading bytes of every clip.
 pub const MAGIC: [u8; 5] = *b"PIPIT";
 
-/// Container version this build writes and reads.
 pub const VERSION: u8 = 1;
 
-/// Bytes of clip header preceding the first frame.
 pub const HEADER_LEN: usize = 18;
 
-/// Upper bound on frame length, so a hostile header cannot ask for an
-/// unreasonable buffer.
 pub const MAX_FRAME_SAMPLES: u16 = 4096;
 
-/// Which codec produced a clip's frames.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Codec {
-    /// 4-bit IMA ADPCM, Pipit framing, about 32 kbps. Mode is always 0.
-    /// Any frame length; sized for WiFi and TCP bearers.
     ImaAdpcm,
-    /// 10th-order LPC vocoder, 2,489 bps. Mode is always 0. Frames are
-    /// fixed at [`lpc10::FRAME_SAMPLES`]; sized for LoRa.
     Lpc10,
-    /// The same vocoder at half rate, 1,600 bps, by sending the spectrum
-    /// once per two frames. Mode is always 0. Frames are fixed at
-    /// [`lpc10::half::SUPERFRAME_SAMPLES`]; sized for a link where airtime
-    /// is the binding constraint.
     Lpc10Half,
 }
 
 impl Codec {
-    /// Wire identifier. Values are permanent once shipped; a new codec takes
-    /// a new number rather than redefining one.
     pub const fn id(self) -> u8 {
         match self {
             Self::ImaAdpcm => 1,
@@ -65,7 +34,6 @@ impl Codec {
         }
     }
 
-    /// Encoded length of one frame of `frame_samples` samples.
     pub const fn frame_encoded_len(self, frame_samples: usize) -> usize {
         match self {
             Self::ImaAdpcm => adpcm::frame_encoded_len(frame_samples),
@@ -74,10 +42,6 @@ impl Codec {
         }
     }
 
-    /// The only frame length this codec accepts, when it has one.
-    ///
-    /// The vocoder's quantizers and pitch range are tied to its 22.5 ms
-    /// frame, so unlike ADPCM it does not take an arbitrary geometry.
     pub const fn required_frame_samples(self) -> Option<u16> {
         match self {
             Self::ImaAdpcm => None,
@@ -87,30 +51,24 @@ impl Codec {
     }
 }
 
-/// A clip's declared shape.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClipHeader {
     pub codec: Codec,
-    /// Codec-specific mode. Zero for [`Codec::ImaAdpcm`].
     pub mode: u8,
     pub sample_rate: u32,
     pub frame_samples: u16,
-    /// Total PCM samples, which trims the padding in the final frame.
     pub sample_count: u32,
 }
 
 impl ClipHeader {
-    /// Frames needed to hold `sample_count` samples.
     pub const fn frame_count(&self) -> u32 {
         self.sample_count.div_ceil(self.frame_samples as u32)
     }
 
-    /// Duration in milliseconds, rounded down.
     pub const fn duration_ms(&self) -> u32 {
         (self.sample_count as u64 * 1000 / self.sample_rate as u64) as u32
     }
 
-    /// Total clip length in bytes, header included.
     pub const fn encoded_len(&self) -> usize {
         HEADER_LEN
             + self.frame_count() as usize
@@ -127,15 +85,12 @@ impl ClipHeader {
         if self.mode != 0 {
             return Err(Error::UnsupportedMode(self.mode));
         }
-        // A codec with fixed geometry refuses any other, rather than
-        // producing frames neither side can parse.
         match self.codec.required_frame_samples() {
             Some(required) if self.frame_samples != required => Err(Error::InvalidHeader),
             _ => Ok(()),
         }
     }
 
-    /// Write the header into `out`, returning bytes written.
     pub fn write(&self, out: &mut [u8]) -> Result<usize, Error> {
         self.validate()?;
         if out.len() < HEADER_LEN {
@@ -151,7 +106,6 @@ impl ClipHeader {
         Ok(HEADER_LEN)
     }
 
-    /// Parse a header from the front of `bytes`.
     pub fn parse(bytes: &[u8]) -> Result<Self, Error> {
         if bytes.len() < HEADER_LEN {
             return Err(Error::Truncated);
@@ -174,7 +128,6 @@ impl ClipHeader {
     }
 }
 
-/// How a clip should be encoded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClipParams {
     pub codec: Codec,
@@ -183,7 +136,6 @@ pub struct ClipParams {
 }
 
 impl ClipParams {
-    /// ADPCM at 8 kHz in 20 ms frames: the fat-bearer default.
     pub const fn adpcm() -> Self {
         Self {
             codec: Codec::ImaAdpcm,
@@ -192,9 +144,6 @@ impl ClipParams {
         }
     }
 
-    /// The vocoder at half rate, 1,600 bps: a third less airtime than
-    /// [`Self::lpc10`], at the cost of spectral detail during fast
-    /// articulation.
     pub const fn lpc10_half() -> Self {
         Self {
             codec: Codec::Lpc10Half,
@@ -203,8 +152,6 @@ impl ClipParams {
         }
     }
 
-    /// The vocoder at 8 kHz, in the only frame length it accepts. This is
-    /// the setting for a link where bytes are scarce.
     pub const fn lpc10() -> Self {
         Self {
             codec: Codec::Lpc10,
@@ -226,11 +173,6 @@ mod with_alloc {
     use alloc::vec;
     use alloc::vec::Vec;
 
-    /// Encode PCM into a complete clip.
-    ///
-    /// A trailing partial frame is padded by holding the last sample, so the
-    /// padding adds no transient; `sample_count` in the header trims it on
-    /// decode.
     pub fn encode_clip(pcm: &[i16], params: ClipParams) -> Result<Vec<u8>, Error> {
         let sample_count = u32::try_from(pcm.len()).map_err(|_| Error::TooLong)?;
         let header = ClipHeader {
@@ -253,8 +195,6 @@ mod with_alloc {
         let frame_len = params.codec.frame_encoded_len(frame_samples);
         for (i, chunk) in pcm.chunks(frame_samples).enumerate() {
             scratch[..chunk.len()].copy_from_slice(chunk);
-            // Hold the last sample through the padding rather than dropping
-            // to silence.
             let pad = chunk.last().copied().unwrap_or(0);
             scratch[chunk.len()..].fill(pad);
             let at = HEADER_LEN + i * frame_len;
@@ -268,11 +208,8 @@ mod with_alloc {
         Ok(out)
     }
 
-    /// Decode a complete clip into PCM.
     pub fn decode_clip(bytes: &[u8]) -> Result<(ClipHeader, Vec<i16>), Error> {
         let header = ClipHeader::parse(bytes)?;
-        // Trust the byte length, not the declared count: a header claiming
-        // more audio than it carries is truncated, not an allocation hint.
         if bytes.len() < header.encoded_len() {
             return Err(Error::Truncated);
         }
@@ -282,8 +219,6 @@ mod with_alloc {
         let mut pcm = vec![0i16; header.sample_count as usize];
         let mut lpc_decoder = lpc10::Decoder::new();
         let mut half_decoder = lpc10::half::Decoder::new();
-        // The vocoder always renders a whole frame; a trailing partial one
-        // is rendered here and trimmed on the way out.
         let mut scratch = vec![0i16; frame_samples];
         for (i, out) in pcm.chunks_mut(frame_samples).enumerate() {
             let at = HEADER_LEN + i * frame_len;

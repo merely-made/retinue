@@ -1,10 +1,3 @@
-//! Host audio capture and playback for Signalman voice drops.
-//!
-//! CPAL and its streams stay in this desktop boundary. Signalman owns the
-//! checked Pipit clip and message facts; this module only turns an explicitly
-//! selected host input into 8 kHz mono PCM and a decoded clip into samples for
-//! an explicitly selected host output.
-
 mod capture;
 mod pcm;
 mod playback;
@@ -41,8 +34,6 @@ pub struct AudioInventory {
     pub outputs: Vec<AudioDeviceChoice>,
 }
 
-/// Enumerate stable CPAL device IDs. The operating-system default is sorted
-/// first, but it remains an ordinary visible choice rather than a hidden rule.
 pub fn inventory() -> Result<AudioInventory, AudioError> {
     let default_host = cpal::default_host();
     let default_input = default_host

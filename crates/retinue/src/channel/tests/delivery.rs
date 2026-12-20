@@ -1,5 +1,3 @@
-//! In-order delivery: lossless, over loss, across the sequence wrap, and through reorder.
-
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -18,7 +16,7 @@ fn lossless_in_order_delivery() {
         for e in tx.poll_transmit(now) {
             let seq = e.sequence;
             let _ = rx.handle(e);
-            tx.on_proof(seq, now); // lossless: every packet is immediately proven
+            tx.on_proof(seq, now);
         }
         while let Some(m) = rx.recv() {
             got.push(m[0]);
@@ -30,8 +28,6 @@ fn lossless_in_order_delivery() {
     assert_eq!(got, (0u8..20).collect::<Vec<_>>());
 }
 
-/// Run a byte stream through two Buffers across a deterministic lossy pipe on a virtual
-/// clock, proving each delivered envelope back (subject to loss). Asserts exact reconstruction.
 fn stream_over_loss(drop_per_mille: u32, max_delay_ticks: u64, seed: u64, max_tries: u8) {
     let payload: Vec<u8> = (0..4000u32)
         .map(|i| (i.wrapping_mul(31).wrapping_add(7)) as u8)
@@ -52,8 +48,6 @@ fn stream_over_loss(drop_per_mille: u32, max_delay_ticks: u64, seed: u64, max_tr
         .drop_per_mille(drop_per_mille)
         .max_delay_ms(max_delay_ticks);
 
-    // In flight: (arrival_tick, item). Forward carries envelopes; back carries the
-    // sequence of a proof (the link auto-proves every received packet).
     let mut to_rx: Vec<(u64, Envelope)> = Vec::new();
     let mut to_tx: Vec<(u64, u16)> = Vec::new();
     let mut got: Vec<u8> = Vec::new();
@@ -64,7 +58,6 @@ fn stream_over_loss(drop_per_mille: u32, max_delay_ticks: u64, seed: u64, max_tr
                 to_rx.push((now + 1 + fwd.delay_ms(), e));
             }
         }
-        // Deliver due envelopes; prove each one back (dup or not).
         let mut still = Vec::new();
         for (t, e) in core::mem::take(&mut to_rx) {
             if t <= now {
@@ -96,8 +89,6 @@ fn stream_over_loss(drop_per_mille: u32, max_delay_ticks: u64, seed: u64, max_tr
     assert!(tx.send_idle(), "and every envelope was proved");
 }
 
-/// At 30% loss each way one try fails half the time, so RNS's five tries lose about
-/// one envelope in thirty; this raises the limit to exercise retransmission at that loss.
 #[test]
 fn stream_survives_drop() {
     stream_over_loss(300, 0, 11, 64);
@@ -108,9 +99,6 @@ fn stream_survives_drop_reorder_and_delay() {
     stream_over_loss(250, 6, 99, DEFAULT_MAX_TRIES);
 }
 
-/// At 60% loss each way a round trip succeeds 16% of the time, so RNS's five tries
-/// would give up on most envelopes. This exercises reordering and retransmission at
-/// that loss, so it raises the try limit.
 #[test]
 fn heavy_loss_still_converges() {
     stream_over_loss(600, 3, 7, 64);
@@ -118,11 +106,9 @@ fn heavy_loss_still_converges() {
 
 #[test]
 fn sequence_wraps_past_the_16bit_modulus() {
-    // Push more than 65536 messages so the sequence wraps, and confirm order holds
-    // across the wrap. Small window keeps it quick.
     let mut tx: Channel = Channel::with_params(0x0001, 4, 2);
     let mut rx: Channel = Channel::with_params(0x0001, 4, 2);
-    let total = 70_000u32; // > SEQ_MODULUS
+    let total = 70_000u32;
     let mut sent = 0u32;
     let mut got = 0u32;
     for now in 0..5_000_000u64 {
@@ -147,10 +133,6 @@ fn sequence_wraps_past_the_16bit_modulus() {
     assert_eq!(got, total, "all delivered across the sequence wrap");
 }
 
-/// A proved frame must never strand in the reorder buffer (review finding, 2026-07-31).
-///
-/// A buffered frame is proved on arrival and never retransmitted. If the inbox fills
-/// mid-drain, only the read path can deliver the frame left in `reorder`.
 #[test]
 fn a_proved_frame_never_strands_when_the_inbox_fills_mid_drain() {
     let env = |seq: u16| Envelope {
@@ -158,8 +140,6 @@ fn a_proved_frame_never_strands_when_the_inbox_fills_mid_drain() {
         sequence: seq,
         payload: vec![seq as u8],
     };
-    // QUEUE = 2: the inbox holds two frames, so delivering seq 0 with seqs 1 and 2
-    // already buffered fills it mid-drain and leaves seq 2 behind in reorder.
     let mut rx: Channel<8, 2, 8> = Channel::with_params(0x0001, 4, 2);
     assert!(rx.handle(env(1)), "future frame is buffered and proved");
     assert!(
@@ -168,8 +148,6 @@ fn a_proved_frame_never_strands_when_the_inbox_fills_mid_drain() {
     );
     assert!(rx.handle(env(0)), "the gap frame is delivered and proved");
 
-    // The sender got proofs for all three, so nothing will ever be retransmitted.
-    // Reading must still deliver every frame in order.
     assert_eq!(rx.recv().as_deref(), Some(&[0u8][..]));
     assert_eq!(rx.recv().as_deref(), Some(&[1u8][..]));
     assert_eq!(

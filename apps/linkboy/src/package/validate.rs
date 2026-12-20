@@ -1,5 +1,3 @@
-//! Structural manifest and part validation.
-
 use super::{
     ESP_FLASH_SECTOR_SIZE, FirmwarePartKind, FlashPackageManifest, FlashRange, FlashRoute,
     NODE_TIMEBASE_PRESERVED_RANGE, PACKAGE_SCHEMA, PERSISTENT_STATE_SCHEMA, PackageError,
@@ -309,8 +307,6 @@ fn validate_parts_for_route(parts: &[PackagePart], route: &FlashRoute) -> Result
     Ok(())
 }
 
-/// A vendor merged ESP32-S3 image at offset 0, then any further raw images at the offsets the
-/// manifest states. `write-bin` writes each whole file, so each writes all of its bytes.
 pub(super) fn is_merged_esp(parts: &[PackagePart]) -> bool {
     let Some((first, rest)) = parts.split_first() else {
         return false;
@@ -325,8 +321,6 @@ pub(super) fn is_merged_esp(parts: &[PackagePart]) -> bool {
         })
 }
 
-/// Erasing everything is stated, never implied, and only a vendor's merged image may state it:
-/// it then preserves nothing and replaces the device's state.
 fn validate_full_erase(manifest: &FlashPackageManifest) -> Result<(), PackageError> {
     if manifest.full_erase
         && (!is_merged_esp(&manifest.parts)
@@ -369,8 +363,6 @@ fn fully_covers(container: &FlashRange, required: &FlashRange) -> bool {
     }
 }
 
-/// A download payload is listed only with the record of what qualified it, and only a
-/// download payload carries one: our own images are vouched for by their stage.
 fn validate_qualification(manifest: &FlashPackageManifest) -> Result<(), PackageError> {
     let Some(record) = &manifest.qualification else {
         return if manifest.has_downloads() {
@@ -404,7 +396,6 @@ fn validate_qualification(manifest: &FlashPackageManifest) -> Result<(), Package
     }
 }
 
-/// `https://host/.../name` with a plain last segment, which becomes the cached file's name.
 pub fn is_download_url(url: &str) -> bool {
     let Some(rest) = url.strip_prefix("https://") else {
         return false;

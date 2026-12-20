@@ -1,27 +1,3 @@
-//! Replaying the desktop fixture corpus on a board.
-//!
-//! Gate N3's done condition asks that `ingest` and `poll` "replayed against the desktop
-//! fixture corpus produce identical Actions". Identical to what the desktop produces — which
-//! is the whole claim of an executor-neutral core, and is worth nothing as an assertion. So
-//! this is the machinery for checking it: one byte form for a set of [`Actions`], and one
-//! fixed identity both sides build a node from.
-//!
-//! # Why a separate feature from `node`
-//!
-//! Nothing here touches a radio, so nothing here needs `lora-phy`, whose ungated `defmt`
-//! wants a global logger only a firmware provides. Keeping the codec out from under that is
-//! what lets the desktop test link it and assert the expected bytes, which is the half of the
-//! comparison that can live in CI. The board half is a hardware receipt, like every other RF
-//! claim in this plan.
-//!
-//! # What makes the comparison meaningful
-//!
-//! Every input to the node is pinned. The identity is [`REPLAY_SEED`] rather than the
-//! board's own, so both sides are the same node; the clock is passed in rather than read, so
-//! neither side depends on when it ran; and `poll`'s entropy is caller-supplied, which the
-//! protocol layer already required for exactly this reason. What remains is the protocol's
-//! own decisions, which is the only thing the comparison is about.
-
 extern crate alloc;
 
 use alloc::vec::Vec;
@@ -31,24 +7,12 @@ use retinue::hash::{ADDRESS_HASH_LEN, AddressHash, NameHash};
 use retinue::identity::PrivateIdentity;
 use retinue::node::{Action, Actions, Node};
 
-/// The identity a replay node is built from, on the board and on the desk alike.
-///
-/// A test key, never the board's own: the board's identity stays in flash and is not what
-/// this compares. `0x11` repeated is the same filler `retinue`'s own node tests use for their
-/// first node, so a replay node is a node those tests already describe.
 pub const REPLAY_SEED: [u8; 64] = [0x11; 64];
 
-/// The destination a replay node announces, matching the board's real one so a replayed
-/// announce is the announce the board would actually send.
 pub fn replay_name_hash() -> NameHash {
     DestinationName::new("retinue", ["node"]).name_hash()
 }
 
-/// A node for replaying fixtures.
-///
-/// Generic over the capacities so a board and a desk instantiate the same profile rather
-/// than two that happen to agree today: a capacity bound that changes behaviour has to
-/// change it identically on both sides, or the comparison is measuring the wrong thing.
 pub fn replay_node<const PEERS: usize, const ACTIONS: usize, const LINKS: usize>()
 -> Node<PEERS, ACTIONS, LINKS> {
     Node::new(
@@ -57,8 +21,6 @@ pub fn replay_node<const PEERS: usize, const ACTIONS: usize, const LINKS: usize>
     )
 }
 
-/// The encoding's version, first byte of every block. Bumped if the shape below changes, so
-/// a board and a desk that disagree say so instead of comparing nonsense.
 pub const VERSION: u8 = 1;
 
 pub const ACTION_SEND: u8 = 0x01;
@@ -70,28 +32,6 @@ pub const ACTION_RESOURCE: u8 = 0x06;
 pub const ACTION_LINK_REQUEST_TIMED_OUT: u8 = 0x07;
 pub const ACTION_RESOURCE_WITH_METADATA: u8 = 0x08;
 
-/// Encode a set of actions.
-///
-/// ```text
-/// version u8 | count u8 | overflowed u16le | action*
-///
-/// Send      0x01 | interface u32le | len u16le | packet
-/// Learned   0x02 | destination [16]
-/// LinkUp    0x03 | link [16]
-/// LinkDown  0x04 | link [16]
-/// Data      0x05 | link [16] | len u16le | payload
-/// Resource  0x06 | link [16] | len u16le | data
-/// LinkRequestTimedOut  0x07 | link [16]
-/// ResourceWithMetadata 0x08 | link [16] | len u16le | data | len u16le | metadata
-/// ```
-///
-/// `0x07` and `0x08` were added without a version bump: no earlier tag or layout changed, so
-/// every committed expectation still holds, and a board too old to know them disagrees
-/// visibly. A resource without metadata keeps the `0x06` form.
-///
-/// Order is preserved, because the order a shell is asked to do things in is part of what
-/// the two sides must agree on: a proof emitted before its data is not the same behaviour as
-/// one emitted after.
 pub fn encode_actions<const N: usize>(actions: &Actions<N>) -> Vec<u8> {
     let mut out = Vec::new();
     out.push(VERSION);
@@ -151,11 +91,6 @@ pub fn encode_actions<const N: usize>(actions: &Actions<N>) -> Vec<u8> {
     out
 }
 
-/// The encoding of a set with no actions.
-///
-/// What a frame that is not a packet produces. The two sides reach it by different routes —
-/// the board refuses the frame before ingest, the desk refuses it before building a node —
-/// so having one name for "nothing happened" is what keeps them comparing the same thing.
 pub fn encode_nothing() -> Vec<u8> {
     alloc::vec![VERSION, 0, 0, 0]
 }
@@ -165,11 +100,6 @@ fn push_hash(out: &mut Vec<u8>, hash: &AddressHash) {
     out.extend_from_slice(hash.as_slice());
 }
 
-/// Write `bytes` as lowercase hex into `out`, returning how many bytes were written.
-///
-/// The replay command and its reply are text lines, so a packet has to survive being carried
-/// as one. Hex rather than base64 because the reply is read by a human as often as by a
-/// script, and a wrong nibble is easier to find.
 pub fn to_hex(bytes: &[u8], out: &mut [u8]) -> usize {
     let mut at = 0;
     for byte in bytes {
@@ -183,7 +113,6 @@ pub fn to_hex(bytes: &[u8], out: &mut [u8]) -> usize {
     at
 }
 
-/// Read lowercase or uppercase hex into `out`, returning how many bytes were read.
 pub fn from_hex(text: &[u8], out: &mut [u8]) -> Option<usize> {
     if !text.len().is_multiple_of(2) {
         return None;
@@ -243,7 +172,6 @@ mod tests {
         assert_eq!(from_hex(b"ab!f", &mut out), None);
     }
 
-    /// An expired, unanswered link request encodes under its own tag, not `LinkDown`'s.
     #[test]
     fn a_timed_out_request_has_its_own_tag() {
         use retinue::announce::AnnounceBlob;
@@ -269,8 +197,6 @@ mod tests {
         assert_eq!(encoded, expected);
     }
 
-    /// A replay node is the same node wherever it is built. If this value moves, every
-    /// committed expectation below moves with it, which is the point of pinning it.
     #[test]
     fn the_replay_identity_is_fixed() {
         let mut text = [0_u8; 32];

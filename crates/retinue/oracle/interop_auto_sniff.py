@@ -1,26 +1,3 @@
-"""Auto sniff gate, no root: Retinue hears stock AutoInterface tokens on a real NIC.
-
-Stock runs an AutoInterface on DEVICE (en1 on the reference host); Retinue's `auto_sniff`
-joins the same discovery group beside it and must receive 3 tokens, each equal to its own
-`peering_token` over the link-local it adopts. Stock's own adopted address must be the
-same one. That proves the group address, port, canonical text and token live. Then Retinue
-runs a whole AutoInterface under a private group and must see its own multicast come back.
-
-The run repeats with group `retinue-gate` at admin scope. Stock hashes its link-local but
-sends from an unbound socket (`AutoInterface.py` 498-511), and for a group wider than the
-link the kernel picks a wider source when the NIC has one (a global or ULA address), so
-stock's tokens fail authentication everywhere, its own echo check included ("No multicast
-echoes received"). The gate then takes the token from any source and requires stock's echo
-check to agree: stock echoed exactly when its tokens left from its link-local. Retinue
-sends from its link-local at every scope, so its own echo must still come back.
-
-Both sides share the host's link-local, so they see each other as echoes and cannot peer:
-that needs two links (interop_auto_feth.py). On macOS the application firewall must admit
-incoming traffic for the oracle Python and the example binary, or no token arrives.
-
-    .venv/bin/python -u interop_auto_sniff.py [DEVICE]
-"""
-
 from __future__ import annotations
 
 import ipaddress

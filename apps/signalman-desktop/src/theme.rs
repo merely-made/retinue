@@ -1,16 +1,3 @@
-//! The sheet.
-//!
-//! Plain CSS over Cambium's ordinary DOM. The Network face also installs
-//! Cambium's shared graph-canvas sheet; its paint and native hit targets remain
-//! one component rather than an app-local imitation.
-//!
-//! One rule is load-bearing rather than cosmetic. Genet's UA default makes
-//! `button` and `input` `inline-block`, and inline-level boxes share their
-//! line's fragment rather than getting one each — so an inline control has no
-//! rect of its own, cannot be resolved by a `genet-probe` selector, and cannot
-//! be given accurate bounds in the accessibility tree. Every control here is
-//! block-level for that reason. See the G1 receipt in genet's docs.
-
 pub const SHEET: &str = "
 .shell {
     display: flex;
@@ -20,7 +7,6 @@ pub const SHEET: &str = "
     min-height: 100%;
 }
 
-/* The trail. Read-only: the flow owns page transitions. */
 .trail {
     width: 210px;
     padding: 24px 16px;
@@ -41,7 +27,6 @@ pub const SHEET: &str = "
 .page-title { display: block; font-size: 24px; margin: 0 0 6px 0; }
 .page-subtitle { display: block; color: #98a2b1; }
 
-/* Field rows: the review page's unit. */
 .group {
     display: block;
     padding: 12px 14px;
@@ -72,14 +57,8 @@ pub const SHEET: &str = "
 .row:focus { border: 1px solid #a8c8ee; }
 
 .revision-row { display: block; margin-bottom: 16px; }
-/* The label wraps the field, so it must be block-level too — an inline label
-   puts its field back in a shared line fragment, where it has no rect of its
-   own and a reader's cursor has nothing to land on. */
 .revision-label { display: block; }
 .revision-wrap { display: block; margin: 6px 0; }
-/* The role, not a class: `text_field` renders a `div role=textbox` and gives
-   it no class of its own, so a class selector here would silently style
-   nothing — which is exactly how the field came out invisible the first time. */
 [role=textbox] {
     display: block;
     width: 240px;
@@ -107,7 +86,6 @@ pub const SHEET: &str = "
 .secondary:hover { background: #2f3947; }
 .secondary:focus { border: 1px solid #a8c8ee; }
 
-/* A refusal is a visible state, never a disabled control. */
 .refusal {
     display: block;
     width: 620px;
@@ -286,9 +264,6 @@ pub const RESPONSIVE_CSS: &str = "
 }
 ";
 
-/// Map product selectors to shared roles. Exact legacy CSS remains the
-/// default until the owner selects a Tabard appearance. Authored sheets are
-/// appended by the adapter and evaluated by the existing cascade.
 pub fn role_sheet() -> String {
     let mut sheet = SHEET.to_owned();
     for (color, role) in [

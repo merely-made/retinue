@@ -1,9 +1,3 @@
-//! What Retinue does in the datagram gates (`oracle/datagram_gate.py`), over UDP or Auto.
-//!
-//! It announces `retinue.datagram-peer` until a link arrives, takes one Resource, proves one
-//! link packet, publishes one Resource back, and holds the link until stock hangs up.
-//! Markers on stdout tell the driver what happened; the driver judges by stock's state.
-
 #[path = "../support/stock.rs"]
 mod stock;
 
@@ -19,7 +13,6 @@ const IDENTITY_SEED: [u8; 64] = [0x6d; 64];
 const NETWORK_NAME: &str = "retinue-datagram-gate";
 const PASSPHRASE: &str = "udp-and-auto";
 const WAIT: Duration = Duration::from_secs(120);
-/// Seeds of the driver's payloads: stock's Resource, its link packet, and Retinue's reply.
 const RESOURCE_SEED: u32 = 0xDA7A_0001;
 const PACKET_SEED: u32 = 0xDA7A_0002;
 const PUBLISH_SEED: u32 = 0xDA7A_0003;
@@ -32,12 +25,10 @@ pub fn endpoint() -> Arc<Endpoint> {
     ))
 }
 
-/// The gate's credentials at stock's datagram default, 16 bytes.
 pub fn ifac(on: bool) -> Option<Ifac> {
     on.then(|| Ifac::for_stream(Some(NETWORK_NAME), Some(PASSPHRASE)).expect("valid IFAC"))
 }
 
-/// A xorshift32 stream, one low byte per step, matching `oracle/pty_bridge.py`.
 fn payload(len: usize, seed: u32) -> Vec<u8> {
     let mut x = seed.max(1);
     (0..len)
@@ -50,7 +41,6 @@ fn payload(len: usize, seed: u32) -> Vec<u8> {
         .collect()
 }
 
-/// Serve one link until stdin closes, which ends the run at any point.
 pub async fn serve(endpoint: Arc<Endpoint>) {
     let mut closed = tokio::task::spawn_blocking(|| {
         let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
@@ -117,8 +107,6 @@ async fn serve_link(endpoint: &Arc<Endpoint>) -> Result<(), String> {
         .await
         .map_err(|e| format!("publish: {e}"))?;
     println!("PUBLISH_OK {}", back.len());
-    // Hold the link until stock hangs up, so its callbacks finish before any close. A
-    // payload arriving now is a duplicate delivery, which the gates count as a failure.
     let hold = async {
         while let Ok(payload) = session.receive().await {
             let (ReceivedPayload::Data(bytes) | ReceivedPayload::Resource(bytes)) = payload;

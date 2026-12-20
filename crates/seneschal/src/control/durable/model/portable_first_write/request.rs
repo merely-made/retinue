@@ -1,5 +1,3 @@
-//! Claim challenge, proof transcript, and exact request bytes.
-
 use ed25519_dalek::{Signature, VerifyingKey};
 
 use super::super::{NodeId, OWNER_CLAIM_LEN, OwnerClaim};
@@ -8,9 +6,6 @@ use super::{
     REQUEST_ABANDON, REQUEST_CLAIM, REQUEST_INSPECT, REQUEST_RESUME, SIGNATURE_LEN,
 };
 
-/// A freshly generated board challenge.  It deliberately cannot be cloned or
-/// copied: the carrier sends [`Self::nonce`] while retaining this value, then
-/// [`Self::verify`] consumes it exactly once.
 pub struct ClaimChallenge {
     nonce: [u8; NONCE_LEN],
 }
@@ -25,20 +20,14 @@ impl core::fmt::Debug for ClaimChallenge {
 }
 
 impl ClaimChallenge {
-    /// Wraps one fresh 32-byte value supplied by a board true-entropy source.
-    /// The source, freshness policy, and session expiry are carrier facts.
     pub const fn from_fresh_entropy(nonce: [u8; NONCE_LEN]) -> Self {
         Self { nonce }
     }
 
-    /// The nonce to place in an inspect response.  Calling this does not
-    /// consume the challenge; verification below does.
     pub const fn nonce(&self) -> [u8; NONCE_LEN] {
         self.nonce
     }
 
-    /// Verifies and consumes this one challenge.  A caller must retain the
-    /// resulting session outcome rather than reusing this value.
     pub fn verify(
         self,
         request: &ClaimRequest,
@@ -64,7 +53,6 @@ impl ClaimChallenge {
     }
 }
 
-/// Why a parsed Claim request cannot prove possession of its public identity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClaimProofError {
     WrongNode,
@@ -73,9 +61,6 @@ pub enum ClaimProofError {
     InvalidSignature,
 }
 
-/// Produces the exact domain-separated proof transcript.  The byte sequence
-/// binds the protocol version, opaque node id, challenge nonce, and the whole
-/// canonical owner claim, including X25519 and Ed25519 identity halves.
 pub fn claim_proof_transcript(
     node: NodeId,
     nonce: [u8; NONCE_LEN],
@@ -95,8 +80,6 @@ pub fn claim_proof_transcript(
     out[cursor..].copy_from_slice(&encoded_claim);
 }
 
-/// A parsed owner-claim request.  Roles and board recovery facts are absent:
-/// the first role is always Owner and board facts are local authority.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ClaimRequest {
     node: NodeId,
@@ -118,9 +101,6 @@ impl core::fmt::Debug for ClaimRequest {
 }
 
 impl ClaimRequest {
-    /// Creates a parsed request from exactly the pieces a carrier received.
-    /// The signature remains untrusted until a consumed [`ClaimChallenge`]
-    /// verifies it.
     pub const fn new(
         node: NodeId,
         nonce: [u8; NONCE_LEN],
@@ -152,9 +132,6 @@ impl ClaimRequest {
     }
 }
 
-/// Literal carrier request names.  KISS framing is deliberately outside this
-/// exact payload parser.
-// Requests have a fixed wire bound and stay inline on allocator-free board paths.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum FirstOwnerRequest {
@@ -164,7 +141,6 @@ pub enum FirstOwnerRequest {
     Abandon,
 }
 
-/// Strict request parsing failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FirstOwnerWireError {
     Length,
@@ -176,7 +152,6 @@ pub enum FirstOwnerWireError {
 }
 
 impl FirstOwnerRequest {
-    /// Parses one exact, unframed request.  Trailing bytes are an error.
     pub fn decode(bytes: &[u8]) -> Result<Self, FirstOwnerWireError> {
         if bytes.len() < 2 {
             return Err(FirstOwnerWireError::Length);
@@ -212,7 +187,6 @@ impl FirstOwnerRequest {
         }
     }
 
-    /// Encodes one exact unframed request into the caller's fixed buffer.
     pub fn encode(&self, out: &mut [u8]) -> Result<usize, FirstOwnerWireError> {
         let len = match self {
             Self::Inspect | Self::Resume | Self::Abandon => 2,

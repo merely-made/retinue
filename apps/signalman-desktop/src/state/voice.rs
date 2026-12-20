@@ -1,5 +1,3 @@
-//! Voice drops: host audio inventory, capture, and playback.
-
 use std::time::Duration;
 
 use signalman::message::{MessageEvent, MessagePeer, QueuedReason, VoiceMessage};

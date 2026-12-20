@@ -1,4 +1,3 @@
-"""Bounded unread-request and fail-closed V4 USB observation probe."""
 from __future__ import annotations
 
 import argparse
@@ -11,12 +10,14 @@ from serial.tools.list_ports import comports
 
 from o3_usb_bench import Port, discovery, observation_request, tx, utc_now
 
+CLI_DESCRIPTION = """Bounded unread-request and fail-closed V4 USB observation probe."""
+
 V4_SERIAL = "44:1B:F6:6A:FA:64"
 T114_SERIAL = "TULLE-T114-01"
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("--v4", default="COM7")
     parser.add_argument("--t114", default="COM10")
     parser.add_argument("--output", type=Path, required=True)

@@ -1,11 +1,5 @@
 #![forbid(unsafe_code)]
 
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -37,8 +31,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         )
         .ok_or("grant expiry is too large")?;
 
-    // djinn holds the wallet (dramatis repo plan, D5, D17). Absent or Locked,
-    // the station cannot be commissioned and nothing is written (D12).
     let djinn = match &args.app_endpoint {
         Some(endpoint) => DjinnStationAuthority::at(endpoint.clone()),
         None => DjinnStationAuthority::default(),
@@ -47,8 +39,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     let device_id = DeviceId::new();
     let released = djinn.release_station(device_id).map_err(pending)?;
 
-    // The bench head's record is sealed under a station-scoped key djinn
-    // releases for its record path, so a later restore asks for the same.
     let storage_salt =
         personae::reticulum::station_storage_salt(args.record.to_string_lossy().as_bytes());
     let storage_key = djinn

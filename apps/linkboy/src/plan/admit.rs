@@ -1,5 +1,3 @@
-//! The admission decision that turns an observation and a package into a plan.
-
 use crate::device::{DeviceObservation, FirmwareState, NativeNodeState};
 use crate::package::{FlashPackage, FlashRange, FlashRoute, StateImpact};
 
@@ -8,8 +6,6 @@ use super::{
     PlanWarning, Refusal, RefusalReason,
 };
 
-/// Pure decision function. It does not open a port, read a volume, inspect PATH, or mutate the
-/// package. All values needed for a decision are already in its arguments.
 pub fn plan_flash(
     observation: &DeviceObservation,
     package: &FlashPackage,

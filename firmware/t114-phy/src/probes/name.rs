@@ -1,5 +1,3 @@
-//! Persist a public device label through the existing verified settings journal.
-
 use super::Outcome;
 use radio_hand::{
     executive::Executive,

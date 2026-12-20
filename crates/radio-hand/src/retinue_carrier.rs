@@ -1,10 +1,8 @@
-//! Startup-owned Retinue envelope at the physical radio boundary.
 extern crate alloc;
 
 use alloc::vec::Vec;
 use retinue::{Packet, ifac::Ifac};
 
-/// Credentials belong to the caller. There is deliberately no live setter.
 #[derive(Clone, Debug, Default)]
 pub struct RetinueCarrier {
     ifac: Option<Ifac>,
@@ -19,7 +17,6 @@ impl RetinueCarrier {
         self.ifac.is_some()
     }
 
-    /// Install only before an authenticated carrier can inherit any live session.
     pub fn configure_node<const P: usize, const A: usize, const L: usize, const R: usize>(
         &self,
         node: &mut retinue::node::Node<P, A, L, R>,
@@ -34,7 +31,6 @@ impl RetinueCarrier {
         (selvage::MAX_RADIO_FRAME_LEN - self.ifac.as_ref().map_or(0, Ifac::size)) as u32
     }
 
-    /// Authentication completes before any logical packet is decoded.
     pub fn decode(&self, frame: &[u8]) -> retinue::Result<Packet> {
         if frame.len() > selvage::MAX_RADIO_FRAME_LEN {
             return Err(retinue::Error::Oversize);
@@ -48,7 +44,6 @@ impl RetinueCarrier {
         }
     }
 
-    /// Check the final packet, including any relay header and access code.
     pub fn encode(&self, packet: &Packet) -> retinue::Result<Vec<u8>> {
         if packet.ifac {
             return Err(retinue::Error::BadIfac);

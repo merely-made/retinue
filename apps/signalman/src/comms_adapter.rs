@@ -1,10 +1,3 @@
-//! LXMF correspondence over Signalman's existing message authority.
-//!
-//! Messages are plain LXMF: a draft's subject is the title and its body the
-//! content, and a received title, when not empty, is the subject. The host owns
-//! durable queueing and radio execution. This adapter projects that journal and
-//! never creates another one.
-
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -20,8 +13,6 @@ use crate::message_view::MessageView;
 mod diagnostics;
 pub use diagnostics::{LxmfDiagnostics, LxmfFailure};
 
-/// The application's single journal owner, shared with its existing face.
-/// Queue success means the intent was persisted, never that it reached a peer.
 pub trait LxmfMailbox: Send + Sync {
     fn book(&self) -> Result<Arc<MessageBook>, AdapterError>;
     fn queue_text(
@@ -36,7 +27,6 @@ pub trait LxmfMailbox: Send + Sync {
     }
 }
 
-/// A concrete Comms backend scoped to one station's delivery destination.
 pub struct LxmfAdapter<B> {
     local: MessagePeer,
     mailbox: B,
@@ -47,8 +37,6 @@ impl<B: LxmfMailbox> LxmfAdapter<B> {
         Self { local, mailbox }
     }
 
-    /// An explicitly addressed reply may start a thread before peer discovery.
-    /// The local prefix prevents an old station's thread being routed as a new one.
     pub fn conversation_id(local: MessagePeer, peer: MessagePeer) -> ConversationId {
         ConversationId::new(
             ProtocolKind::Lxmf,

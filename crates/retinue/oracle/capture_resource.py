@@ -1,10 +1,3 @@
-"""Capture the resource protocol: RNS sends retinue a small multi-part resource.
-
-retinue (resource_probe) dumps every decrypted link packet. We correlate with RNS's own
-Resource internals via umsgpack to name the advertisement fields.
-
-Run from the oracle/ directory:  ./.venv/Scripts/python.exe -u capture_resource.py
-"""
 from __future__ import annotations
 import re, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
@@ -52,7 +45,6 @@ def main() -> int:
                 link=RNS.Link(out)
                 def est(lk):
                     print("  RNS: link up, sending a small multi-part resource")
-                    # ~4 KB of structured bytes, small enough to read but multi-part.
                     data=bytes((i*7+3)&0xff for i in range(4096))
                     def prog(res): pass
                     def cb(res):
@@ -65,7 +57,6 @@ def main() -> int:
         done.wait(timeout=25)
         time.sleep(1.5)
 
-        # Summarise the packets retinue saw.
         print("\n"+"="*68)
         adv=None
         for line in lines:

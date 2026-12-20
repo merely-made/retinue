@@ -1,15 +1,3 @@
-//! Retinue half of the IFAC carrier gates, dialling a stock RNS `TCPServerInterface`.
-//!
-//! `ifac_resource MODE PORT SIZE`, where SIZE is `stream`, `serial`, or the stock
-//! config's `ifac_size` in bits:
-//!
-//! - `resource` (`oracle/interop_ifac_resource.py`): accept RNS's link, receive its
-//!   64 KiB Resource, prove its 431-byte link packet, then publish one back. With IFAC
-//!   that packet, and at 64-byte codes every Resource part, is past the bare MTU.
-//! - `announce SECS` (`oracle/interop_ifac_default.py`): announce for `SECS` seconds and
-//!   report whether RNS's announces validated, to check the per-carrier default code size
-//!   and a full-size announce.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -25,16 +13,9 @@ use retinue::ifac::{self, Ifac};
 const NETWORK_NAME: &str = "retinue-ifac-carrier";
 const PASSPHRASE: &str = "full-size-frames";
 const RETINUE_SEED: [u8; 64] = [0x4e; 64];
-/// The stock announcer in `announce` mode; the Python side derives the same identity.
 const RNS_SEED: [u8; 64] = [0x5e; 64];
 const RESOURCE_LEN: usize = 64 * 1024;
-/// RNS's link MDU at MTU 500: a 499-byte logical packet.
 const LINK_MDU: usize = 431;
-/// App data for RNS's `ifac_large` announce: 19 + 148 + 317 = 484 logical bytes, 500 with
-/// 16-byte IFAC. Stock 1.6.1 and later refuse an announce that would pass the MTU once a
-/// transport inserts its 16-byte id, so 484 logical bytes is the largest they emit. A
-/// stamped announce spends 18 of them on the stamp, so the gate passes the length in
-/// `IFAC_LARGE_APP_DATA`.
 fn large_app_data() -> usize {
     std::env::var("IFAC_LARGE_APP_DATA")
         .ok()
@@ -43,7 +24,6 @@ fn large_app_data() -> usize {
 }
 const SEED: u32 = 0x1FAC;
 
-/// The xorshift32 stream `oracle/library_gate.py` also generates: incompressible.
 fn payload(len: usize, seed: u32) -> Vec<u8> {
     let mut x = seed.max(1);
     (0..len)
@@ -122,8 +102,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     run.map_err(Into::into)
 }
 
-/// Announce `retinue.ifac-default` until `hold` ends, reporting each RNS announce once:
-/// `ifac_stock`, and `ifac_large`, whose app data makes a 484-byte logical packet.
 async fn announce(endpoint: &Endpoint, hold: Duration) {
     let name = DestinationName::new("retinue", ["ifac-default"]);
     endpoint.register(name.clone(), b"ifac-default");
@@ -189,7 +167,6 @@ async fn resource(endpoint: &Arc<Endpoint>) -> Result<(), String> {
         Err(e) => println!("PUBLISH_ERR {:?} {e}", e.kind()),
     }
 
-    // Keep the link until RNS hangs up, so its callbacks finish before our close lands.
     session.set_config(transfer(Duration::from_secs(30)));
     match session.receive().await {
         Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => println!("PEER_CLOSED"),
@@ -199,7 +176,6 @@ async fn resource(endpoint: &Arc<Endpoint>) -> Result<(), String> {
     Ok(())
 }
 
-/// Announce `retinue.ifac-resource` until RNS opens a link to it.
 async fn accept(endpoint: &Arc<Endpoint>) -> Result<ResourceSession, String> {
     let name = DestinationName::new("retinue", ["ifac-resource"]);
     endpoint.register_resource(name.clone(), b"ifac-resource");

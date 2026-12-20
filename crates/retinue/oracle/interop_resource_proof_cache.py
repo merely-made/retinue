@@ -1,20 +1,3 @@
-"""Resource proof recovery gate: a lost proof is asked for again with a cache request.
-
-Stock RNS sends a Resource to Retinue's Endpoint, as in interop_library_resource_recv.py,
-but the relay in front of Retinue drops every resource proof Retinue sends (the one sent at
-completion and the copies queued behind it) until RNS sends a cache request. An RNS
-sender that has sent every part and heard no proof sends a CACHE_REQUEST naming the full
-hash of the proof it expects (`Resource.py` watchdog, AWAITING_PROOF); Retinue keeps the
-proof it sent per link and answers the request with it.
-
-Three things must hold:
-  * Retinue's library returns exactly the bytes RNS sent;
-  * the relay did drop a proof, and RNS did send a cache request; and
-  * the RNS sender's Resource still reaches COMPLETE.
-
-Build: cargo build -p retinue --examples --all-features --locked
-Run:   python -u interop_resource_proof_cache.py   (CARGO_TARGET_DIR as for the build)
-"""
 from __future__ import annotations
 
 import hashlib
@@ -27,7 +10,7 @@ from library_gate import RESOURCE_STATUS, Retinue, payload, start_rns, supervise
 TITLE = "RESOURCE PROOF CACHE INTEROP"
 LENGTH = 40_000
 SEED = 0xCAC4E
-PROOF_GRACE = 45.0  # RNS waits about three round trips plus 10 s before each cache request
+PROOF_GRACE = 45.0
 PAYLOAD = payload(LENGTH, SEED)
 CACHE_REQUEST = 0x08
 
@@ -70,7 +53,6 @@ def main() -> int:
 
                 link.set_link_established_callback(established)
 
-        # Count the cache requests RNS puts on the wire.
         sent_cache_requests = []
         original_cache_request = RNS.Transport.cache_request
 

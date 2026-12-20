@@ -1,13 +1,3 @@
-"""Tickets between pinned stock LXMF and Outrider, judged on stock's side.
-
-Stock (enforcing stamps at cost 8) sends with include_ticket=True. Outrider learns
-the ticket, and its reply carries the ticket stamp instead of proof of work plus a
-ticket of its own. The gate requires stock to accept that reply as a ticket stamp,
-to hold Outrider's ticket as its outbound ticket, and to spend it on its next
-message, which Outrider must accept at cost 8. Both of stock's messages are
-single direct Data packets and must reach DELIVERED on stock's side.
-"""
-
 from __future__ import annotations
 
 import atexit

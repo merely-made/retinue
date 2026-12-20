@@ -1,9 +1,3 @@
-//! The mirror against `radio-face/examples/render_receipts.rs`.
-//!
-//! `tests/golden/` is that example's unedited output. Regenerate with
-//! `cargo run -p radio-face --example render_receipts -- crates/radio-mirror/tests/golden`.
-//! The JSON fixtures restate the example's `fixture()`.
-
 use std::{fs, path::PathBuf};
 
 use radio_face::{Fault, MenuItem, Page, Screen, Surface, Text};
@@ -86,7 +80,6 @@ fn every_receipt_screen_matches_pixel_for_pixel_and_byte_for_byte() {
     assert_eq!(compared, 24);
 }
 
-/// Controls: the comparison above must see a palette change and a one-count change.
 #[test]
 fn the_comparison_detects_small_differences() {
     let mut local =

@@ -1,6 +1,3 @@
-//! Bridge between an endpoint raw interface and a Tulle packet radio, and RNS's
-//! RNodeInterface on top of it ([`attach_rnode`]).
-
 use alloc::format;
 use alloc::string::ToString;
 use alloc::sync::Arc;
@@ -25,17 +22,8 @@ use crate::endpoint::{Endpoint, Interface, InterfaceId};
 use crate::ifac::Ifac;
 use crate::packet::PacketType;
 
-/// How often a station ID that a reopening radio dropped is offered again.
 const BEACON_RETRY_MS: u64 = 1_000;
 
-/// Drive one endpoint interface over a running Tulle radio until either side
-/// closes or an outbound packet cannot be transmitted.
-///
-/// The radio's complete-frame limit is installed synchronously when this
-/// function is called, before the returned future is polled. Endpoint queues
-/// therefore refuse oversized packets before issuing a receipt. The transmit
-/// check remains as a backstop for traffic queued before a driver was
-/// constructed. Malformed RF packets are dropped at the boundary.
 pub fn drive<R>(interface: Interface, radio: R) -> impl Future<Output = io::Result<()>>
 where
     R: PacketRadio,
@@ -43,12 +31,6 @@ where
     drive_with_beacon(interface, radio, None)
 }
 
-/// [`drive`], also sending a station ID `beacon` once its interval has passed after
-/// traffic (`RNodeInterface.py` 711-744, 1145-1149).
-///
-/// Frames a supervised radio drops while reopening its port are lost, as RNS loses them
-/// while offline; they do not end the driver. The station ID is not lost: it stays due and
-/// goes out once the radio is back.
 pub fn drive_with_beacon<R>(
     interface: Interface,
     mut radio: R,
@@ -90,9 +72,6 @@ where
                             ),
                         ));
                     }
-                    // The ID timer runs from traffic that reached the radio, as RNS arms it
-                    // on write (`RNodeInterface.py` 711-722), not from frames queued
-                    // while the radio was still coming up.
                     let id_check = beacon.is_some().then(|| bytes.clone());
                     let announce = packet.packet_type == PacketType::Announce;
                     if transmit(&radio, bytes, announce).await?
@@ -106,10 +85,6 @@ where
                         return Ok(());
                     };
                     match sink.deliver_frame(&received.frame) {
-                        // `false` now means the endpoint is gone, which is the only
-                        // condition that should end a carrier. A router too busy to take
-                        // this packet drops it and says so through `sink.dropped()`; the
-                        // radio keeps listening, because the next packet is usually fine.
                         Ok(true) => {}
                         Ok(false) => return Ok(()),
                         Err(_) => continue,
@@ -128,7 +103,6 @@ where
     }
 }
 
-/// Send one frame. `Ok(false)` if a reopening radio dropped it.
 async fn transmit<R: PacketRadio>(radio: &R, frame: Vec<u8>, announce: bool) -> io::Result<bool> {
     let sent = if announce {
         radio.send_announcement(frame).await
@@ -136,8 +110,6 @@ async fn transmit<R: PacketRadio>(radio: &R, frame: Vec<u8>, announce: bool) -> 
         radio.send_frame(frame).await
     };
     match sent {
-        // A disabled announce policy is deliberate carrier policy, not a radio fault. Keep
-        // the interface alive for the other packet classes it still carries.
         Err(TransmitError::AnnouncementDisabled) if announce => Ok(true),
         Ok(_) => Ok(true),
         Err(TransmitError::Offline) => Ok(false),
@@ -145,8 +117,6 @@ async fn transmit<R: PacketRadio>(radio: &R, frame: Vec<u8>, announce: bool) -> 
     }
 }
 
-/// The on-air bitrate RNS derives from a LoRa configuration, in bits per second
-/// (`RNodeInterface.py` 698-704).
 pub fn lora_bitrate(params: &LoRaParams) -> u64 {
     use tulle::lora::CodingRate::*;
     let cr = match params.coding_rate {
@@ -155,12 +125,9 @@ pub fn lora_bitrate(params: &LoRaParams) -> u64 {
         Cr47 => 7,
         Cr48 => 8,
     };
-    // Floored, as retinue has always set it; RNS keeps the float.
     tulle::rnode::bitrate(params.spreading_factor, cr, params.bandwidth_hz) as u64
 }
 
-/// Apply RNS's RNode interface policy to `id`: the bitrate from `params`, and no announce
-/// ingress control (`RNodeInterface.py` 1211-1212). False if `id` is not attached.
 pub fn apply_rnode_policy(endpoint: &Endpoint, id: InterfaceId, params: &LoRaParams) -> bool {
     let exempt = AnnounceIngressPolicy {
         enabled: false,
@@ -170,8 +137,6 @@ pub fn apply_rnode_policy(endpoint: &Endpoint, id: InterfaceId, params: &LoRaPar
         && endpoint.set_interface_ingress_policy(id, Some(exempt))
 }
 
-/// An RNode attached to an endpoint. Spawn `run`; it ends when the endpoint closes or a
-/// frame cannot be carried.
 pub struct RNodeCarrier<F> {
     pub id: InterfaceId,
     pub status: watch::Receiver<PumpStatus>,
@@ -179,14 +144,6 @@ pub struct RNodeCarrier<F> {
     pub run: F,
 }
 
-/// Attach the RNode at `port`, RNS's `port` value (a device path or `tcp://host`), as one
-/// supervised interface that reopens after any failure (`RNodeInterface.py` 170-193,
-/// 1175-1187). It takes RNS's RNode policy ([`apply_rnode_policy`]); each time the radio
-/// comes online the bitrate follows the device's echoed SF, CR and bandwidth (698-704).
-///
-/// # Panics
-///
-/// Outside a Tokio runtime: the port's supervisor is spawned at once.
 pub fn attach_rnode(
     endpoint: &Arc<Endpoint>,
     port: &RNodePort,
@@ -230,8 +187,6 @@ pub fn attach_rnode(
     })
 }
 
-/// `set` the echoed bitrate whenever the radio comes online, until `set` fails or the radio
-/// stops.
 async fn follow_echoed_bitrate(
     mut status: watch::Receiver<PumpStatus>,
     telemetry: watch::Receiver<Telemetry>,
@@ -265,7 +220,6 @@ mod tests {
         sent: mpsc::UnboundedSender<Vec<u8>>,
         _peer: mpsc::UnboundedSender<Received>,
         inbound: mpsc::UnboundedReceiver<Received>,
-        /// Station IDs to refuse as a reopening radio would.
         offline_ids: Mutex<usize>,
     }
 
@@ -313,7 +267,6 @@ mod tests {
         }
     }
 
-    /// Frames sent within `wait` of one announce, with the radio dropping `offline_ids` IDs.
     async fn beacon_run(offline_ids: usize, wait: Duration) -> Vec<Vec<u8>> {
         let ep = Endpoint::with_network_stamp_policy(
             PrivateIdentity::from_secret_bytes(&[0x61; 64]),

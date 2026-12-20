@@ -1,5 +1,3 @@
-//! Panel sizes, colour themes and the per-surface layout grid.
-
 use embedded_graphics::{
     mono_font::{
         MonoFont,

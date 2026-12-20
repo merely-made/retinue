@@ -1,8 +1,3 @@
-//! Capture the windowed / hashmap-update behaviour of a large resource. retinue accepts a
-//! link, parses the advertisement, requests the parts it has hashes for, and logs every
-//! part (0x01) and RESOURCE_HMU (0x04) packet so we can read the HMU format and the
-//! windowing. Driven by `oracle/capture_hmu.py`.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -117,7 +112,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     let plain = l.decrypt(&packet)?;
                     let adv = Advertisement::parse(&plain)?;
                     res_hash = Some(adv.resource_hash.clone());
-                    // The last map hash the advertisement named: where the HMU resumes.
                     let n = adv.hashmap.len();
                     last_maphash = Some(adv.hashmap[n - 4..].to_vec());
                     println!(
@@ -130,7 +124,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     );
                     if !requested {
                         requested = true;
-                        // Request the parts named in the advertisement (the first window).
                         let mut req = vec![0x00];
                         req.extend_from_slice(&adv.resource_hash);
                         req.extend_from_slice(&adv.hashmap);
@@ -145,13 +138,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 0x01 => {
                     parts_seen += 1;
-                    // After the first advertised window, solicit the rest of the hashmap
-                    // with an exhausted-flag (0xff) request, to draw out a RESOURCE_HMU.
                     if parts_seen == 70 && !solicited {
                         solicited = true;
                         if let (Some(rhash), Some(last)) = (res_hash.clone(), last_maphash.clone())
                         {
-                            // exhausted request: 0xff || last_map_hash(4) || resource_hash(32)
                             let mut req = vec![0xff];
                             req.extend_from_slice(&last);
                             req.extend_from_slice(&rhash);
@@ -166,7 +156,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
                 0x04 => {
-                    // RESOURCE_HMU: decrypt and dump so we can read its structure.
                     let plain = l
                         .decrypt(&packet)
                         .unwrap_or_else(|_| packet.payload.clone());

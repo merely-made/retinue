@@ -1,27 +1,3 @@
-//! The RNode host protocol: a sans-io [`Modem`] over KISS-framed serial commands.
-//!
-//! Pinned by black-box capture from live hardware (RNode firmware 1.86 on a Heltec T114 and
-//! a Heltec V4, driven by RNS 1.3.8; fixtures `rnode_serial_capture.json` and
-//! `rnode_rx_capture.json`). The wire, as observed:
-//!
-//! - Everything is a KISS frame whose first byte is a command.
-//! - Init: `DETECT(0x08, 0x73)`, then `FW_VERSION(0x50)`, `PLATFORM(0x48)`, `MCU(0x49)`
-//!   probes, then SetHardware: `FREQUENCY(0x01, u32 BE Hz)`, `BANDWIDTH(0x02, u32 BE Hz)`,
-//!   `TXPOWER(0x03, dBm)`, `SF(0x04)`, `CR(0x05)`, `RADIO_STATE(0x06, 1)`.
-//! - The device echoes each config command as confirmation; a `RADIO_STATE` echo of `01`
-//!   means the radio is online, `00` that it refused (e.g. an unverified firmware hash).
-//! - TX: `DATA(0x00)` framing the raw packet, KISS-escaped.
-//! - RX: per received packet, a triplet: `STAT_RSSI(0x23)` (dBm = raw − 157),
-//!   `STAT_SNR(0x24)` (dB = raw as i8 / 4), then `DATA(0x00)` with the packet verbatim.
-//! - Unsolicited telemetry rides alongside: channel stats, PHY parameters, battery, CSMA and
-//!   temperature (`0x25`-`0x29`), kept as [`Telemetry`].
-//!
-//! On top of the capture, RNS 1.5.7's semantics (`RNodeInterface.py` 428-500, 619-744,
-//! 1076-1209): airtime locks, echo validation, a firmware floor, READY flow control, `ERROR`
-//! classification, the online-reset check, and the detach handshake. Sans-io: feed device bytes to [`RNode::on_serial`], write out whatever
-//! [`RNode::take_outbound`] returns, drain events via [`Modem::poll`]. The pump owns the
-//! serial port and the clock.
-
 use std::collections::VecDeque;
 
 use crate::kiss;
@@ -38,7 +14,6 @@ pub use config::{
 };
 pub use stats::{Battery, ChannelStats, CsmaStats, PhyStats, Telemetry, bitrate, quality};
 
-/// A sans-io RNode: implements [`Modem`] on top of the captured host protocol.
 pub struct RNode {
     config: RNodeConfig,
     deframer: kiss::Deframer,
@@ -46,14 +21,11 @@ pub struct RNode {
     events: VecDeque<ModemEvent>,
     detected: bool,
     online: bool,
-    /// False while a frame awaits the device's READY under flow control.
     ready: bool,
     fw_version: Option<(u8, u8)>,
     reported: Reported,
-    /// Stats arriving ahead of their data frame (the RX triplet).
     pending_rssi: Option<i16>,
     pending_snr: Option<f32>,
-    /// Last device-reported error command payload, if any.
     last_error: Option<Vec<u8>>,
     fault: Option<Fault>,
     telemetry: Telemetry,
@@ -68,7 +40,6 @@ impl RNode {
     pub fn with_config(config: RNodeConfig) -> Self {
         RNode {
             config,
-            // The command byte plus the largest DATA payload.
             deframer: kiss::Deframer::new(1 + HW_MTU),
             outbound: Vec::new(),
             events: VecDeque::new(),
@@ -95,8 +66,6 @@ impl RNode {
         self.outbound.extend_from_slice(&kiss::encode(&frame));
     }
 
-    /// Queue the whole init conversation: detect, probes, SetHardware, radio on. Mirrors the
-    /// captured RNS sequence frame for frame, and forgets the echoes of any earlier attempt.
     pub fn start(&mut self) {
         self.detected = false;
         self.online = false;
@@ -106,9 +75,6 @@ impl RNode {
         self.queue_config();
     }
 
-    /// Queue RNS's detect probe: DETECT, FW_VERSION, PLATFORM, MCU (`RNodeInterface.py`
-    /// 490-494). Over TCP it doubles as the idle keepalive (1151-1154).
-    /// The four frames share their FENDs, byte for byte as stock writes them.
     pub fn keepalive(&mut self) {
         use kiss::FEND;
         self.outbound.extend_from_slice(&[
@@ -128,8 +94,6 @@ impl RNode {
         ]);
     }
 
-    /// Forget the last session for a reopened port, keeping the telemetry last reported, as
-    /// stock keeps its `r_*` values across `reconnect_port`.
     pub fn reopen(&mut self) {
         let telemetry = std::mem::take(&mut self.telemetry);
         *self = Self::with_config(self.config);
@@ -152,20 +116,16 @@ impl RNode {
         self.queue_cmd(cmd::RADIO_STATE, &[0x01]);
     }
 
-    /// Queue the detach handshake: radio off, then LEAVE (`RNodeInterface.py` 496-500,
-    /// 1194-1199).
     pub fn leave(&mut self) {
         self.online = false;
         self.queue_cmd(cmd::RADIO_STATE, &[0x00]);
         self.queue_cmd(cmd::LEAVE, &[0xFF]);
     }
 
-    /// Bytes waiting to be written to the serial port. Empties the queue.
     pub fn take_outbound(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.outbound)
     }
 
-    /// Feed bytes read from the serial port.
     pub fn on_serial(&mut self, bytes: &[u8]) {
         let mut frames = Vec::new();
         self.deframer.push(bytes, &mut frames);
@@ -174,8 +134,6 @@ impl RNode {
         }
     }
 
-    /// Discard a half-read frame; the pump calls this after 100 ms of silence
-    /// (`RNodeInterface.py` 1137-1143).
     pub fn reset_partial(&mut self) {
         self.deframer.reset();
     }
@@ -226,12 +184,10 @@ impl RNode {
                 }
                 self.last_error = Some(payload.to_vec());
             }
-            // Platform and MCU probes: informational.
             _ => {}
         }
     }
 
-    /// RNS recomputes the bitrate on each modulation echo (`RNodeInterface.py` 698-704).
     fn on_echoed_modulation(&mut self) {
         let r = &self.reported;
         if let (Some(sf), Some(cr @ 5..=8), Some(bw)) =
@@ -245,7 +201,6 @@ impl RNode {
         }
     }
 
-    /// The radio is online only once every echo agrees with the configuration.
     fn on_radio_state(&mut self) {
         let was = self.online;
         self.online = false;
@@ -265,58 +220,46 @@ impl RNode {
         }
     }
 
-    /// Whether the device answered the detect probe.
     pub fn is_detected(&self) -> bool {
         self.detected
     }
 
-    /// Whether the radio is on with every setting confirmed.
     pub fn is_online(&self) -> bool {
         self.online
     }
 
-    /// Firmware version as (major, minor), once probed.
     pub fn fw_version(&self) -> Option<(u8, u8)> {
         self.fw_version
     }
 
-    /// The settings the device has echoed since the last [`Self::start`].
     pub fn reported(&self) -> &Reported {
         &self.reported
     }
 
-    /// The latest telemetry the device reported.
     pub fn telemetry(&self) -> &Telemetry {
         &self.telemetry
     }
 
-    /// Whether telemetry changed since the last call.
     pub fn take_telemetry_changed(&mut self) -> bool {
         std::mem::take(&mut self.telemetry_changed)
     }
 
-    /// Take the condition that stops this device carrying traffic until reopened, if any.
     pub fn take_fault(&mut self) -> Option<Fault> {
         self.fault.take()
     }
 
-    /// Whether a sent frame still awaits the device's READY.
     pub fn is_flow_locked(&self) -> bool {
         !self.ready
     }
 
-    /// Release the flow-control lock without a READY, for a device that never answers.
     pub fn release(&mut self) {
         self.ready = true;
     }
 
-    /// The last `ERROR` frame payload the device sent, if any.
     pub fn last_error(&self) -> Option<&[u8]> {
         self.last_error.as_deref()
     }
 
-    /// Take the last `ERROR` frame payload, clearing it, so a pump can forward the device's
-    /// complaints (`design_docs/2026-07-26_rnode_bulk_frame_loss.md`).
     pub fn take_last_error(&mut self) -> Option<Vec<u8>> {
         self.last_error.take()
     }

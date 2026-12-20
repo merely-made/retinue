@@ -1,17 +1,9 @@
-//! Gold tests: tulle's RNode implementation against the live-hardware captures.
-//!
-//! The fixtures were captured from real RNodes (Heltec T114 c2:c7:3c and Heltec V4 c3:c8:3f,
-//! firmware 1.86) driven by RNS 1.3.8 through a pyserial tee. These tests replay them:
-//! the init sequence we emit must match the oracle's frame for frame, and feeding the
-//! captured device bytes must produce the same online state and received packets RNS saw.
-
 use serde_json::Value;
 use tulle::kiss;
 use tulle::lora::{CodingRate, LoRaParams};
 use tulle::modem::{Modem, ModemEvent};
 use tulle::rnode::RNode;
 
-/// The radio config both captures used.
 fn capture_params() -> LoRaParams {
     LoRaParams {
         spreading_factor: 8,
@@ -30,7 +22,6 @@ fn fixture(name: &str) -> Value {
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
-/// All bytes in one direction, concatenated in event order.
 fn direction_bytes(cap: &Value, dir: &str, from_event: usize) -> Vec<u8> {
     cap["events"]
         .as_array()
@@ -49,7 +40,6 @@ fn hex(s: &str) -> Vec<u8> {
         .collect()
 }
 
-/// KISS-deframe a byte stream into command frames.
 fn deframe(bytes: &[u8]) -> Vec<Vec<u8>> {
     let mut d = kiss::Deframer::new(1024);
     let mut out = Vec::new();
@@ -57,15 +47,10 @@ fn deframe(bytes: &[u8]) -> Vec<Vec<u8>> {
     out
 }
 
-/// Our init conversation must match the oracle's, frame for frame: same commands, same
-/// payloads, same order. (Framing byte-equality is deliberately not asserted: consecutive
-/// KISS frames may share a FEND, which is wire-legal either way.)
 #[test]
 fn init_sequence_matches_the_oracle_capture() {
     let cap = fixture("rnode_serial_capture.json");
     let oracle_frames = deframe(&direction_bytes(&cap, "host->rnode", 0));
-    // The capture repeats the batch (RNS revalidates); compare against the first run:
-    // detect + 3 probes + freq/bw/txp/sf/cr/state = 10 frames.
     let oracle_first = &oracle_frames[..10];
 
     let mut rnode = RNode::new(capture_params());
@@ -81,8 +66,6 @@ fn init_sequence_matches_the_oracle_capture() {
     }
 }
 
-/// Replaying the captured device responses brings the modem online, records the firmware
-/// version, and produces no phantom received packets (that capture had no RX traffic).
 #[test]
 fn replaying_device_responses_brings_the_radio_online() {
     let cap = fixture("rnode_serial_capture.json");
@@ -105,8 +88,6 @@ fn replaying_device_responses_brings_the_radio_online() {
     assert!(received.is_empty(), "no data frames in the TX capture");
 }
 
-/// Replaying the two-radio RX capture yields exactly the three announces RNS validated,
-/// each with the RSSI/SNR the stat triplet carried.
 #[test]
 fn rx_capture_replays_to_three_received_announces() {
     let cap = fixture("rnode_rx_capture.json");
@@ -139,20 +120,17 @@ fn rx_capture_replays_to_three_received_announces() {
             "captured SNR near 14.25..14.75 dB, got {snr}"
         );
     }
-    // All three carry the same destination hash (one announcing identity).
     let dest: Vec<_> = received.iter().map(|(f, _, _)| &f[2..18]).collect();
     assert_eq!(dest[0], dest[1]);
     assert_eq!(dest[1], dest[2]);
 }
 
-/// The TX path: enqueue wraps the raw packet in a DATA frame and prices its airtime.
 #[test]
 fn enqueue_frames_data_and_prices_airtime() {
     let cap = fixture("rnode_serial_capture.json");
     let mut rnode = RNode::new(capture_params());
     rnode.start();
     rnode.take_outbound();
-    // Bring it online with the captured responses first: enqueue refuses while offline.
     assert!(
         rnode.enqueue(b"too early").is_err(),
         "offline enqueue refused"
@@ -171,11 +149,6 @@ fn enqueue_frames_data_and_prices_airtime() {
     assert_eq!(&frames[0][1..], packet.as_slice(), "raw packet, verbatim");
 }
 
-/// The device latches an `ERROR` frame, and a pump can take it exactly once.
-///
-/// Before `take_last_error` existed the codec recorded these and nothing ever
-/// read them, which is how a radio that silently declines to transmit looks
-/// perfectly healthy from the host (`design_docs/2026-07-26_rnode_bulk_frame_loss.md`).
 #[test]
 fn a_device_error_is_taken_once_and_then_cleared() {
     let mut rnode = RNode::new(capture_params());

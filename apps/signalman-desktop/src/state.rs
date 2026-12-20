@@ -1,14 +1,3 @@
-//! The desktop face's own state.
-//!
-//! Everything here is presentation and selection. Package trust, compatibility,
-//! plans, execution, and recovery decisions stay behind Signalman and Linkboy —
-//! this type cannot construct, alter, or execute a `FlashPlan`, and the only
-//! way it advances the owner flow is by calling the flow's own methods.
-//!
-//! It is deliberately free of I/O. Device surveys and the executor run
-//! elsewhere and hand their results in, which is what lets the whole six-page
-//! flow be driven in a headless test with no board plugged in.
-
 mod download;
 mod firmware;
 mod messages;
@@ -52,8 +41,6 @@ pub enum ObservationRequest {
     StopCollector,
 }
 
-/// The pinned Cambium canvas has one honest label-density seam: labels shown
-/// or hidden. More density levels require an upstream component change.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LabelDensity {
     Hidden,
@@ -61,8 +48,6 @@ pub enum LabelDensity {
     Shown,
 }
 
-/// Owner policy for the management surface. These defaults are initial values
-/// shown by the shell, not private constants that silently override a choice.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ManagementSettings {
     pub stale_age_minutes: u32,
@@ -143,8 +128,6 @@ struct VoiceDraft {
     encoding: VoiceEncoding,
 }
 
-/// An externally documented carrier profile, selected by the owner instead of inferred from a
-/// serial transport. Each variant is intentionally package-specific.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum V4ProductProfile {
     MeshnologyN39V42,
@@ -154,36 +137,21 @@ pub const MESHNOLOGY_N39_NAME: &str = "Meshnology N39 WiFi LoRa 32 V4 kit";
 pub const MESHNOLOGY_N39_DOCUMENTATION_URL: &str =
     "https://wiki.meshnology.com/N39/Meshnology%20N39/";
 
-/// A side-effecting step the view asks for and the application loop performs.
-///
-/// Views never touch a serial port or start a thread: a handler records the
-/// intent, and the loop that owns the hardware fulfils it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
-    /// Re-survey the machine's ports.
     Rescan,
-    /// Take the selected port into the flow.
     ConfirmDevice,
-    /// Take an explicitly named T114 UF2 volume into the flow.
     ConfirmMountedT114,
-    /// Take an owner-confirmed port already running the captured T114 DFU loader into the flow.
     ConfirmT114Dfu,
-    /// Take the selected package into the flow (this is where a refusal comes
-    /// from).
     ConfirmFirmware,
-    /// The owner approved the reviewed plan.
     ApproveChanges,
-    /// Hand the approved plan to the worker.
     BeginInstall,
 }
 
-/// How the survey went, so an empty list can say which kind of empty it is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SurveyState {
-    /// No survey has run yet.
     #[default]
     Unasked,
-    /// A survey ran; `devices` is what it found (possibly nothing).
     Surveyed,
 }
 
@@ -199,16 +167,8 @@ pub struct DesktopState {
     pub network_zoom: f32,
     pub selected_relation: Option<ManagementRelationId>,
     pub pending_network: Option<NetworkRequest>,
-    /// The node under an active pointer drag and its latest pinned position.
-    /// Paint echoes this locally so the node tracks the cursor without waiting
-    /// on the layout actor's round trip; the physics remain authoritative for
-    /// every other body.
     network_drag: Option<(NodeKey, euclid::default::Point2D<f32>)>,
-    /// Live-station presentation status: connected, or why the actor stopped.
-    /// Facts still arrive only through `apply_management_material`.
     pub station_notice: Option<String>,
-    /// The station's route, once the actor has mounted it, and where it
-    /// stands. The window approves and refuses through this handle.
     pub station_route: Option<crate::station::Mounted>,
     pub route_status: Option<crate::station::RouteStatus>,
     pub route_notice: Option<String>,
@@ -261,15 +221,11 @@ pub struct DesktopState {
     pending_voice_draft: Option<VoiceDraft>,
     pending_audio: Option<AudioRequest>,
 
-    /// The owner flow. The only thing that can move a page.
     pub installer: FirmwareInstaller,
-    /// The verified package catalog, or why it could not be loaded.
     pub catalog: Option<FirmwareCatalog>,
     pub catalog_error: Option<String>,
-    /// A qualified release being fetched and verified before review, and what it is.
     pub firmware_download: Option<signalman::FirmwareDownloadWorker>,
     pub firmware_download_note: Option<String>,
-    /// What each connected stock companion reported about its firmware.
     pub companion_firmware: Vec<(
         signalman::comms_adapter::comms::ProtocolKind,
         signalman::RadioFirmware,
@@ -279,45 +235,23 @@ pub struct DesktopState {
     pub survey: SurveyState,
     pub selected_device: Option<usize>,
     pub selected_package: Option<usize>,
-    /// An owner declaration for a silent serial device. A discovered Retinue
-    /// banner remains Linkboy evidence; this is only the escape hatch for a
-    /// foreign application that cannot name itself.
     pub selected_board_family: Option<BoardFamily>,
-    /// The board revision the owner types. A plan is refused without it, and
-    /// that refusal is shown rather than hidden behind a disabled control.
     pub board_revision: cambium::TextInput,
-    /// A narrowly named, externally documented source for a revision. This is distinct from a
-    /// typed carrier marking so the approved plan says why either claim is allowed.
     pub v4_product_profile: Option<V4ProductProfile>,
-    /// A mounted `HT-n5262` UF2 volume, entered explicitly because a drive
-    /// letter is a transport location rather than an inferred board identity.
     pub t114_uf2_volume: cambium::TextInput,
-    /// Where the GUI retains the mounted bootloader record for a later serial
-    /// DFU recovery. This is required for a silent foreign T114 plan.
     pub t114_loader_record: cambium::TextInput,
 
-    /// The current refusal, as separate visible lines. Cleared when the owner
-    /// changes something that could resolve it.
     pub refusal: Vec<String>,
-    /// The execution event log, oldest first.
     pub notes: Vec<String>,
-    /// Transfer progress, `0.0..=1.0`, while one is running.
     pub progress: Option<f32>,
-    /// The last Signalman-owned execution stage a recovery reported.
     pub recovery: Option<FirmwareInstallRecovery>,
     pub recovery_instructions: Option<String>,
-    /// Set once the plan has been handed to the worker, so it is handed over
-    /// once and the Install page can say it is running.
     pub install_running: bool,
 
-    /// What the view asked the application loop to do.
     pub pending: Option<Request>,
 }
 
 impl DesktopState {
-    /// A fresh flow with a catalog loaded from `index_path`. A catalog that
-    /// will not verify is a visible state, not a panic: the first page says so
-    /// and the flow simply cannot leave the firmware step.
     pub fn new(index_path: &std::path::Path) -> Self {
         let (catalog, catalog_error) = match FirmwareCatalog::load(index_path) {
             Ok(catalog) => (Some(catalog), None),

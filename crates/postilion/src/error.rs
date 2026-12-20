@@ -1,5 +1,3 @@
-//! Station errors.
-
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("radio: {0}")]

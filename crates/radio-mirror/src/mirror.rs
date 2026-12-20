@@ -1,6 +1,3 @@
-//! A radio-face device in software: the firmware's `Controller` and renderer
-//! over an RGBA framebuffer.
-
 use embedded_graphics::pixelcolor::{Rgb888, RgbColor};
 use radio_face::{
     Action, BoardState, Button, Controller, HostSnapshot, InputEvent, InputProfile, LedIntent,
@@ -12,12 +9,10 @@ use alloc::{string::String, vec::Vec};
 
 use crate::framebuffer::RgbaFramebuffer;
 
-/// The boards' own palette: both firmwares render `BinaryColor`, Off black and On white.
 pub const fn mono_theme() -> Theme<Rgb888> {
     Theme::new(Rgb888::BLACK, Rgb888::WHITE, Rgb888::WHITE, Rgb888::WHITE)
 }
 
-/// The palette `radio-face/examples/render_receipts.rs` uses per surface.
 pub const fn receipt_theme(surface: Surface) -> Theme<Rgb888> {
     match surface {
         Surface::Oled128x64 => mono_theme(),
@@ -30,7 +25,6 @@ pub const fn receipt_theme(surface: Surface) -> Theme<Rgb888> {
     }
 }
 
-/// Theme from `0xRRGGBB` words.
 pub const fn theme_from_rgb(
     background: u32,
     foreground: u32,
@@ -48,7 +42,6 @@ pub const fn theme_from_rgb(
     )
 }
 
-/// Renders one screen, stateless.
 pub fn render_rgba(
     surface: Surface,
     theme: Theme<Rgb888>,
@@ -61,7 +54,6 @@ pub fn render_rgba(
     frame
 }
 
-/// Renders one screen to PNG bytes, for build-time images.
 #[cfg(feature = "png")]
 pub fn render_png(
     surface: Surface,
@@ -89,8 +81,6 @@ fn draw(
     }
 }
 
-/// One simulated radio. Page logic is the firmware's `Controller`, and the
-/// board glue around it is radio-face's `BoardState`, as on the boards.
 pub struct Mirror {
     surface: Surface,
     theme: Theme<Rgb888>,
@@ -138,7 +128,6 @@ impl Mirror {
         self.face.host()
     }
 
-    /// Replaces local status. `display_on` stays the controller's, as on the boards.
     pub fn set_local(&mut self, local: LocalStatus) {
         self.face.set_local(local);
     }
@@ -150,7 +139,6 @@ impl Mirror {
         }
     }
 
-    /// Drops the snapshot once `elapsed_secs` reaches its validity, as the boards do.
     pub fn age_host(&mut self, elapsed_secs: u32) -> bool {
         self.face.expire_host(|()| elapsed_secs)
     }
@@ -159,12 +147,10 @@ impl Mirror {
         self.face.screen()
     }
 
-    /// A classified press, handled exactly as the firmware handles it.
     pub fn press(&mut self, event: InputEvent) -> Action {
         self.face.press(event)
     }
 
-    /// A raw button edge, classified by the firmware's `PressClassifier`.
     pub fn edge(
         &mut self,
         button: Button,
@@ -179,18 +165,15 @@ impl Mirror {
         led_intent(self.face.local(), signal)
     }
 
-    /// Whether the panel is lit: on, or forced on by a fault.
     pub fn panel_lit(&self) -> bool {
         self.face.panel_lit()
     }
 
-    /// Renders the current screen and returns its RGBA bytes.
     pub fn render(&mut self) -> &[u8] {
         let screen = self.screen();
         self.render_screen(screen)
     }
 
-    /// Renders a given screen with this device's state, e.g. `Screen::Boot`.
     pub fn render_screen(&mut self, screen: Screen) -> &[u8] {
         draw(
             &mut self.frame,
@@ -203,13 +186,10 @@ impl Mirror {
         self.frame.as_rgba()
     }
 
-    /// What the current screen says, one readable line per row, for a screen
-    /// reader or alt text. Same rows as the pixels (radio-face's text projection).
     pub fn text(&self) -> Vec<String> {
         self.text_for(self.screen())
     }
 
-    /// What a given screen says with this device's state.
     pub fn text_for(&self, screen: Screen) -> Vec<String> {
         render_lines(self.surface, screen, self.face.local(), self.face.host())
     }

@@ -1,20 +1,3 @@
-//! The three-party path the attenuated WN2 bench run depends on, with no hardware:
-//!
-//! ```text
-//! requester Endpoint ── radio ── Node<32, 8, 4> relay ── radio ── responder Endpoint
-//! ```
-//!
-//! Each endpoint drives a direct-PHY style packet radio through `retinue::iface::tulle::drive`,
-//! as `examples/transit_peer.rs` does, with an in-memory radio in place of the serial link and
-//! the 255-byte frame limit. The node is driven the way the board's `NodeChannel` drives it:
-//! each whole frame ingested on its one radio interface, every action performed, and polled
-//! on its own deadline and a beat. The air: the node hears both endpoints and both hear the
-//! node; the endpoints never hear each other, so any exchange between them crossed the node.
-//!
-//! The payload is the D16 form, 256 random bytes each way over the link's best-effort stream;
-//! the exchange mirrors `transit_peer` (an example cannot be imported). The control turns the
-//! node's relaying off and requires the requester to fail and the responder to accept nothing.
-
 use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -34,7 +17,6 @@ use tulle::link::Received;
 use tulle::radio_io::PacketRadio;
 use tulle::serial::TransmitError;
 
-/// One direct-PHY frame (`selvage::MAX_RADIO_FRAME_LEN`), and the link MTU both ends offer.
 const FRAME: usize = 255;
 const PAYLOAD: usize = 256;
 const RADIO: retinue::node::InterfaceId = 0;
@@ -43,19 +25,16 @@ const REQUESTER_SEED: [u8; 64] = [0x24; 64];
 const RESPONDER_SEED: [u8; 64] = [0x42; 64];
 const NODE_SEED: [u8; 64] = [0x5a; 64];
 
-/// Which endpoint put a frame on the air. Only the node hears either of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Side {
     Requester,
     Responder,
 }
 
-/// An endpoint's radio: what it sends reaches the node alone; it hears only the node.
 struct EndpointRadio {
     side: Side,
     to_node: mpsc::UnboundedSender<(Side, Vec<u8>)>,
     from_node: mpsc::UnboundedReceiver<Vec<u8>>,
-    /// Set only by the direct-air case: the other endpoint hears this one too.
     to_peer: Option<mpsc::UnboundedSender<Vec<u8>>>,
     oversize: Arc<AtomicUsize>,
 }
@@ -99,7 +78,6 @@ impl PacketRadio for EndpointRadio {
     }
 }
 
-/// What the node did, for assertions after the run.
 #[derive(Default)]
 struct NodeLog {
     heard: [usize; 2],
@@ -109,8 +87,6 @@ struct NodeLog {
     counters: Option<TransportCounters>,
 }
 
-/// The node as `NodeChannel` runs it: ingest each whole frame, perform the sends on its one
-/// radio (both endpoints hear every one), and poll on its deadline and a beat.
 async fn run_node(
     mut node: Node<32, 8, 4>,
     mut inbox: mpsc::UnboundedReceiver<(Side, Vec<u8>)>,
@@ -268,15 +244,12 @@ fn sha256(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 
-/// The responder side of `transit_peer`: register, announce, and answer each inbound link
-/// with one exchange. Returns how many links it accepted and the hashes it saw.
 fn spawn_responder(
     responder: Arc<Endpoint>,
     window: Duration,
 ) -> tokio::task::JoinHandle<(usize, Vec<([u8; 32], [u8; 32])>)> {
     tokio::spawn(async move {
         let name = responder_name();
-        // `register` announces; the timed ones follow an interval later.
         responder.register(name.clone(), b"transit");
         let deadline = tokio::time::Instant::now() + window;
         let mut next_announce = tokio::time::Instant::now() + Duration::from_secs(5);
@@ -314,7 +287,6 @@ async fn a_requester_reaches_a_responder_it_cannot_hear_through_the_node() {
     let responder = spawn_responder(Arc::clone(&bench.responder), Duration::from_secs(25));
     let dest = responder_dest();
 
-    // The responder's announce reaches the requester only as the node's rebroadcast.
     let announce = loop {
         let announce =
             tokio::time::timeout(Duration::from_secs(15), bench.requester.next_announcement())
@@ -388,7 +360,6 @@ async fn a_requester_reaches_a_responder_it_cannot_hear_through_the_node() {
     assert_eq!(log.undecoded, 0);
     assert_eq!(log.oversize, 0, "every node frame fit 255 bytes");
     assert_eq!(bench.endpoint_oversize.load(Ordering::Relaxed), 0);
-    // By construction an endpoint's frames reach only the node, so nothing crossed directly.
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -415,7 +386,6 @@ async fn with_relaying_off_the_requester_fails_and_the_responder_accepts_nothing
     .unwrap_or(false);
     assert!(!heard, "no relayed announce with relaying off");
 
-    // Even knowing the responder's identity, a link request goes nowhere.
     let identity = *PrivateIdentity::from_secret_bytes(&RESPONDER_SEED).public();
     let opened = tokio::time::timeout(
         Duration::from_secs(10),
@@ -439,10 +409,6 @@ async fn with_relaying_off_the_requester_fails_and_the_responder_accepts_nothing
     );
 }
 
-/// The open bench observation, settled: with a direct path heard first, the node's
-/// rebroadcast of the same announce (same random blob, one more hop) is rejected as a replay
-/// and the route stays direct. Stock RNS 1.6.0 does the same (`Transport.py` 2517-2577: a
-/// higher hop count with a blob already in the path's list does not replace a live path).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_requester_that_hears_the_responder_directly_drops_the_rebroadcast() {
     let bench = bench(TransportConfig::transit(), true);
@@ -459,7 +425,6 @@ async fn a_requester_that_hears_the_responder_directly_drops_the_rebroadcast() {
     assert_eq!(announce.destination, dest);
     assert_eq!(announce.transport, None, "heard directly first");
 
-    // Wait until the node has rebroadcast it, then for the copy to reach the requester.
     let relayed = tokio::time::timeout(Duration::from_secs(15), async {
         loop {
             let forwarded = bench
@@ -478,8 +443,6 @@ async fn a_requester_that_hears_the_responder_directly_drops_the_rebroadcast() {
     assert!(relayed.is_ok(), "the node rebroadcast the announce");
     tokio::time::sleep(Duration::from_millis(500)).await;
 
-    // Every announce surfaced to the requester came straight from the responder; the node's
-    // copy, one hop further, never does.
     while let Ok(next) = tokio::time::timeout(
         Duration::from_millis(500),
         bench.requester.next_announcement(),

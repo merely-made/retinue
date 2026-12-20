@@ -1,13 +1,3 @@
-//! Authored text and voice messages, their identities, and their LXMF forms.
-//!
-//! A message is plain LXMF, as stock clients write it: the content carries the
-//! text, the title is free text and empty unless the author gives one, and a
-//! voice clip rides LXMF's audio field. A message's identity is its LXMF
-//! message hash, SHA-256 over destination, source, and the packed timestamp,
-//! title, content and fields. An outgoing message knows it before carriage and
-//! a received one keeps the hash its sender signed. LXMF's signature carries
-//! sender authority, so the body repeats none of it.
-
 use outrider::LxmfPayload;
 use outrider::codec::prepare;
 use retinue::hash::AddressHash;
@@ -20,7 +10,6 @@ use crate::voice::{VoiceClip, VoiceClipFacts};
 pub struct MessageId(pub [u8; 32]);
 
 impl MessageId {
-    /// The LXMF message hash of `payload` sent from `sender` to `recipient`.
     pub fn of_payload(
         sender: MessagePeer,
         recipient: MessagePeer,
@@ -35,8 +24,6 @@ impl MessageId {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MessagePeer {
     pub destination: [u8; 16],
-    /// A proven Ed25519 key when one is known. Its presence makes a sender
-    /// addressable; it does not make that sender a saved contact.
     pub identity: Option<[u8; 32]>,
 }
 
@@ -59,14 +46,10 @@ impl From<AddressHash> for MessagePeer {
     }
 }
 
-/// LXMF timestamps are seconds as a float. An outgoing one is derived from the
-/// authored millisecond so the same record always packs to the same hash.
 fn lxmf_timestamp(authored_unix_ms: u64) -> f64 {
     authored_unix_ms as f64 / 1000.0
 }
 
-/// A received timestamp in milliseconds, for display and ordering only. `as`
-/// saturates, so a hostile value lands at zero or the maximum.
 fn authored_unix_ms(timestamp: f64) -> u64 {
     (timestamp * 1000.0).round() as u64
 }
@@ -84,8 +67,6 @@ pub struct TextMessage {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub title: String,
     pub text: String,
-    /// Present only on records written before Signalman sent plain LXMF. Their
-    /// id is the old envelope hash and is kept as written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     nonce: Option<[u8; 32]>,
 }
@@ -120,7 +101,6 @@ impl TextMessage {
         Ok(message)
     }
 
-    /// A received LXMF message as text. `id` is the hash the transport proved.
     pub fn received(
         sender: MessagePeer,
         recipient: MessagePeer,
@@ -157,7 +137,6 @@ impl TextMessage {
     }
 }
 
-/// A Pipit clip carried in LXMF's audio field under the custom-codec mode.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VoiceMessage {
     pub id: MessageId,
@@ -165,7 +144,6 @@ pub struct VoiceMessage {
     pub recipient: MessagePeer,
     pub authored_unix_ms: u64,
     pub clip: VoiceClip,
-    /// Present only on records written before Signalman sent plain LXMF.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     nonce: Option<[u8; 32]>,
 }
@@ -189,7 +167,6 @@ impl VoiceMessage {
         Ok(message)
     }
 
-    /// A received LXMF message whose audio field holds a Pipit clip.
     pub fn received(
         sender: MessagePeer,
         recipient: MessagePeer,
@@ -206,8 +183,6 @@ impl VoiceMessage {
         })
     }
 
-    /// One LXMF payload with an empty title and content; the clip bytes live
-    /// only in audio field 7.
     pub fn payload(&self) -> Result<LxmfPayload, MessageError> {
         let mut payload = LxmfPayload::text(
             lxmf_timestamp(self.authored_unix_ms),
@@ -234,8 +209,6 @@ impl VoiceMessage {
     }
 }
 
-/// Text and voice share one event log. Untagged, so text records keep the
-/// shape they were first written in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Message {
@@ -244,9 +217,6 @@ pub enum Message {
 }
 
 impl Message {
-    /// Read any authenticated LXMF message. A Pipit clip in the audio field
-    /// makes it voice; everything else, stock audio codecs included, is read
-    /// as its title and content.
     pub fn received(
         sender: MessagePeer,
         recipient: MessagePeer,
@@ -294,8 +264,6 @@ impl Message {
         }
     }
 
-    /// The LXMF payload for the station boundary. Its hash is this message's
-    /// id, except on records kept from before plain LXMF.
     pub fn payload(&self) -> Result<LxmfPayload, MessageError> {
         match self {
             Self::Text(message) => Ok(message.payload()),
@@ -303,8 +271,6 @@ impl Message {
         }
     }
 
-    /// An outgoing record must hash to its id; a received one keeps the id its
-    /// transport proved.
     pub(super) fn validate(&self, outgoing: bool) -> Result<(), MessageError> {
         match self {
             Self::Text(message) if outgoing => message.validate_outgoing(),

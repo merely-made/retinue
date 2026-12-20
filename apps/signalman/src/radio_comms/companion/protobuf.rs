@@ -1,45 +1,17 @@
-//! A minimal reader for Google's protobuf wire format.
-//!
-//! This decodes the *structure* of a protobuf message — its field numbers and wire types —
-//! without any knowledge of what the fields mean. The wire format is Google's public standard
-//! (protobuf.dev, "Encoding"); nothing here is derived from any particular schema. It is the
-//! tool for observing, structurally, what a device emits: a message is a sequence of
-//! `(field_number, value)` pairs, and length-delimited values may themselves be nested
-//! messages, strings, or bytes, which the caller decides by trying to descend.
-//!
-//! On the wire each field is a varint tag `(field_number << 3) | wire_type`, then the value:
-//!
-//! | wire type | name | value |
-//! |---|---|---|
-//! | 0 | VARINT | a varint (ints, bools, enums) |
-//! | 1 | I64 | 8 fixed bytes (fixed64, double) |
-//! | 2 | LEN | a varint length, then that many bytes (string, bytes, message, packed) |
-//! | 5 | I32 | 4 fixed bytes (fixed32, float) |
-//!
-//! Formerly the `sennet` crate's clean-room reader; its record is `capture/PROVENANCE.md`.
-
-/// A decoded field value, tagged by its wire type but not its meaning.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value<'a> {
-    /// Wire type 0: a variable-length integer.
     Varint(u64),
-    /// Wire type 1: eight fixed bytes.
     I64([u8; 8]),
-    /// Wire type 2: a length-delimited byte run (bytes, string, or nested message).
     Len(&'a [u8]),
-    /// Wire type 5: four fixed bytes.
     I32([u8; 4]),
 }
 
-/// One field: its number and value.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Field<'a> {
     pub number: u32,
     pub value: Value<'a>,
 }
 
-/// An iterator over the fields of a protobuf message. Stops at the first malformed field
-/// (the message is truncated or not protobuf), yielding what parsed cleanly before it.
 pub struct Reader<'a> {
     buf: &'a [u8],
     pos: usize,
@@ -55,11 +27,6 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Whether the reader consumed the complete message without encountering a
-    /// truncated field or unsupported wire type.
-    ///
-    /// Call this after iterating when malformed input must be distinguished
-    /// from an ordinary end of message.
     pub fn is_complete(&self) -> bool {
         !self.failed && self.pos == self.buf.len()
     }
@@ -69,7 +36,7 @@ impl<'a> Reader<'a> {
         let mut shift = 0;
         loop {
             if shift >= 64 {
-                return None; // varint too long to be valid
+                return None;
             }
             let byte = *self.buf.get(self.pos)?;
             self.pos += 1;
@@ -123,7 +90,6 @@ impl<'a> Iterator for Reader<'a> {
     }
 }
 
-/// Encode `value` as a varint (for building requests structurally).
 pub fn write_varint(value: u64, out: &mut Vec<u8>) {
     let mut v = value;
     loop {
@@ -139,13 +105,10 @@ pub fn write_varint(value: u64, out: &mut Vec<u8>) {
     }
 }
 
-/// Encode a `(field_number, wire_type)` tag.
 pub fn write_tag(number: u32, wire_type: u8, out: &mut Vec<u8>) {
     write_varint((u64::from(number) << 3) | u64::from(wire_type), out);
 }
 
-/// A structural summary of a message: each field's number and wire type, in order. Useful for
-/// describing what a device emits without interpreting it.
 pub fn structure(buf: &[u8]) -> Vec<(u32, u8)> {
     Reader::new(buf)
         .map(|f| {
@@ -166,7 +129,6 @@ mod tests {
 
     #[test]
     fn reads_a_varint_field() {
-        // field 1, varint, value 150: tag 0x08, value 0x96 0x01.
         let msg = [0x08, 0x96, 0x01];
         let fields: Vec<_> = Reader::new(&msg).collect();
         assert_eq!(
@@ -180,7 +142,6 @@ mod tests {
 
     #[test]
     fn reads_a_length_delimited_field() {
-        // field 2, LEN, "testing": tag 0x12, len 0x07, bytes.
         let mut msg = vec![0x12, 0x07];
         msg.extend_from_slice(b"testing");
         let fields: Vec<_> = Reader::new(&msg).collect();
@@ -195,7 +156,6 @@ mod tests {
 
     #[test]
     fn reads_fixed_width_fields() {
-        // field 3 I32 = 0x01020304, field 4 I64.
         let msg = [
             (3 << 3) | 5,
             0x04,
@@ -231,7 +191,6 @@ mod tests {
 
     #[test]
     fn descends_into_a_nested_message() {
-        // Outer field 1 LEN wraps an inner message {field 1 varint = 42}.
         let inner = [0x08, 42];
         let mut outer = vec![0x0a, inner.len() as u8];
         outer.extend_from_slice(&inner);
@@ -251,14 +210,13 @@ mod tests {
 
     #[test]
     fn structure_summarizes_field_numbers_and_types() {
-        let mut msg = vec![0x08, 0x01]; // field 1 varint
-        msg.extend_from_slice(&[0x12, 0x02, b'h', b'i']); // field 2 LEN
+        let mut msg = vec![0x08, 0x01];
+        msg.extend_from_slice(&[0x12, 0x02, b'h', b'i']);
         assert_eq!(structure(&msg), vec![(1, 0), (2, 2)]);
     }
 
     #[test]
     fn stops_cleanly_at_truncation() {
-        // A LEN field claiming 9 bytes but only 3 present: yields nothing, does not panic.
         let msg = [0x12, 0x09, b'a', b'b', b'c'];
         let mut reader = Reader::new(&msg);
         assert!(reader.next().is_none());

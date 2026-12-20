@@ -1,15 +1,3 @@
-"""Does retinue drop a TCP peer that stops reading, and keep serving its stock RNS peer?
-
-Retinue listens and routes. A stock RNS client P connects and announces a burst of
-destinations through it. A raw socket with a tiny receive window connects and never reads,
-while retinue floods its own announce, so the raw peer's send buffer fills and retinue's
-writes stall. Retinue must forget that interface once a write makes no progress for the
-egress dead time (12 s, BackboneInterface.py 63-69), a few seconds after the buffer fills.
-P must keep hearing retinue throughout: P has a path to retinue and processes retinue
-announces sent after the drop.
-
-Run from the oracle/ directory:  ./.venv/bin/python -u interop_egress_stall.py
-"""
 from __future__ import annotations
 
 import atexit, shutil, socket, tempfile, threading, time

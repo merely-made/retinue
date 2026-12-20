@@ -1,6 +1,3 @@
-//! Concrete helper command adapters. They build commands and parse helper output; they do not
-//! own package compatibility or device identity.
-
 pub mod adafruit_dfu;
 pub mod esp_rom;
 

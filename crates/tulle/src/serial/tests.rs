@@ -32,7 +32,6 @@ fn config() -> SerialPumpConfig {
     }
 }
 
-/// Echo every host frame back verbatim, as the device's log, until the host hangs up.
 async fn record_host(mut device: DuplexStream) -> Vec<Vec<u8>> {
     let mut deframer = kiss::Deframer::new(600);
     let mut read = [0u8; 256];
@@ -50,11 +49,9 @@ async fn emulate_rnode(device: DuplexStream) -> Vec<Instant> {
         .collect()
 }
 
-/// Telemetry a device reports once its radio is on: CHTM and TEMP.
 const CHTM: [u8; 12] = [cmd::STAT_CHTM, 0, 50, 0, 25, 1, 0, 0, 200, 60, 40, 0xFF];
 const TEMP: [u8; 2] = [cmd::STAT_TEMP, 150];
 
-/// Play an RNode; returns each host command with when it arrived.
 async fn emulate(mut device: DuplexStream, fail_when_online: bool) -> Vec<(Instant, u8)> {
     let mut deframer = kiss::Deframer::new(600);
     let mut read = [0u8; 256];
@@ -68,13 +65,11 @@ async fn emulate(mut device: DuplexStream, fail_when_online: bool) -> Vec<(Insta
             let response = match command {
                 cmd::DETECT => Some(vec![cmd::DETECT, crate::rnode::DETECT_RESP]),
                 cmd::FW_VERSION => Some(vec![cmd::FW_VERSION, 1, 86]),
-                // Settings are echoed verbatim; the host validates them before going online.
                 cmd::FREQUENCY | cmd::BANDWIDTH | cmd::TXPOWER | cmd::SF | cmd::CR => {
                     Some(frame.clone())
                 }
                 cmd::RADIO_STATE if fail_when_online => {
                     device.write_all(&kiss::encode(&frame)).await.ok();
-                    // A transmit failure, which RNS treats as fatal.
                     Some(vec![cmd::ERROR, 0x02])
                 }
                 cmd::RADIO_STATE => {
@@ -83,9 +78,9 @@ async fn emulate(mut device: DuplexStream, fail_when_online: bool) -> Vec<(Insta
                     Some(TEMP.to_vec())
                 }
                 cmd::DATA => {
-                    let mut response = vec![cmd::STAT_RSSI, 117]; // -40 dBm
+                    let mut response = vec![cmd::STAT_RSSI, 117];
                     device.write_all(&kiss::encode(&response)).await.ok();
-                    response = vec![cmd::STAT_SNR, 32]; // 8 dB
+                    response = vec![cmd::STAT_SNR, 32];
                     device.write_all(&kiss::encode(&response)).await.ok();
                     response = vec![cmd::DATA];
                     response.extend_from_slice(payload);
@@ -266,7 +261,7 @@ async fn an_unanswered_detect_ends_the_port_for_a_reopen() {
         move || {
             counted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let (host, device) = tokio::io::duplex(4096);
-            devices.push(device); // held open, never answering
+            devices.push(device);
             std::future::ready(Ok(host))
         },
         crate::rnode::RNodeConfig::new(params()),
@@ -290,8 +285,6 @@ async fn an_unanswered_detect_ends_the_port_for_a_reopen() {
     pump.shutdown().await.unwrap();
 }
 
-/// A device that answered DETECT once keeps its port through re-inits, however long the
-/// radio refuses to come on or slowly it answers.
 #[tokio::test]
 async fn a_re_init_after_a_detect_answer_keeps_the_port() {
     let opens = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -309,7 +302,6 @@ async fn a_re_init_after_a_detect_answer_keeps_the_port() {
                     for mut frame in frames {
                         match frame[0] {
                             cmd::DETECT => {
-                                // Telemetry first wakes the host before the slow answer.
                                 device.write_all(&kiss::encode(&TEMP)).await.ok();
                                 tokio::time::sleep(Duration::from_millis(30)).await;
                                 frame[1] = crate::rnode::DETECT_RESP;
@@ -360,7 +352,6 @@ async fn a_tcp_rnode_comes_online_and_reconnects() {
                     tokio::io::copy(&mut host_read, &mut write),
                 );
             });
-            // Answer the first connection briefly, then drop it.
             let _ = tokio::time::timeout(Duration::from_millis(400), async {
                 let mut buf = [0u8; 256];
                 let mut deframer = kiss::Deframer::new(600);

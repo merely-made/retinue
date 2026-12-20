@@ -1,11 +1,3 @@
-//! Tunnel synthesis: a reconnecting client's paths are kept for it by the node it rejoins
-//! (`TCPInterface.py` 169-180, 298-299; `Transport.py` 2463-2473, 2764-2860).
-//!
-//! A client signs `public key || interface hash || random` with its transport identity; the
-//! receiving node keys a tunnel by `full_hash(public key || interface hash)`, mirrors every
-//! route learned over that interface into it, and restores them onto whichever interface the
-//! same tunnel next appears on.
-
 use alloc::vec::Vec;
 
 use std::collections::HashMap;
@@ -28,30 +20,20 @@ use super::interface::InterfaceId;
 use super::paths::{PATH_TABLE_CAPACITY, PathEntry, make_room_for_path};
 use super::shared::Shared;
 
-/// A tunnel, and each path mirrored into it, lives this long unrefreshed (`TUNNEL_TIMEOUT`,
-/// `TUNNEL_PATH_TIMEOUT`, `Transport.py` 157-158).
 pub(super) const TUNNEL_TIMEOUT: Duration = Duration::from_secs(8 * 60 * 60);
 
-/// Tunnels kept at once. RNS keeps every one; a signed synthesis costs only a fresh identity,
-/// so this is bounded. Away tunnels make room first: an interface binds at most one tunnel,
-/// so one peer minting identities cannot evict the tunnels of clients still connected.
 const TUNNEL_CAPACITY: usize = 256;
 
-/// Paths kept across all tunnels; the oldest mirrored makes room.
 const TUNNEL_PATH_CAPACITY: usize = PATH_TABLE_CAPACITY;
 
-/// Random bytes in a synthesis (`RNS.Reticulum.TRUNCATED_HASHLENGTH`).
 const RANDOM_LEN: usize = 16;
 
-/// A synthesis payload: key, interface hash, random, signature over the first three: 176
-/// bytes (`Transport.py` 2788-2800).
 pub(super) const SYNTHESIS_LEN: usize = IDENTITY_LEN + HASH_LEN + RANDOM_LEN + SIGNATURE_LEN;
 
 type TunnelId = [u8; HASH_LEN];
 
 #[derive(Debug)]
 struct Tunnel {
-    /// The interface the tunnel is on now; `None` while its client is away.
     iface: Option<InterfaceId>,
     paths: HashMap<AddressHash, Mirrored>,
     expires: Instant,
@@ -61,15 +43,11 @@ struct Tunnel {
 struct Mirrored {
     entry: PathEntry,
     at: Instant,
-    /// The route's announce timebase, taken when the tunnel goes away; `None` while it is
-    /// bound, when the freshness row is still this route's own.
     timebase: Option<u64>,
 }
 
-/// Tunnels this node keeps for its clients, by tunnel id.
 #[derive(Debug)]
 pub(super) struct Tunnels {
-    /// `PLAIN rnstransport.tunnel.synthesize`.
     destination: AddressHash,
     table: Mutex<HashMap<TunnelId, Tunnel>>,
 }
@@ -83,13 +61,10 @@ impl Default for Tunnels {
     }
 }
 
-/// The plain destination a synthesis is addressed to (`Transport.py` 362).
 pub(super) fn synthesis_destination() -> AddressHash {
     DestinationName::new("rnstransport", ["tunnel", "synthesize"]).plain_hash()
 }
 
-/// A synthesis for the interface named `label`, signed by `identity` (`Transport.py`
-/// 2764-2784). The tunnel id is stable for as long as the identity and label are.
 pub(super) fn synthesis(identity: &PrivateIdentity, label: &str) -> Packet {
     let mut payload = Vec::with_capacity(SYNTHESIS_LEN);
     payload.extend_from_slice(&identity.public().to_public_bytes());
@@ -114,8 +89,6 @@ pub(super) fn synthesis(identity: &PrivateIdentity, label: &str) -> Packet {
     }
 }
 
-/// The tunnel id a valid synthesis payload names, or `None` if its length or signature is
-/// wrong (`Transport.py` 2788-2805).
 fn verify(payload: &[u8]) -> Option<TunnelId> {
     if payload.len() != SYNTHESIS_LEN {
         return None;
@@ -129,8 +102,6 @@ fn verify(payload: &[u8]) -> Option<TunnelId> {
         .then(|| full_hash(&signed[..IDENTITY_LEN + HASH_LEN]))
 }
 
-/// The newest timebase `table` has accepted for `dest`, or `None` without a row. The table
-/// answers only comparisons (a candidate is accepted iff newer), so bisect them.
 fn row_timebase(table: &AnnounceFreshness, dest: AddressHash) -> Option<u64> {
     let accepts = |timebase| {
         let blob = AnnounceBlob::mint([0; ANNOUNCE_NONCE_LEN], timebase).expect("in range");
@@ -144,7 +115,6 @@ fn row_timebase(table: &AnnounceFreshness, dest: AddressHash) -> Option<u64> {
     if accepts(0) == first {
         return None;
     }
-    // Invariant: `lo` is not accepted, everything from `hi` up is.
     let (mut lo, mut hi) = (0, ANNOUNCE_TIMEBASE_MAX + 1);
     while hi - lo > 1 {
         let mid = lo + (hi - lo) / 2;
@@ -158,9 +128,6 @@ fn row_timebase(table: &AnnounceFreshness, dest: AddressHash) -> Option<u64> {
 }
 
 impl Tunnel {
-    /// The client is away (`void_tunnel_interface`, `Transport.py` 2813-2817). Each mirrored
-    /// route's timebase is taken now, while its freshness row is still its own; one without a
-    /// row is dropped, since a route never outlives its row.
     fn void(&mut self, freshness: &AnnounceFreshness) {
         if self.iface.take().is_none() {
             return;
@@ -182,7 +149,6 @@ impl Tunnels {
         });
     }
 
-    /// Make room for one more tunnel: the away one expiring soonest, else any.
     fn make_room(table: &mut HashMap<TunnelId, Tunnel>) {
         if table.len() < TUNNEL_CAPACITY {
             return;
@@ -196,7 +162,6 @@ impl Tunnels {
         }
     }
 
-    /// Drop the oldest mirrored path across all tunnels once they hold the cap.
     fn make_path_room(table: &mut HashMap<TunnelId, Tunnel>) {
         let held: usize = table.values().map(|t| t.paths.len()).sum();
         if held < TUNNEL_PATH_CAPACITY {
@@ -215,8 +180,6 @@ impl Tunnels {
 }
 
 impl Shared {
-    /// Handle `pkt` if it is a tunnel synthesis; true if it was one and is consumed. One that
-    /// fails validation counts as a protocol violation on `iface`.
     pub(super) fn tunnel_intercept(&self, iface: InterfaceId, pkt: &Packet) -> bool {
         if pkt.packet_type != PacketType::Data || pkt.destination != self.tunnels.destination {
             return false;
@@ -230,11 +193,6 @@ impl Shared {
         true
     }
 
-    /// Create tunnel `id` on `iface`, or re-point it there and restore its paths
-    /// (`Transport.py` 2820-2860). A path is restored over a current route with more hops,
-    /// or an expired one, if its timebase is not older (2846-2850); with no current route, if
-    /// it is unexpired and its destination still has a freshness row. Restores obey the
-    /// path table's capacity. Lock order: freshness, tunnels, then the path table.
     fn handle_tunnel(&self, id: TunnelId, iface: InterfaceId, now: Instant) {
         let freshness = self.announce_freshness.lock().unwrap();
         let mut table = self.tunnels.table.lock().unwrap();
@@ -304,11 +262,6 @@ impl Shared {
         stats.paths_evicted.fetch_add(evicted, Ordering::Relaxed);
     }
 
-    /// `dest`'s route was just learned or replaced as `entry`. Called outside the path-table
-    /// lock. A route on a tunnel's interface is mirrored into it and refreshes it
-    /// (`Transport.py` 2463-2473). One elsewhere supersedes a bound tunnel's copy, since
-    /// freshness admitted it over that copy's route; an away tunnel's copy waits for the
-    /// timebase test on restore.
     pub(super) fn tunnel_path_learned(&self, dest: AddressHash, entry: &PathEntry) {
         let now = Instant::now();
         let mut table = self.tunnels.table.lock().unwrap();
@@ -340,8 +293,6 @@ impl Shared {
         }
     }
 
-    /// Interface `id` is gone; its routes have been culled (`void_tunnel_interface`,
-    /// `Transport.py` 2813-2817). Lock order: freshness, then tunnels.
     pub(super) fn tunnel_interface_lost(&self, id: InterfaceId) {
         let freshness = self.announce_freshness.lock().unwrap();
         for tunnel in self.tunnels.table.lock().unwrap().values_mut() {
@@ -351,7 +302,6 @@ impl Shared {
         }
     }
 
-    /// Forget the tunnels on interface `id` (`Transport.py` 3703).
     pub(super) fn drop_tunnels_on(&self, id: InterfaceId) {
         self.tunnels
             .table
@@ -410,7 +360,6 @@ mod tests {
         assert_eq!(ep.interface_counters(iface).unwrap().protocol_violations, 1);
     }
 
-    /// Learn a route as an announce would: freshness first, under its lock.
     fn learn(ep: &Endpoint, d: u8, iface: InterfaceId, hops: u8, timebase: u64) {
         let candidate = AnnounceFreshnessCandidate {
             destination: dest(d),
@@ -454,7 +403,6 @@ mod tests {
         assert_eq!(row_timebase(&freshness.table, dest(3)), None);
     }
 
-    /// A client's routes survive its reconnect onto a new interface, with no new announce.
     #[tokio::test]
     async fn reappearing_tunnel_restores_its_paths() {
         let ep = endpoint();
@@ -472,7 +420,6 @@ mod tests {
         assert_eq!(ep.routing_counters().tunnel_paths_restored, 1);
     }
 
-    /// The hops and timebase test of `Transport.py` 2836-2850, and the freshness row rule.
     #[tokio::test]
     async fn restore_needs_fewer_hops_and_a_timebase_not_older() {
         let ep = endpoint();
@@ -483,11 +430,8 @@ mod tests {
             learn(&ep, d, tunnel, 3, 100);
         }
         ep.detach_interface(tunnel);
-        // A shorter route at the same emission stays.
         learn(&ep, 1, other, 1, 100);
-        // A newer emission with more hops still wins.
         learn(&ep, 2, other, 5, 101);
-        // An older emission heard in the gap, with more hops, is replaced.
         learn(&ep, 3, other, 5, 99);
         let back = ep.attach_interface().id();
         route(&ep.shared, back, synthesis(&client, "c"));

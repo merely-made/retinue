@@ -1,6 +1,3 @@
-//! Channel and Buffer tests.
-
-// The crate is `no_std`, so the tests take these from alloc rather than the std prelude.
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;

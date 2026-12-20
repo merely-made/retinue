@@ -1,20 +1,4 @@
 #!/usr/bin/env python3
-# Design derived from Prns, github.com/KenAKAFrosty/Prns, Copyright (c) 2026 The Prns
-# Authors, MIT OR Apache-2.0 (MIT elected). The discipline is theirs; no Prns text is
-# copied here. See THIRD_PARTY_NOTICES.md and
-# design_docs/2026-08-10_prns_donor_ledger.md.
-"""FS5: enumerate what a seized node yields, and refuse an unclassified addition.
-
-The security posture states a seizure paragraph as a design target, and adds a standing rule
-that every settings-record field is classified public / pseudonymous / forbidden at the
-moment it is added.  A rule with no check is a rule that holds until someone is in a hurry.
-
-This audit reads the persisted schema out of the Rust source, requires a classification for
-every field it finds, refuses a classification for a field that no longer exists, and fails
-on any persisted name matching a forbidden pattern.  Its report is the flash inventory the
-seizure paragraph is compared against.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -26,11 +10,23 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+CLI_DESCRIPTION = """FS5: enumerate what a seized node yields, and refuse an unclassified addition.
+
+The security posture states a seizure paragraph as a design target, and adds a standing rule
+that every settings-record field is classified public / pseudonymous / forbidden at the
+moment it is added.  A rule with no check is a rule that holds until someone is in a hurry.
+
+This audit reads the persisted schema out of the Rust source, requires a classification for
+every field it finds, refuses a classification for a field that no longer exists, and fails
+on any persisted name matching a forbidden pattern.  Its report is the flash inventory the
+seizure paragraph is compared against.
+"""
+
 CLASSIFICATIONS = ("public", "pseudonymous", "forbidden")
 
 
 class PolicyError(RuntimeError):
-    """A flash-classification contract was not met."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -40,13 +36,6 @@ class Field:
 
 
 def struct_fields(source: str, struct: str) -> tuple[Field, ...]:
-    """Extract the public fields of one struct.
-
-    Deliberately narrow: it finds the named struct's brace-delimited body and reads
-    `pub name: Type` lines out of it, skipping comments and attributes.  A parser that
-    understood all of Rust would be a bigger thing to trust than the rule it enforces, so the
-    self-test below pins exactly what this does and does not read.
-    """
     match = re.search(rf"(?m)^\s*pub struct {re.escape(struct)}\s*\{{", source)
     if not match:
         raise PolicyError(f"no `pub struct {struct}` in the schema source")
@@ -84,16 +73,10 @@ def load_policy(path: Path) -> dict[str, Any]:
 
 
 def forbidden_hits(root: Path, patterns: tuple[str, ...], globs: tuple[str, ...]) -> list[str]:
-    """Any persisted field name containing a forbidden substring.
-
-    Scans field-declaration lines rather than whole files, so a comment naming a PSK to
-    explain why one is absent does not fail the build that keeps it absent.
-    """
     hits = []
     for glob in globs:
         paths = sorted(root.glob(glob))
         if not paths:
-            # A moved or renamed file must not silently leave the seizure scan.
             raise PolicyError(f"scan path matches nothing: {glob}")
         for path in paths:
             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
@@ -111,7 +94,6 @@ def forbidden_hits(root: Path, patterns: tuple[str, ...], globs: tuple[str, ...]
 
 
 def classify(fields: tuple[Field, ...], policy: dict[str, Any], policy_name: str) -> tuple[list[dict[str, Any]], list[str]]:
-    """Match the schema against the policy. Pure, so the self-test can drive it."""
     classified: dict[str, dict[str, Any]] = {}
     diagnostics: list[str] = []
     for entry in policy.get("field", []):
@@ -168,8 +150,6 @@ def audit(root: Path) -> dict[str, Any]:
     fields = struct_fields(schema_path.read_text(encoding="utf-8"), policy["schema_struct"])
 
     inventory, diagnostics = classify(fields, policy, policy_path.name)
-    # Additional independently versioned records must classify every field too.
-    # Their presence is explicit, rather than hidden behind an adjacent label.
     for record in policy.get("record", []):
         record_path = root / record["schema_source"]
         record_fields = struct_fields(record_path.read_text(encoding="utf-8"), record["schema_struct"])
@@ -200,7 +180,6 @@ def audit(root: Path) -> dict[str, Any]:
 
 
 def self_test() -> None:
-    """Pin the field reader, because the whole audit rests on what it does and does not see."""
     source = """
         /// A doc comment mentioning pub ghost: u8 which must not be read.
         #[derive(Debug)]
@@ -228,8 +207,6 @@ def self_test() -> None:
     else:
         raise AssertionError("a missing struct must be an error, not an empty schema")
 
-    # An audit nobody has watched fail is an audit nobody should trust. Each case below is a
-    # way this check is supposed to stop a change, driven against the real decision code.
     good = {
         "field": [
             {"name": "identity", "classification": "pseudonymous", "reason": "the relay keypair"},
@@ -243,24 +220,19 @@ def self_test() -> None:
     def diagnostics_for(policy: dict[str, Any], schema: tuple[Field, ...] = fields) -> str:
         return "\n".join(classify(schema, policy, "policy.toml")[1])
 
-    # A field added to the schema with no classification.
     added = fields + (Field("wifi_ssid", "heapless::String<32>"),)
     assert "has no classification" in diagnostics_for(good, added)
 
-    # A field that policy says must never be here, present anyway.
     rejected = {"field": good["field"] + [{"name": "psk", "classification": "forbidden", "reason": "host credential"}]}
     assert "must not live on a pole" in diagnostics_for(rejected, fields + (Field("psk", "[u8; 32]"),))
 
-    # A classification left behind after its field was removed.
     assert "no longer a field" in diagnostics_for(good, fields[:-1])
 
-    # A classification with no reason, and one that is not a classification at all.
     reasonless = {"field": [dict(good["field"][0], reason="  ")] + good["field"][1:]}
     assert "without a reason" in diagnostics_for(reasonless)
     invented = {"field": [dict(good["field"][0], classification="mostly harmless")] + good["field"][1:]}
     assert "expected one of" in diagnostics_for(invented)
 
-    # And the forbidden-name scan, against a line that looks exactly like a real field.
     import tempfile
 
     with tempfile.TemporaryDirectory() as raw:
@@ -287,7 +259,7 @@ def self_test() -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("--json", action="store_true", help="write the inventory as JSON")
     parser.add_argument("--self-test", action="store_true", help="exercise the field reader")
     args = parser.parse_args()

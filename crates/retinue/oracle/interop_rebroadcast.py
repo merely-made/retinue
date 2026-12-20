@@ -1,15 +1,3 @@
-"""Does a retinue relay's announce retry stop once RNS passes the announce on?
-
-Topology:  retinue-responder  <->  retinue transport node  <->  RNS transport node
-
-The responder announces; the retinue node relays each announce after a jitter and holds it
-for one retry 5.5 s later (Transport.py 765-829). The RNS node, being a transport, rebroadcasts
-what it learns back over the same TCP link with one more hop, which the retinue node must take
-as "passed on" and cancel its retry (Transport.py 2196-2201). So RNS hears each relayed
-announce from the retinue node exactly once.
-
-Run from the oracle/ directory:  ./.venv/bin/python -u interop_rebroadcast.py
-"""
 from __future__ import annotations
 import atexit, os, shutil, subprocess, sys, tempfile, threading, time
 from collections import Counter
@@ -68,7 +56,6 @@ def main() -> int:
 
     resp = spawn("link_peer", {"RETINUE_ROLE": "responder", "RETINUE_ADDR": f"127.0.0.1:{HUB_PORT}"},
                  sink, "resp")
-    # Six announces over 2.4 s, then past every retry the hub could still owe (5.5 s + jitter).
     first = time.time() + 30
     while time.time() < first and not heard:
         time.sleep(0.2)

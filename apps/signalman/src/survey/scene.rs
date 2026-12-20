@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-//! Portable survey presentation. GPX samples are landmarks, never assigned to
-//! radios by matching a name or host receipt time. Captured radio identities
-//! remain unplaced until an owner supplies an actual position association.
 use super::{Survey, export_survey, import_survey};
 use sceno::{Size2, SourceRef, Vec2};
 use sceno_backdrops::{

@@ -1,7 +1,3 @@
-//! retinue sends a >74-part resource to RNS using the windowed Outgoing sender: advertise
-//! the first 74 hashes, serve part requests, and emit RESOURCE_HMU when RNS's hashmap runs
-//! out. Verifies RNS's returned proof. Driven by `oracle/interop_send_large.py`.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -67,7 +63,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     send(&mut iface, &link.rtt_packet(0.05, &iv(1))).await;
     tokio::time::sleep(Duration::from_millis(400)).await;
 
-    // A 120 KB uncompressed resource: 259 parts, so HMU is exercised.
     let data: Vec<u8> = (0..120_000u32)
         .map(|i| (i.wrapping_mul(2_654_435_761) >> 8) as u8)
         .collect();
@@ -98,11 +93,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         match packet.context {
             0x03 => {
                 let req = resource::parse_request(&link.decrypt(&packet)?)?;
-                // Serve the requested parts.
                 for part in out.serve(&req) {
                     send(&mut iface, &link.framed_packet(CTX_RESOURCE, part)).await;
                 }
-                // If exhausted, emit the next hashmap batch.
                 if req.exhausted
                     && let Some(last) = req.last_map_hash
                 {

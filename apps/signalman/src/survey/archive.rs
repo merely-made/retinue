@@ -1,5 +1,3 @@
-//! Whole-survey export and revalidating reimport.
-
 use sha2::{Digest, Sha256};
 
 use super::gpx::valid_utc_time;
@@ -27,8 +25,6 @@ pub fn import_survey(bytes: &[u8], max_bytes: usize) -> Result<Survey, ImportErr
     Ok(survey)
 }
 
-/// Reimport is an untrusted boundary even when bytes came from our own export.
-/// Keep its admission checks independent of serde's structural decoding.
 fn validate_survey(survey: &Survey) -> Result<(), ImportError> {
     const MAX_TRACKS: usize = 256;
     const MAX_CAPTURES: usize = 256;

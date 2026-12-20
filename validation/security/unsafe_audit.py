@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-# Design derived from Prns, github.com/KenAKAFrosty/Prns, Copyright (c) 2026 The Prns
-# Authors, MIT OR Apache-2.0 (MIT elected). The discipline is theirs; no Prns text is
-# copied here. See THIRD_PARTY_NOTICES.md and
-# design_docs/2026-08-10_prns_donor_ledger.md.
-"""Enforce Retinue's first-party unsafe-code policy without scanning dependencies."""
-
 from __future__ import annotations
 
 import argparse
@@ -18,9 +12,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+CLI_DESCRIPTION = """Enforce Retinue's first-party unsafe-code policy without scanning dependencies."""
+
 
 class AuditError(RuntimeError):
-    """An unsafe-policy contract was not met."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -89,11 +85,6 @@ def load_policy(path: Path) -> tuple[tuple[str, ...], str, str, tuple[ExceptionR
 
 
 def unsafe_lines(source: str) -> list[int]:
-    """Return lexical `unsafe` tokens, skipping comments and quoted literals.
-
-    This is intentionally a narrow lexer rather than a regex: policy counts must not drift
-    because a prose comment, a test string, or a raw literal contains the word "unsafe".
-    """
     found: list[int] = []
     index = 0
     line = 1
@@ -146,8 +137,6 @@ def unsafe_lines(source: str) -> list[int]:
                 index += 1
             continue
         if source[index] == "'":
-            # A character literal may contain an escaped quote; a lifetime has no closing
-            # quote and is harmless because it cannot spell the full keyword.
             closing = index + 1
             while closing < length:
                 if source[closing] == "\\":
@@ -195,12 +184,6 @@ def crate_roots(paths: list[str], roots: tuple[str, ...]) -> list[str]:
 
 
 def library_has_unsafe(package: str, unsafe_paths: list[str]) -> bool:
-    """Whether a crate root's own sources carry unsafe.
-
-    Only `src/` decides the crate-level lint: a file under `tests/`, `examples/` or
-    `benches/` compiles as its own crate, so it needs its own exception and count, but
-    it does not make the library give up `forbid(unsafe_code)`.
-    """
     return any(path.startswith(f"{package}src/") for path in unsafe_paths)
 
 
@@ -264,7 +247,7 @@ def self_test() -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("--json", action="store_true", help="write the audit report as JSON")
     parser.add_argument("--self-test", action="store_true", help="exercise the narrow Rust lexer")
     args = parser.parse_args()

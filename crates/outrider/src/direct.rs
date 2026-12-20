@@ -1,5 +1,3 @@
-//! Direct LXMF delivery over Retinue links and Resources.
-
 use crate::stamp::StampCost;
 use retinue::endpoint::{
     AcceptedResource, Endpoint, InterfaceId, LinkDelivery, PayloadMode, PeerAnnounce,
@@ -19,40 +17,27 @@ use crate::inbound::{Verification, check_stamp, unix_now, verify};
 use crate::stamp::{MESSAGE_WORKBLOCK_ROUNDS, STAMP_LEN, find_parallel_cost, valid_streamed_cost};
 use crate::ticket::{StampFault, StampOutcome, TICKET_LEN, is_ticket_stamp};
 
-/// Link setups a direct send tries before giving up, as LXMF tries a delivery five times.
 pub const LINK_SETUP_ATTEMPTS: u32 = 5;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DirectReceipt {
     pub message_id: [u8; 32],
     pub mode: PayloadMode,
-    /// The complete signed LXMF object handed to Retinue.
     pub packed: Vec<u8>,
-    /// Whether the recipient proved the link packet or Resource, stock's DELIVERED. Stock
-    /// proves before it validates, so this means received rather than accepted. `false` is
-    /// a data packet whose proof did not arrive in time, which stock retries.
     pub delivered: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReceivedDirect {
     pub message: DecodedLxmf,
-    /// [`Verification::Verified`] or [`Verification::SourceUnknown`]; an invalid signature is
-    /// refused.
     pub verification: Verification,
-    /// The sender's identity, when it verified.
     pub source_identity: Option<Identity>,
-    /// The stamp's worth, when this destination asks for one.
     pub stamp: Option<StampOutcome>,
     pub mode: PayloadMode,
     pub interface: InterfaceId,
-    /// The complete signed LXMF object received from Retinue.
     pub packed: Vec<u8>,
 }
 
-/// Register this endpoint's `lxmf.delivery` destination for both direct data
-/// packets and Resource-backed messages, proving the single packets
-/// [`opportunistic::receive`](crate::opportunistic::receive) verifies.
 pub fn register(
     endpoint: &Endpoint,
     announce: &DeliveryAnnounce,
@@ -65,13 +50,11 @@ pub fn register(
     Ok(destination)
 }
 
-/// Re-announce an already registered delivery destination.
 pub fn announce(endpoint: &Endpoint, announce: &DeliveryAnnounce) -> Result<(), DirectError> {
     endpoint.announce(&delivery_name(), &announce.encode()?);
     Ok(())
 }
 
-/// Send one signed LXMF object to a validated delivery announce.
 pub async fn send(
     endpoint: &Endpoint,
     sender: &PrivateIdentity,
@@ -88,8 +71,6 @@ pub async fn send(
     .await
 }
 
-/// Send one signed LXMF object with explicit timing and window policy for a
-/// Resource-backed message. Small Data messages ignore the Resource policy.
 pub async fn send_with_resource_config(
     endpoint: &Endpoint,
     sender: &PrivateIdentity,
@@ -98,7 +79,6 @@ pub async fn send_with_resource_config(
     resource_config: ResourceTransferConfig,
 ) -> Result<DirectReceipt, DirectError> {
     let (announce, prepared) = prepare_for(endpoint, sender, peer, payload)?;
-    // A ticket stamp only its receiver can check.
     if let Some(target) = announce.stamp_cost
         && !is_ticket_stamp(payload.stamp.as_deref())
     {
@@ -121,7 +101,6 @@ pub async fn send_with_resource_config(
     finish_send(endpoint, sender, peer, prepared, resource_config).await
 }
 
-/// Generate any stamp required by the peer's delivery announce, then send.
 pub async fn send_stamped(
     endpoint: &Endpoint,
     sender: &PrivateIdentity,
@@ -142,8 +121,6 @@ pub async fn send_stamped(
     .await
 }
 
-/// Generate any required stamp, then send with explicit policy for the
-/// Resource path. The minted stamp is attached as found rather than checked again.
 pub async fn send_stamped_with_resource_config(
     endpoint: &Endpoint,
     sender: &PrivateIdentity,
@@ -154,7 +131,6 @@ pub async fn send_stamped_with_resource_config(
     resource_config: ResourceTransferConfig,
 ) -> Result<DirectReceipt, DirectError> {
     let (announce, prepared) = prepare_for(endpoint, sender, peer, payload)?;
-    // A payload already carrying a ticket stamp needs no proof of work.
     let ticketed = is_ticket_stamp(payload.stamp.as_deref());
     let prepared = match announce.stamp_cost.filter(|_| !ticketed) {
         Some(target) => {
@@ -173,7 +149,6 @@ pub async fn send_stamped_with_resource_config(
     finish_send(endpoint, sender, peer, prepared, resource_config).await
 }
 
-/// Check the sender and peer, and prepare the message for the peer's delivery destination.
 fn prepare_for(
     endpoint: &Endpoint,
     sender: &PrivateIdentity,
@@ -192,7 +167,6 @@ fn prepare_for(
     Ok((announce, prepared))
 }
 
-/// Sign and deliver, waiting for the recipient's proof (`LXMessage.py` 481-497).
 async fn finish_send(
     endpoint: &Endpoint,
     sender: &PrivateIdentity,
@@ -203,9 +177,6 @@ async fn finish_send(
     let message_id = prepared.message_id;
     let signature = sender.sign(prepared.signing_bytes());
     let packed = prepared.finish(signature);
-    // Retinue sends one link request per attempt, as RNS does; a setup that got no proof, or
-    // an offer the receiver never asked for, is retried here on a fresh link, as LXMF retries
-    // a delivery. Neither reached the receiver, so a retry cannot duplicate the message.
     let mut attempt = 1;
     let receipt = loop {
         match endpoint
@@ -229,11 +200,6 @@ async fn finish_send(
     })
 }
 
-/// Decode and authenticate one accepted direct-delivery link.
-///
-/// The caller remains the endpoint's accept dispatcher. This function refuses
-/// a session for any destination other than this endpoint's `lxmf.delivery`
-/// destination, rather than consuming unrelated Resource protocols.
 pub async fn receive(
     endpoint: &Endpoint,
     accepted: AcceptedResource,
@@ -251,8 +217,6 @@ pub async fn receive(
     .await
 }
 
-/// Decode and authenticate direct delivery with explicit policy for receiving
-/// a Resource-backed message.
 pub async fn receive_with_resource_config(
     endpoint: &Endpoint,
     accepted: AcceptedResource,
@@ -271,8 +235,6 @@ pub async fn receive_with_resource_config(
     .await
 }
 
-/// Receive direct delivery and enforce this destination's announced stamp
-/// cost.
 pub async fn receive_with_stamp_cost(
     endpoint: &Endpoint,
     accepted: AcceptedResource,
@@ -291,14 +253,6 @@ pub async fn receive_with_stamp_cost(
     .await
 }
 
-/// Decode and authenticate direct delivery, enforcing its announced stamp
-/// cost and applying explicit policy if the message arrives as a Resource.
-///
-/// The payload is proved on arrival, before parsing, as stock does (`LXMRouter.py`
-/// 1995-1996); a Resource proves itself on completion. So a message from an unknown source
-/// is handed over as [`Verification::SourceUnknown`] for the host to hold, since its sender
-/// will not send it again. A verified message already in `delivered` is refused as
-/// [`Duplicate`](DirectError::Duplicate).
 pub async fn receive_with_stamp_cost_and_resource_config(
     endpoint: &Endpoint,
     accepted: AcceptedResource,
@@ -320,9 +274,6 @@ pub async fn receive_with_stamp_cost_and_resource_config(
     .await
 }
 
-/// As [`receive_with_stamp_cost_and_resource_config`], also accepting a stamp made with one
-/// of the tickets `inbound_tickets` returns for the source, such as
-/// [`TicketBook::inbound`](crate::TicketBook::inbound).
 pub async fn receive_with_tickets(
     endpoint: &Endpoint,
     mut accepted: AcceptedResource,

@@ -1,10 +1,3 @@
-//! Pure management vocabulary and projection for Signalman's device graph.
-//!
-//! Postilion reports radio facts. This module gives those facts stable product
-//! identities and labels without taking ownership of routing, link, or station
-//! state. The desktop may persist and render the result; it must not infer facts
-//! that are absent here.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
@@ -14,12 +7,10 @@ use retinue::endpoint::{LinkDirection, LinkFactKind};
 use retinue::hash::AddressHash;
 use retinue::identity::Identity;
 
-/// Stable identity of one node in Signalman's device-data graph.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ManagementNodeId(String);
 
 impl ManagementNodeId {
-    /// Build an id from another source authority's stable namespaced key.
     pub fn from_source_key(key: impl Into<String>) -> Self {
         Self(key.into())
     }
@@ -46,7 +37,6 @@ impl std::fmt::Display for ManagementNodeId {
     }
 }
 
-/// Product roles derived from current radio facts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ManagementRole {
     Station,
@@ -56,7 +46,6 @@ pub enum ManagementRole {
     KnownButStale,
 }
 
-/// What an announce actually decoded as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AnnounceClassification {
     Delivery,
@@ -64,14 +53,12 @@ pub enum AnnounceClassification {
     Unknown,
 }
 
-/// Whether any current fact still presents the node as live.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ManagementPresence {
     Stale,
     Live,
 }
 
-/// Source authority for one imported graph fact.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ManagementProvenance {
     Station,
@@ -80,7 +67,6 @@ pub enum ManagementProvenance {
     Link,
 }
 
-/// Source stamp retained on every imported node and relation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ManagementSource {
     pub generation: ManagementGeneration,
@@ -89,7 +75,6 @@ pub struct ManagementSource {
     pub observation_sequence: Option<u64>,
 }
 
-/// One desired graph node before Chartulary reconciliation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ManagementNode {
     pub id: ManagementNodeId,
@@ -100,12 +85,10 @@ pub struct ManagementNode {
     pub source: ManagementSource,
 }
 
-/// Stable identity of one source relation.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ManagementRelationId(String);
 
 impl ManagementRelationId {
-    /// Build an id from a source relation's stable key.
     pub fn from_source_key(key: impl Into<String>) -> Self {
         Self(key.into())
     }
@@ -121,7 +104,6 @@ impl std::fmt::Display for ManagementRelationId {
     }
 }
 
-/// Open Signalman relation vocabulary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ManagementRelationKind {
     HeardAnnounce,
@@ -139,7 +121,6 @@ impl ManagementRelationKind {
     }
 }
 
-/// One desired graph relation before Chartulary reconciliation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ManagementRelation {
     pub id: ManagementRelationId,
@@ -150,7 +131,6 @@ pub struct ManagementRelation {
     pub source: ManagementSource,
 }
 
-/// Deterministic desired material for the device-data mere.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ManagementMaterial {
     pub generation: ManagementGeneration,
@@ -160,7 +140,6 @@ pub struct ManagementMaterial {
     pub relations: Vec<ManagementRelation>,
 }
 
-/// Owner-configurable age after which an observation is described as stale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StalePolicy {
     pub after: Duration,
@@ -174,7 +153,6 @@ impl Default for StalePolicy {
     }
 }
 
-/// Project one Postilion snapshot into stable, deterministic graph material.
 pub fn project_management(
     snapshot: &ManagementSnapshot,
     captured_unix_ms: u64,
@@ -256,8 +234,6 @@ pub fn project_management(
             },
         );
         let relation = ManagementRelation {
-            // The sequence is payload, not identity: a refreshed announce must not look like
-            // new topology to Chartulary or the layout worker.
             id: ManagementRelationId(format!("announce:{}", observation.fact.destination)),
             from: station_id.clone(),
             to: id,
@@ -478,8 +454,6 @@ fn merge_node(nodes: &mut BTreeMap<ManagementNodeId, ManagementNode>, incoming: 
                 current.presence = ManagementPresence::Live;
                 current.roles.remove(&ManagementRole::KnownButStale);
             }
-            // Projection order is semantic: decoded labels arrive before generic route/link
-            // labels, so a fresher route makes the node live without erasing the display name.
             if current.label.is_empty() && !incoming.label.is_empty() {
                 current.label = incoming.label;
             }

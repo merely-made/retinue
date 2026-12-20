@@ -1,7 +1,3 @@
-//! Headed probe for the largest byte-exact RF frame accepted by RNode firmware.
-//!
-//! Usage: `cargo run --features serial-async --example rnode_mtu -- COM6 COM7`
-
 use std::time::Duration;
 
 use tulle::airtime::AirtimeBudget;

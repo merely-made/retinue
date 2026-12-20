@@ -1,19 +1,14 @@
-//! Announce timebases, key conflicts, observations, echoes, and relay admission.
-
 use super::*;
 use crate::announce_admission::{AnnounceAdmission, DestinationVerdict};
 use crate::endpoint::{AnnounceRate, InterfaceSelector, RoutingPolicy};
 
 use super::super::announces::{HeldAnnounce, HeldAnnounces};
 
-/// An announce naming a known destination under another key is rejected whole: the
-/// known key stays, and no route or announcement follows (RNS `Identity.py` 569-577).
 #[tokio::test]
 async fn an_announce_with_a_different_key_for_a_known_destination_is_rejected() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0xB5; 64]));
     let wire = ep.attach_interface();
     let (packet, announce) = peer_announce(0xB6, "mismatch");
-    // A real impostor would need a hash collision; stand one in by swapping the key.
     let mut known = announce.clone();
     known.identity = *PrivateIdentity::from_secret_bytes(&[0xB7; 64]).public();
     ep.shared.address_book.lock().unwrap().ingest(&known);
@@ -103,8 +98,6 @@ async fn endpoint_and_owned_path_response_keep_timebases_per_destination() {
     assert_eq!(path_response.context, crate::path::CTX_PATH_RESPONSE);
 }
 
-/// A destination with an app data source answers each path request with app data built at
-/// that response's time (RNS's callable default app data).
 #[tokio::test]
 async fn a_path_response_builds_app_data_from_the_registered_source() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x93; 64]));
@@ -154,7 +147,6 @@ async fn announce_facts_retain_ingress_route_and_observation_order() {
     assert_eq!(fact.sequence, 1);
 }
 
-/// RNS learns from a path response but never rebroadcasts it: it answers one requester.
 #[tokio::test]
 async fn a_path_response_is_learned_but_not_relayed() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x4C; 64]));
@@ -180,8 +172,6 @@ async fn a_path_response_is_learned_but_not_relayed() {
     assert_eq!(ep.routing_counters().forwarded_announces, 0);
 }
 
-/// A relay echoing one of our own announces back must not teach us a path to ourselves,
-/// publish ourselves as a peer, or be relayed again.
 #[tokio::test]
 async fn an_echo_of_our_own_announce_is_dropped() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x4E; 64]));
@@ -218,8 +208,6 @@ fn rate(target_ms: u64, grace: u16, penalty_ms: u64) -> AnnounceRate {
     }
 }
 
-/// The default rule relays the first announce and five graces of a destination
-/// re-announcing every 2 s, as a stock transport does.
 #[test]
 fn the_default_rate_relays_the_first_and_five_graces() {
     let mut a = AnnounceAdmission::new(AnnounceIngressPolicy::default());
@@ -231,8 +219,6 @@ fn the_default_rate_relays_the_first_and_five_graces() {
     assert_eq!(relayed, 6);
 }
 
-/// Blocked until `last + target + penalty`; afterwards a slow arrival forgives one
-/// violation, and the next fast one blocks again from the new `last`.
 #[test]
 fn a_block_runs_from_the_last_relay_and_violations_decay() {
     let mut a = AnnounceAdmission::new(AnnounceIngressPolicy::default());
@@ -262,8 +248,6 @@ fn a_block_runs_from_the_last_relay_and_violations_decay() {
     );
 }
 
-/// A transport relays a destination's path-updating announces under its ingress interface's
-/// rate rule, else the endpoint's; a blocked one is still learned (`Transport.py` 2303-2338).
 #[tokio::test]
 async fn the_relay_rate_follows_the_ingress_interface_and_blocked_announces_are_learned() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x52; 64]));
@@ -285,7 +269,6 @@ async fn the_relay_rate_follows_the_ingress_interface_and_blocked_announces_are_
     assert_eq!(ep.route_to(latest.destination), Some((strict, 1)));
     assert_eq!(ep.routing_counters().relay_rate_limited_announces, 1);
 
-    // The endpoint default allows five graces.
     let other = PrivateIdentity::from_secret_bytes(&[0x54; 64]);
     for timebase in 10..16 {
         let (packet, _) = freshness_announce(&other, "plain", 0, timebase as u8, timebase, 1);
@@ -294,9 +277,6 @@ async fn the_relay_rate_follows_the_ingress_interface_and_blocked_announces_are_
     assert_eq!(ep.routing_counters().relay_rate_limited_announces, 1);
 }
 
-/// A copy of a verified announce costs no second signature check: with a live route it is a
-/// freshness replay, refused unverified; without one it is a first sighting again, decoded
-/// from the verified-announce cache.
 #[tokio::test]
 async fn a_copy_of_a_verified_announce_is_not_verified_again() {
     use crate::probe::{Probe, take};
@@ -323,9 +303,6 @@ async fn a_copy_of_a_verified_announce_is_not_verified_again() {
     assert!(ep.route_to(announce.destination).is_some());
 }
 
-/// RNS learns an announce heard with up to 127 wire hops (`Transport.py` 2211) but
-/// rebroadcasts only below `PATHFINDER_M` (`Transport.py` 1356): 126 goes on as 127, and 127
-/// is learned and kept.
 #[tokio::test(start_paused = true)]
 async fn an_announce_is_relayed_only_below_the_hop_ceiling() {
     for (hops, relayed) in [(MAX_HOPS - 2, true), (MAX_HOPS - 1, false)] {
@@ -338,7 +315,6 @@ async fn an_announce_is_relayed_only_below_the_hop_ceiling() {
         process_verified_announce(&ep.shared, a.id(), packet, announcement.clone());
 
         assert_eq!(ep.route_to(announcement.destination), Some((a.id(), hops)));
-        // Relays leave from the rebroadcast table, within its jitter window.
         let out = tokio::time::timeout(Duration::from_secs(1), b.next_outbound())
             .await
             .ok()
@@ -352,9 +328,6 @@ async fn an_announce_is_relayed_only_below_the_hop_ceiling() {
     }
 }
 
-/// Each interface holds up to its own capacity, refuses an announce it could not relay on,
-/// and releases the fewest-hops entry first; an interface with ingress control off holds
-/// nothing (`Interface.py` 270-297; `Reticulum.py` 904-905).
 #[tokio::test(start_paused = true)]
 async fn held_announces_are_per_interface_and_released_fewest_hops_first() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x55; 64]));
@@ -384,7 +357,6 @@ async fn held_announces_are_per_interface_and_released_fewest_hops_first() {
         route(&ep.shared, iface, packet);
         announce.destination
     };
-    // Two arrivals at one instant fill the 1 Hz budget; the rest are a burst.
     announce_on(noisy, 1);
     announce_on(noisy, 1);
     announce_on(noisy, MAX_HOPS - 2);
@@ -414,8 +386,6 @@ async fn held_announces_are_per_interface_and_released_fewest_hops_first() {
     }
 }
 
-/// A path-updating announce is rate-counted on any ingress, relayed or not, as RNS counts
-/// before it decides to rebroadcast (`Transport.py` 2299-2333).
 #[tokio::test]
 async fn the_relay_rate_counts_announces_from_a_filtered_ingress() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x56; 64]));
@@ -438,8 +408,6 @@ async fn the_relay_rate_counts_announces_from_a_filtered_ingress() {
     assert_eq!(ep.routing_counters().relay_rate_limited_announces, 1);
 }
 
-/// Each interface holds its own share, the endpoint at most its ceiling in all, and an
-/// interface's share leaves with its admission row.
 #[tokio::test]
 async fn held_announces_have_an_endpoint_ceiling_and_leave_with_their_row() {
     let entry = |interface, seed| {
@@ -468,7 +436,6 @@ async fn held_announces_have_an_endpoint_ceiling_and_leave_with_their_row() {
     assert!(held.hold(entry(3, 0x74), 2, 3));
     assert!(held.take_nearest(2).is_some() && held.held(2) == 0);
 
-    // A row evicted by a newcomer takes its held announces with it.
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x58; 64]));
     let noisy = ep.attach_interface().id();
     ep.set_announce_ingress_policy(AnnounceIngressPolicy {

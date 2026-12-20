@@ -1,35 +1,20 @@
-//! The unsigned `applied` line: the radio profile a board is actually running and, in a node
-//! build, the relay flags in force (wall node D20).
-//!
-//! Diagnostics only. It carries no authority and changes no control or durable bytes; a
-//! controller reads it beside signed Status, which says nothing about the radio. Boards render
-//! it and hosts parse it with the same code, so the two cannot drift.
-
 use core::fmt::Write as _;
 
 use selvage::PhyProfile;
 
 use crate::region::Region;
 
-/// The probe that asks for the line, without its line ending.
 pub const QUERY: &[u8] = b"applied";
 
-/// Room for the line with every value at its widest, line ending included.
 pub const LINE_CAPACITY: usize = 160;
 
-/// The relay flags a board reports beside its profile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Relay {
-    /// This image runs no relay (the modem builds): the field is left out.
     NotServed,
-    /// A node with no applied configuration, running its own defaults.
     Unclaimed,
-    /// The flags of the configuration the board last applied.
     Claimed { announces: bool, packets: bool },
 }
 
-/// What the line reports. The profile fields are the ones a controller chooses; power is the
-/// antenna power the board applied after its region and hardware clamp.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AppliedRadio {
     pub region: Region,
@@ -43,15 +28,12 @@ pub struct AppliedRadio {
     pub relay: Relay,
 }
 
-/// The two SX126x sync-word register bytes for a canonical LoRa sync word, as the vendored
-/// `lora-phy` writes them (`0x2b` is register value `0x24b4`).
 pub const fn sx126x_sync_register(sync_word: u8) -> u16 {
     let high = (sync_word & 0xf0) | 0x04;
     let low = ((sync_word & 0x0f) << 4) | 0x04;
     ((high as u16) << 8) | low as u16
 }
 
-/// Whether one host line is the query.
 pub fn is_query(packet: &[u8]) -> bool {
     packet
         .strip_suffix(b"\n")
@@ -78,7 +60,6 @@ impl AppliedRadio {
         sx126x_sync_register(self.sync_word)
     }
 
-    /// The line, ending in CRLF.
     pub fn render(&self) -> radio_face::Text<LINE_CAPACITY> {
         let mut out = radio_face::Text::<LINE_CAPACITY>::empty();
         let _ = write!(
@@ -109,9 +90,6 @@ impl AppliedRadio {
         out
     }
 
-    /// Read one line back. `None` for anything that is not a whole, consistent `applied`
-    /// line: a missing or repeated field, an unknown region, or a register that does not match
-    /// the sync word.
     pub fn parse(line: &str) -> Option<Self> {
         let mut fields = line.trim_end().strip_prefix("applied ")?.split(' ');
         let mut next = |key: &str| {

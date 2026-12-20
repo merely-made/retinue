@@ -1,19 +1,3 @@
-"""UDP gate: stock RNS UDPInterface and Retinue's UDP carrier, judged on stock's state.
-
-Loopback: stock listens on P1 and forwards to P2, Retinue the reverse. Stock must hold a
-path to Retinue, bring a link ACTIVE, see its 64 KiB Resource COMPLETE and its link packet
-DELIVERED, and receive Retinue's Resource back intact. The `ifac` run gives stock
-`network_name`/`passphrase` with no `ifac_size`, proving the 16-byte datagram default.
-
-`--lan DEVICE` (the datagram lane passes en1): stock runs `device = DEVICE` on port P, so it
-binds the subnet broadcast; Retinue listens on 0.0.0.0:P with SO_REUSEADDR and forwards to
-the same broadcast, hearing its own frames. Retinue asks once for a path to a stock
-destination; stock must see exactly that one request, Retinue must count own echoes, and
-Retinue must learn the path.
-
-    .venv/bin/python -u interop_udp.py [--lan DEVICE]
-"""
-
 from __future__ import annotations
 
 import sys
@@ -68,7 +52,6 @@ def lan(device: str) -> dict[str, bool]:
     inbound = RNS.Transport.inbound
 
     def counting(raw, interface=None):
-        # Raw frames, before stock's duplicate filter would hide a repeated request.
         packet = RNS.Packet(None, raw)
         if (packet.unpack() and packet.destination_hash == RNS.Transport.path_request_destination.hash
                 and packet.data[:16] == target.hash):

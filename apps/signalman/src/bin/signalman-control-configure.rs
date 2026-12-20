@@ -1,11 +1,3 @@
-//! Bench for the V4's controller-authenticated configuration lifecycle over USB.
-//!
-//! Three actions: `apply` stages one PHY profile as the provisional candidate and applies
-//! it, printing the board-minted commit token; `commit` confirms that candidate; `revert`
-//! abandons it. The signer comes from the environment and the outer counter and mutation
-//! sequence from the command line; this bench never creates, stores, or advances either.
-//! A candidate left unconfirmed rolls back on the board when its lifetime passes.
-
 use postilion::control::verified::{
     CommitToken, ControlClient, Mutation, ProvisionalReceipt, UsbControlConfig,
     UsbControlTransport,
@@ -43,7 +35,6 @@ fn region(value: &str) -> Result<Region, String> {
     }
 }
 
-/// This bench path accepts a supplied identity but never creates or persists one.
 fn controller_identity_from_env() -> Result<PrivateIdentity, Box<dyn std::error::Error>> {
     let encoded = Zeroizing::new(std::env::var("SIGNALMAN_STATION_SECRET_HEX").map_err(|_| {
         std::io::Error::new(

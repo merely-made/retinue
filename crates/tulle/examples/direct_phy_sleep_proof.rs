@@ -1,9 +1,3 @@
-//! Prove ESP32-S3 Light-sleep entry and SX1262 DIO1 wake without a current meter.
-//!
-//! The sleeping V4 has no live USB connection. This harness drives the USB-attached T114,
-//! sends nonce-bearing RF challenges, and accepts only matching RF receipts containing the
-//! V4's sleep-entry, blocked-idle, and receive counters.
-
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tulle::PhyProfile;
@@ -119,7 +113,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("awake control online: {path}=V4 responder host");
     }
 
-    // Let the V4 finish booting and reach its first genuinely idle receive window.
     tokio::time::sleep(Duration::from_secs(2)).await;
     let seed = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u32;
     let mut previous_sleep_entries = 0;
@@ -205,9 +198,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         previous_sleep_entries = got.sleep_entries;
         previous_received_frames = got.received_frames;
 
-        // The next challenge must arrive after the V4 has returned to continuous receive,
-        // registered DIO1 as a wake source, and entered Light-sleep. SF11 receipts occupy a
-        // substantial part of the prior second, so leave a full quiet interval afterward.
         tokio::time::sleep(Duration::from_millis(1_500)).await;
     }
 

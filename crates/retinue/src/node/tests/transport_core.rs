@@ -1,5 +1,3 @@
-//! Behaviour shared by the two transport drivers.
-
 use super::*;
 use crate::transport::{Keyed, ReverseEntry};
 
@@ -132,7 +130,6 @@ fn interface_removal_purges_return_paths_and_pending_relays() {
     let kept = source.announce(&blob([3; RAND_HASH_LEN]), None);
     relay.ingest(2, &lost, 0);
     relay.ingest(2, &kept, 0);
-    // The pending relay was heard on 1, but its destination is still reachable on 2.
     relay.schedule_rebroadcast(1, lost.clone(), 0, 0);
     assert!(relay.rebroadcasts.answer(
         crate::rebroadcast::Rebroadcast {
@@ -430,7 +427,6 @@ fn a_repeated_announce_over_the_hop_ceiling_is_remembered_before_it_is_counted()
     announce.hops = relay.transport.max_hops - 1;
     relay.ingest(1, &announce, 0);
     assert_eq!(relay.transport_counters().hop_limit_dropped, 1);
-    // Without a live route the copy is a first sighting and reaches the relay gate again.
     relay.routes.clear();
     relay.ingest(1, &announce, 1);
     assert_eq!(relay.route_count(), 1, "learned again");
@@ -512,7 +508,6 @@ fn with_carriage_off_a_packet_is_not_transit() {
         "a proof's return path is kept, nor a new one recorded"
     );
     assert_eq!(relay.bridges, bridges);
-    // The board counts nothing for it.
     assert_eq!(relay.transport_counters(), counters);
 }
 

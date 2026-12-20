@@ -1,5 +1,3 @@
-//! Per-interface outbound scheduling: traffic classes and deficit round robin.
-
 use alloc::vec::Vec;
 
 use std::collections::VecDeque;
@@ -11,7 +9,6 @@ use crate::packet::Packet;
 
 use super::iface_stats::InterfaceStats;
 
-/// A per-class tally.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ClassCounters {
     pub control: u64,
@@ -38,28 +35,17 @@ impl ClassCounters {
     }
 }
 
-/// What the outbound schedule has done, summed over every interface.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct QueueCounters {
-    /// Packets the schedule released to the wire, by class.
     pub sent: ClassCounters,
-    /// Packets dropped because their class's queue was full, by class. Dropped transit on a
-    /// healthy node means a neighbour offers more than this node agreed to carry.
     pub dropped: ClassCounters,
 }
 
-/// What a packet is for, which decides how it shares a busy interface. Classified at the send
-/// site, since only the sender knows a chat message from a bulk sync.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum TrafficClass {
-    /// Protocol upkeep: announces, path responses, link setup, proofs. Served first, since
-    /// starving it stops the network repairing itself.
     Control,
-    /// Local traffic someone is waiting on.
     Interactive,
-    /// Local traffic that can wait: bulk transfer, replication.
     Background,
-    /// Someone else's traffic, carried as a courtesy. Served last and capped.
     Transit,
 }
 
@@ -83,10 +69,6 @@ impl TrafficClass {
     ];
 }
 
-/// Each class's share of a busy interface, as a deficit-round-robin quantum multiplier.
-///
-/// Relative shares, not rate limits: they bind only when more is offered than the medium
-/// carries, which is when a host's own traffic must not lose to transit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QueueWeights {
     pub control: u32,
@@ -102,8 +84,6 @@ impl Default for QueueWeights {
 }
 
 impl QueueWeights {
-    /// Control first, then interactive, background, and transit last. The ratios matter more
-    /// than the values: transit gets a share, never priority.
     pub const DEFAULT: Self = Self {
         control: 8,
         interactive: 4,
@@ -121,8 +101,6 @@ impl QueueWeights {
     }
 }
 
-/// How many packets each class may hold on one interface before its next packet is dropped.
-/// An unbounded queue before a slow radio would turn memory into latency and hide the loss.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QueueDepths {
     pub control: usize,
@@ -138,8 +116,6 @@ impl Default for QueueDepths {
 }
 
 impl QueueDepths {
-    /// Transit is held shallowest: a neighbour's backlog is their problem to retry, not this
-    /// node's to store.
     pub const DEFAULT: Self = Self {
         control: 64,
         interactive: 256,
@@ -157,8 +133,6 @@ impl QueueDepths {
     }
 }
 
-/// The deficit-round-robin quantum, in bytes, so classes share *airtime* rather than packet
-/// count: large frames cannot take more than their class's share.
 const QUANTUM_UNIT: u64 = 128;
 
 #[derive(Default)]
@@ -168,16 +142,11 @@ struct QueueState {
     dropped: [u64; TrafficClass::COUNT],
     sent: [u64; TrafficClass::COUNT],
     cursor: usize,
-    /// Whether the class at `cursor` has been credited its quantum for this visit. Crediting
-    /// on every `pop` would let a standing backlog starve every class below it.
     credited: bool,
-    /// Packets handed to the interface pump whose delivery has not completed yet.
     in_flight: usize,
     closed: bool,
 }
 
-/// One interface's outbound scheduler: bounded per-class queues plus the parking spot for
-/// whoever is draining them.
 pub(super) struct OutboundQueues {
     state: Mutex<QueueState>,
     ready: tokio::sync::Notify,
@@ -193,8 +162,6 @@ impl OutboundQueues {
         }
     }
 
-    /// Queue a packet in its class. Returns `false` if that class is full and the packet was
-    /// dropped, which is reported rather than hidden.
     pub(super) fn push(&self, pkt: Packet, class: TrafficClass) -> bool {
         let depth = self.weights.lock().unwrap().1.for_class(class);
         let mut state = self.state.lock().unwrap();
@@ -212,26 +179,17 @@ impl OutboundQueues {
         true
     }
 
-    /// Whether every class is empty and the interface pump has completed the packet it
-    /// most recently took.
     pub(super) fn is_drained(&self) -> bool {
         let state = self.state.lock().unwrap();
         state.in_flight == 0 && state.queues.iter().all(VecDeque::is_empty)
     }
 
-    /// Take the next packet the schedule allows, or `None` if every queue is empty.
     pub(super) fn pop(&self) -> Option<Packet> {
         let weights = self.weights.lock().unwrap().0;
         let mut state = self.state.lock().unwrap();
         if state.queues.iter().all(VecDeque::is_empty) {
             return None;
         }
-        // Deficit round robin: a class is credited once per *visit* and spends that credit
-        // until its head packet costs more than it has banked. A class that empties forfeits
-        // its credit, so it cannot bank capacity while idle.
-        //
-        // Progress: each cycle credits every non-empty class at least QUANTUM_UNIT, and a
-        // packet costs at most the MTU, so a class becomes affordable within a few cycles.
         for _ in 0..(TrafficClass::COUNT * 8) {
             let i = state.cursor;
             let class = TrafficClass::ALL[i];
@@ -242,7 +200,6 @@ impl OutboundQueues {
                 continue;
             }
             if !state.credited {
-                // Clamped to 1: a zero weight would credit nothing and spin forever.
                 state.deficit[i] += u64::from(weights.for_class(class).max(1)) * QUANTUM_UNIT;
                 state.credited = true;
             }
@@ -265,8 +222,6 @@ impl OutboundQueues {
             state.credited = false;
             state.cursor = (i + 1) % TrafficClass::COUNT;
         }
-        // Unreachable by the progress argument, but returning None with packets queued would
-        // park the drain forever, so fall back to strict order.
         for i in 0..TrafficClass::COUNT {
             if let Some(pkt) = state.queues[i].pop_front() {
                 state.sent[i] += 1;
@@ -303,19 +258,15 @@ impl OutboundQueues {
     }
 }
 
-/// The draining half of an interface's outbound path: `recv().await` yields packets in the
-/// schedule's order.
 pub struct OutboundPackets {
     pub(super) queues: Arc<OutboundQueues>,
     pub(super) delivery_in_flight: bool,
     pub(super) ifac: Option<Ifac>,
-    /// The interface's complete-frame limit, access code included; shared with its record.
     pub(super) frame_limit: Arc<AtomicUsize>,
     pub(super) stats: Arc<InterfaceStats>,
 }
 
 impl OutboundPackets {
-    /// The next packet to put on the wire, or `None` once the endpoint is gone.
     pub async fn recv(&mut self) -> Option<Packet> {
         self.complete_delivery();
         loop {
@@ -326,8 +277,6 @@ impl OutboundPackets {
             if self.queues.state.lock().unwrap().closed {
                 return None;
             }
-            // Register before re-checking, so a push between the pop above and the wait here
-            // cannot be missed.
             let notified = self.queues.ready.notified();
             if let Some(pkt) = self.queues.pop() {
                 self.delivery_in_flight = true;
@@ -340,8 +289,6 @@ impl OutboundPackets {
         }
     }
 
-    /// Encode one queued packet for this interface, applying IFAC when configured. Counted
-    /// as transmitted: every carrier encodes exactly what it writes.
     pub fn encode(&self, packet: &Packet) -> crate::Result<Vec<u8>> {
         let logical = packet.encode();
         let wire = match &self.ifac {
@@ -352,14 +299,10 @@ impl OutboundPackets {
         Ok(wire)
     }
 
-    /// The interface's complete-frame limit, access code included: the largest frame a
-    /// carrier should deframe or send.
     pub fn frame_limit(&self) -> usize {
         self.frame_limit.load(Ordering::Acquire)
     }
 
-    /// Drop everything queued, counted as dropped: an offline carrier sends nothing
-    /// (`Transport.py` 1449), and a stale backlog must not flush on reconnect.
     pub(super) fn discard(&mut self) {
         self.complete_delivery();
         let mut state = self.queues.state.lock().unwrap();

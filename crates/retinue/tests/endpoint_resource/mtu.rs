@@ -1,5 +1,3 @@
-//! Links over TCP negotiate the autoconfigured 16384-byte MTU, and resources use it.
-
 use super::*;
 
 #[tokio::test]
@@ -21,7 +19,6 @@ async fn a_tcp_link_takes_the_autoconfigured_mtu_and_carries_a_resource() {
         .await
         .unwrap();
     client.attach_tcp_client(addr).await.unwrap();
-    // The link request leaves by the learned route, so it signals that interface's MTU.
     let learned = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             server.announce(&name, b"");
@@ -114,7 +111,6 @@ async fn one_endpoint_negotiates_by_interface_in_both_directions() {
             .await
             .unwrap();
         assert!(hub.set_interface_link_mtu(id, Some(247)));
-        // No route yet. Every copy of the broadcast request must fit the radio.
         check(&hub, &tcp, &name, 247).await;
         for peer in [&radio, &tcp] {
             learn(&hub, peer, &name).await;

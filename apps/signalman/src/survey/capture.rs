@@ -1,5 +1,3 @@
-//! Capture import from third-party JSON and from Signalman's stored captures.
-
 use sha2::{Digest, Sha256};
 
 use super::{
@@ -48,8 +46,6 @@ fn json_finite(
     }
 }
 
-/// Imports `signalman-survey-capture` schema 1. Unknown fields survive
-/// import/export instead of being converted into made-up radio facts.
 pub fn import_capture_json(
     bytes: &[u8],
     limits: CaptureLimits,
@@ -162,8 +158,6 @@ pub fn reverse_evidence(capture: &ImportedCapture, observer: &str, peer: &str) -
         if record.observer == peer && record.peer.as_deref() == Some(observer) {
             match record.direction {
                 Direction::Received => return ReverseEvidence::Observed,
-                // A transmission opportunity does not certify the listening
-                // window, profile, clock coverage, or absence of capture loss.
                 Direction::TestOpportunity => {}
                 Direction::Transmitted => {}
             }
@@ -172,10 +166,6 @@ pub fn reverse_evidence(capture: &ImportedCapture, observer: &str, peer: &str) -
     ReverseEvidence::Unknown
 }
 
-/// Adapter for Signalman's immutable schema-1 saved capture. It preserves
-/// source boot/uptime/sequence separately from `received_unix_ms`; raw gaps
-/// and disconnects become explicit unknown intervals. Current radio records
-/// do not carry a remote peer identity, so this adapter never fabricates one.
 fn derived_capture_from_stored_capture(
     capture: &crate::observation::persistence::StoredCapture,
     observer: &str,
@@ -243,9 +233,6 @@ fn derived_capture_from_stored_capture(
     }
 }
 
-/// Decode a bounded original StoredCapture file, and retain its full JSON
-/// envelope as opaque evidence. The digest is always of the caller's original
-/// bytes, never a reconstructed subset of entries.
 pub fn import_stored_capture_json(
     bytes: &[u8],
     limits: crate::observation::persistence::ReadLimits,

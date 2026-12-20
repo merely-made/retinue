@@ -1,22 +1,3 @@
-//! Do the RNode channel and direct PHY share the air?
-//!
-//! `rnode_bulk_probe` says a direct-PHY listener cannot serve as its receiver, because stock
-//! RNode firmware 1.86 and this project's direct-PHY firmware were swept against each other
-//! and never crossed (`design_docs/archive_docs/2026-11-02/2026-07-25_rnode_direct_phy_rf_opacity.md`). That finding
-//! is about *stock* RNode. Our own RNode channel is a different device: it speaks the same
-//! host protocol but programs the radio itself, with the sync word and preamble every other
-//! personality here uses. So the two should cross, and this is what asks.
-//!
-//! It is also the instrument that would catch the opposite result. If our RNode channel ever
-//! stops being heard by our own direct-PHY boards, the personalities have drifted apart on
-//! the air while still passing every desk test, and nothing else in the harness would notice.
-//!
-//! Counted in both directions, per the receipt rule: a single pass on a shared ISM band is
-//! not a receipt.
-//!
-//! Usage:
-//! `cargo run --features serial-async --example rnode_phy_cross -- COM10 COM6 [rounds] [len] [freq_hz] [bw_hz]`
-
 use std::time::Duration;
 
 use tulle::PhyProfile;
@@ -25,8 +6,6 @@ use tulle::direct_phy_serial::{DirectPhySerialConfig, DirectPhySerialLink};
 use tulle::lora::{CodingRate, LoRaParams};
 use tulle::serial::{RNodeSerialLink, SerialPumpConfig};
 
-/// The on-air settings the RNode host protocol cannot reach, which the board therefore
-/// chooses for itself. They have to be spelled out on the direct-PHY side to match.
 const SYNC_WORD: u8 = 0x12;
 const PREAMBLE_SYMBOLS: u16 = 16;
 
@@ -36,25 +15,13 @@ fn tagged(round: u32, len: usize, label: u8) -> Vec<u8> {
     frame
 }
 
-/// Why a round did not produce its frame.
-///
-/// Three outcomes, not two, because they have different causes and the counts alone cannot
-/// tell them apart. A first run of this instrument scored one direction 5 of 8 while the
-/// board's own `rxok` counter said it had received all 8 — so the loss was above the board,
-/// and naming *where* is the difference between a radio problem and a cable problem.
 #[derive(Debug, PartialEq, Eq)]
 enum Outcome {
-    /// The frame arrived byte-exact.
     Heard,
-    /// Nothing arrived before the deadline.
     Silent,
-    /// The pump's receive channel closed: the host side gave up, not the radio.
     PumpGone,
 }
 
-/// Where a frame first differs from the one expected, as text for a log line.
-///
-/// Empty when the lengths differ, because then the interesting fact is the length.
 fn difference(got: &[u8], wanted: &[u8]) -> String {
     if got.len() != wanted.len() {
         return format!(", length {} not {}", got.len(), wanted.len());
@@ -79,10 +46,6 @@ fn difference(got: &[u8], wanted: &[u8]) -> String {
     }
 }
 
-/// One end of the link, whichever protocol it speaks.
-///
-/// The two pumps already have the same `recv`, so this exists only to let one waiting loop
-/// serve both rather than being written twice with a chance to diverge.
 #[allow(async_fn_in_trait)]
 trait Listen {
     async fn next_frame(&mut self) -> Option<Vec<u8>>;
@@ -100,18 +63,11 @@ impl Listen for DirectPhySerialLink {
     }
 }
 
-/// Wait for one specific frame, ignoring whatever else the shared band carries.
 async fn await_frame<L: Listen>(link: &mut L, wanted: &[u8], direction: &str) -> Outcome {
     tokio::time::timeout(Duration::from_secs(12), async {
         loop {
             match link.next_frame().await {
                 Some(frame) if frame == wanted => return Outcome::Heard,
-                // Named, not just counted. Every frame this bench puts on the air carries its
-                // round in the first four bytes and its direction in the fill, so an
-                // unexpected arrival says which one it is instead of being written off as
-                // interference — and if it is the frame being waited for, arriving damaged,
-                // this prints where it differs. A frame that is the right length and the
-                // right round but the wrong bytes is a different bug from one that is late.
                 Some(frame) => println!(
                     "  ({direction}: ignoring a {}-byte frame, round {:?} fill 0x{:02x}{})",
                     frame.len(),
@@ -153,8 +109,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         coding_rate: CodingRate::Cr45,
         frequency_hz,
         tx_power_dbm: 7,
-        // Airtime accounting only: the host protocol has no preamble command, so this must
-        // say what the board actually uses or the pacing is wrong.
         preamble_syms: PREAMBLE_SYMBOLS,
         explicit_header: true,
         crc: true,

@@ -1,5 +1,3 @@
-//! The announce table and the announce cap.
-
 use super::*;
 use crate::packet::{DestinationType, HeaderType, PacketType, Propagation};
 
@@ -245,7 +243,6 @@ fn an_extreme_airtime_saturates() {
 
 #[test]
 fn the_share_scales_the_wait() {
-    // 1200 bps at 5 %: a 300-byte announce takes 2 s, so 40 s.
     let rate = CapRate::from_bitrate(1_200, 5);
     assert_eq!(cap_wait(300, rate), 40_000);
     assert_eq!(cap_wait(300, CapRate::from_bitrate(1_200, 2)), 100_000);
@@ -257,15 +254,12 @@ fn the_share_scales_the_wait() {
 
 #[test]
 fn a_fast_bitrate_paces_finer_than_its_mtu_airtime() {
-    // 100 Mbps at 2 %: a 167-byte announce takes 13.36 us, so 0.668 ms, one tick; a
-    // whole-millisecond MTU airtime would make it 17 ms.
     assert_eq!(cap_wait(167, CapRate::from_bitrate(100_000_000, 2)), 1);
     assert_eq!(cap_wait(167, CapRate::new(1)), 17);
 }
 
 #[test]
 fn the_cap_queues_the_newest_emission_and_releases_fewest_hops_first() {
-    // 64 ms per MTU (62.5 kbps): a 167-byte announce takes 21.4 ms, so 1069 ms at 2 %.
     const RATE: CapRate = CapRate::new(64);
     let mut cap = AnnounceCap::new(4);
     let first = rebroadcast(1, 3, 10);

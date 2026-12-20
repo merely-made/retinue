@@ -1,4 +1,3 @@
-//! Bounded network stamp generation and admission for host endpoints.
 use super::entropy::{ephemeral_seed, fill_random};
 use super::runtime::{Endpoint, track};
 use super::shared::Shared;
@@ -39,8 +38,6 @@ impl Default for NetworkStamps {
 }
 
 impl Endpoint {
-    /// Choose emission, admission and bounded-generation policy. Existing in-flight
-    /// jobs retain their budget; the current policy is checked again before emission.
     pub fn set_network_stamp_policy(&self, policy: NetworkStampPolicy) {
         let mut stamps = self.shared.network_stamps.lock().unwrap();
         if policy.destination_value > stamps.policy.destination_value {
@@ -72,17 +69,9 @@ impl Endpoint {
     pub fn network_stamp_policy(&self) -> NetworkStampPolicy {
         self.shared.network_stamps.lock().unwrap().policy
     }
-    /// Keep mined destination stamps across restarts. Set it before registering: a
-    /// destination's first announce consults the store before mining.
-    ///
-    /// # Panics
-    ///
-    /// If another thread panicked while holding the stamp state.
     pub fn set_destination_stamp_store(&self, store: impl DestinationStampStore + 'static) {
         self.shared.network_stamps.lock().unwrap().store = Some(Arc::new(store));
     }
-    /// Set a destination's announced and enforced link request cost. Applies to
-    /// its next announce; a caller should announce again after changing it.
     pub fn set_destination_link_cost(
         &self,
         name: &DestinationName,
@@ -103,7 +92,6 @@ impl Endpoint {
         }
         Ok(())
     }
-    /// The most recently admitted ratchet of a known destination.
     pub fn destination_ratchet(&self, destination: AddressHash) -> Option<[u8; 32]> {
         self.shared
             .address_book
@@ -112,7 +100,6 @@ impl Endpoint {
             .resolve(destination)
             .and_then(|peer| peer.ratchet)
     }
-    /// The most recently admitted, signed link cost of a known destination.
     pub fn destination_link_cost(&self, destination: AddressHash) -> Option<StampCost> {
         self.shared
             .network_stamps
@@ -172,9 +159,6 @@ impl Shared {
     }
 }
 
-/// Queue generation; return true when this method owns the announce emission. As in
-/// RNS, a destination without a stamp announces once its stamp is ready, and duplicate
-/// announces coalesce until then. A stored stamp that still meets the target is reused.
 pub(super) fn announce_stamped(
     endpoint: &Endpoint,
     name: &DestinationName,
@@ -229,7 +213,6 @@ pub(super) fn announce_stamped(
             return;
         }
         if let Some(store) = store {
-            // As stock, a store failure costs only the next restart's work.
             let _ = store.store(destination, &stamp, detached_value(&material, &stamp));
         }
         let seconds = super::registration::host_announce_seconds();
@@ -240,7 +223,6 @@ pub(super) fn announce_stamped(
     true
 }
 
-/// Cache a stamp that meets the current policy; false if the policy or cache refuses it.
 fn install_own_stamp(
     shared: &Shared,
     destination: AddressHash,
@@ -254,8 +236,6 @@ fn install_own_stamp(
     {
         return false;
     }
-    // Dispatch reservations do not reserve cache rows. Other workers may
-    // have completed, or the operator may have lowered the cap meanwhile.
     if !stamps.own.contains_key(&destination) && stamps.own.len() >= current.destination_capacity {
         return false;
     }
@@ -270,11 +250,6 @@ fn install_own_stamp(
     true
 }
 
-/// Mine on every core, as stock does where it can. No wall-clock budget: the search
-/// stops for shutdown, a policy that no longer stamps at this value, or `max_attempts`.
-///
-/// A destination stamp is public, so each worker walks a counter from its own fresh
-/// random start, and the material is absorbed once: one compression per candidate.
 fn mine_destination(
     shared: &Arc<Shared>,
     material: &[u8],
@@ -331,7 +306,6 @@ fn still_wanted(shared: &Shared, mining: NetworkStampPolicy) -> bool {
         && current.destination_value.to_fp() <= mining.destination_value.to_fp()
 }
 
-/// Stock's recorded value of a detached stamp.
 fn detached_value(material: &[u8], stamp: &[u8]) -> f64 {
     use sha2::{Digest, Sha256};
     let digest: [u8; 32] = Sha256::new()
@@ -408,7 +382,6 @@ pub(super) fn request_stamped_path(shared: &Arc<Shared>, target: AddressHash, ta
     let Ok(tag) = <[u8; 16]>::try_from(tag) else {
         return true;
     };
-    // One work item per target, sharing the same bounded generation slots as announces.
     let key = AddressHash::of(&path_material(target, &tag));
     {
         let mut stamps = shared.network_stamps.lock().unwrap();
@@ -457,7 +430,6 @@ pub(super) fn request_stamped_path(shared: &Arc<Shared>, target: AddressHash, ta
     true
 }
 
-/// Keep a worker counted through cancellation or panic until the blocking job ends.
 struct GenerationGuard {
     owner: Arc<Shared>,
     key: AddressHash,

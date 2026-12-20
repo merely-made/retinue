@@ -1,15 +1,3 @@
-"""R3 request/response gate: retinue and RNS 1.4.0 exchange requests both ways.
-
-  1. retinue -> RNS. retinue requests /echo; RNS's handler answers; retinue matches the
-     response to its request by id.
-  2. RNS -> retinue. RNS requests /svc on retinue's announced destination; retinue answers;
-     RNS's response_callback fires with retinue's data.
-
-Local gate. Same black-box discipline.
-
-Run from the oracle/ directory:  ./.venv/Scripts/python.exe -u interop_reqresp.py
-"""
-
 from __future__ import annotations
 
 import atexit
@@ -26,7 +14,7 @@ import RNS
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-DEST_SEED = bytes([0x11] * 64)  # the destination retinue calls into
+DEST_SEED = bytes([0x11] * 64)
 
 rns_response = {}
 response_seen = threading.Event()
@@ -74,7 +62,6 @@ def main() -> int:
     RNS.Reticulum(configdir=str(cfg))
     exit_code = 1
     try:
-        # Our /echo responder that retinue calls into.
         identity = RNS.Identity.from_bytes(DEST_SEED)
         dest = RNS.Destination(identity, RNS.Destination.IN, RNS.Destination.SINGLE,
                                "retinue", "reqresp")
@@ -84,7 +71,6 @@ def main() -> int:
                                       allow=RNS.Destination.ALLOW_ALL)
         print(f"RNS /echo responder {dest.hash.hex()}")
 
-        # When retinue announces its /svc destination, link to it and request /svc.
         class CallRetinue:
             aspect_filter = "retinue.svc"
 

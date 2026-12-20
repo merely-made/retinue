@@ -9,8 +9,6 @@ use crate::link::{
 };
 use crate::resource::{Outgoing, content, parse_request};
 
-/// A cancel counts only if it decrypts on the link and names the resource in progress,
-/// as RNS matches one. An unsealed cancel or one naming another resource is ignored.
 #[test]
 fn cancels_are_sealed_and_matched_by_resource_hash() {
     let (send_link, recv_link) = link_pair();
@@ -25,7 +23,6 @@ fn cancels_are_sealed_and_matched_by_resource_hash() {
             .is_empty()
     );
 
-    // The receiver cancels the sender.
     let framed = recv_link.framed_packet(CTX_RESOURCE_RCL, hash.to_vec());
     sender.on_packet(&framed, 0, &mut ivg);
     assert!(
@@ -39,7 +36,6 @@ fn cancels_are_sealed_and_matched_by_resource_hash() {
     sender.on_packet(&real, 0, &mut ivg);
     assert!(sender.is_canceled());
 
-    // The initiator cancels the receiver.
     let framed = send_link.framed_packet(CTX_RESOURCE_ICL, hash.to_vec());
     receiver.on_packet(&framed, 0, &mut ivg);
     assert!(
@@ -55,8 +51,6 @@ fn cancels_are_sealed_and_matched_by_resource_hash() {
     assert!(receiver.poll(u64::MAX, &mut ivg).is_empty());
 }
 
-/// Cancelling locally sends the sealed cancel RNS reads: ICL from the publisher, RCL
-/// from the receiver, each naming the resource, and the far side stops on it.
 #[test]
 fn a_local_cancel_tells_the_peer() {
     let (send_link, recv_link) = link_pair();
@@ -85,8 +79,6 @@ fn a_local_cancel_tells_the_peer() {
     assert!(sender.is_canceled());
 }
 
-/// An accept hook sees the advertisement before any part is requested. An offer it
-/// refuses is rejected on the wire, and the publisher stops on the rejection.
 #[test]
 fn an_offer_the_accept_hook_refuses_is_rejected() {
     let (send_link, recv_link) = link_pair();
@@ -114,8 +106,6 @@ fn an_offer_the_accept_hook_refuses_is_rejected() {
     assert!(sender.is_canceled());
 }
 
-/// A receiver bounded by a data size, as a request bounds its response, rejects a
-/// larger offer and accepts one that fits.
 #[test]
 fn an_offer_past_the_size_limit_is_rejected() {
     let (send_link, recv_link) = link_pair();
@@ -134,8 +124,6 @@ fn an_offer_past_the_size_limit_is_rejected() {
     assert_eq!(fits.failure(), None);
 }
 
-/// An offer past the part ceiling is rejected on the wire rather than ignored, so the
-/// publisher stops instead of re-advertising until it times out.
 #[test]
 fn an_offer_past_the_part_ceiling_is_rejected() {
     let (send_link, recv_link) = link_pair();
@@ -151,16 +139,12 @@ fn an_offer_past_the_part_ceiling_is_rejected() {
     assert!(sender.is_canceled());
 }
 
-/// A body that does not open under the link key fails the transfer with a cancel,
-/// rather than leaving the publisher waiting for a proof that never comes.
 #[test]
 fn a_corrupt_body_fails_with_a_cancel() {
     let (send_link, recv_link) = link_pair();
     let mut ivg = iv_gen();
     let data = payload(2000);
     let random_hash = [9, 9, 9, 9];
-    // Not a token this link sealed: every part matches its map hash, and the whole
-    // does not open here.
     let token = sha256_counter_payload(2048);
     let out = Outgoing::new(&data, &token, random_hash, false);
     let advertisement =
@@ -184,9 +168,6 @@ fn a_corrupt_body_fails_with_a_cancel() {
     assert_eq!(receiver.data(), None);
 }
 
-/// A multi-segment advertisement (`l > 1`) is refused with a sealed receiver cancel
-/// naming the resource, and the receiver never yields the first segment as if it were
-/// the whole resource, even when every part of that segment arrives.
 #[test]
 fn a_multi_segment_advertisement_is_refused_and_never_yields_data() {
     let (send_link, recv_link) = link_pair();
@@ -215,7 +196,6 @@ fn a_multi_segment_advertisement_is_refused_and_never_yields_data() {
     );
     assert_eq!(receiver.failure(), Some(Error::MultiSegmentResource));
 
-    // A re-sent advertisement is refused again; every part of the segment is ignored.
     let again = receiver.on_packet(&advertisement, 0, &mut ivg);
     assert_eq!(again.len(), 1);
     assert_eq!(again[0].context, CTX_RESOURCE_RCL);
@@ -236,8 +216,6 @@ fn a_multi_segment_advertisement_is_refused_and_never_yields_data() {
     assert_eq!(receiver.data(), None);
 }
 
-/// A compressed body that inflates past the receiver's limit fails the transfer with a
-/// typed error and a sealed cancel, rather than being inflated and returned.
 #[cfg(feature = "compression")]
 #[test]
 fn a_body_past_the_decompression_limit_fails_the_transfer() {

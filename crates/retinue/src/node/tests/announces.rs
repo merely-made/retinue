@@ -1,8 +1,5 @@
-//! Learning peers from announces, announcing, and answering path requests.
-
 use super::*;
 
-/// A real RNS announce teaches the node a peer it can then reach.
 #[test]
 fn a_real_announce_is_learned() {
     let mut n = node();
@@ -17,11 +14,6 @@ fn a_real_announce_is_learned() {
     }
 }
 
-/// Every RNS-generated invalid announce is refused, and none of them leaves a trace.
-///
-/// This is the oracle that matters most for a board: the fixtures were produced by real
-/// RNS with one field corrupted each, so a node that accepted any of them would be
-/// letting a peer populate its tables with unverified identity.
 #[test]
 fn every_invalid_announce_fixture_is_refused() {
     for name in [
@@ -39,7 +31,6 @@ fn every_invalid_announce_fixture_is_refused() {
     }
 }
 
-/// A node announces itself promptly on boot, then holds off for its interval.
 #[test]
 fn announces_on_boot_then_waits_for_the_interval() {
     let mut n = node().with_announce_interval(1_000);
@@ -81,7 +72,6 @@ fn a_due_announce_without_a_blob_stays_due_until_supplied() {
     assert!(n.poll(2, IFACE, Some(&announce_blob)).is_empty());
 }
 
-/// Our own announce is a real one: it decodes, verifies, and names us.
 #[test]
 fn our_announce_round_trips_through_the_decoder() {
     let n = node().with_app_data(b"retinue-node");
@@ -92,8 +82,6 @@ fn our_announce_round_trips_through_the_decoder() {
     assert_eq!(decoded.app_data, b"retinue-node");
 }
 
-/// Two nodes learn each other from each other's announces, which is the whole of the
-/// discovery half of a link.
 #[test]
 fn two_nodes_learn_each_other() {
     let mut a = Node::<32, 8>::new(
@@ -115,7 +103,6 @@ fn two_nodes_learn_each_other() {
     assert!(a.peers().knows(b.destination()), "a can now reach b");
 }
 
-/// A full address book keeps serving and stops learning, rather than growing.
 #[test]
 fn a_full_book_stops_learning_without_faulting() {
     let mut n = Node::<1, 8>::new(
@@ -127,7 +114,6 @@ fn a_full_book_stops_learning_without_faulting() {
         1
     );
 
-    // A different destination cannot be learned, and says nothing rather than faulting.
     let other = Node::<32, 8>::new(
         PrivateIdentity::from_secret_bytes(&[0xC3; 64]),
         DestinationName::new("retinue", ["other"]).name_hash(),
@@ -138,13 +124,9 @@ fn a_full_book_stops_learning_without_faulting() {
     assert_eq!(n.peers().refused(), 1, "and the refusal is counted");
 }
 
-/// Data and link packets are not yet handled, and must be dropped rather than
-/// mishandled. This pins the boundary so the next gate's work is visible as a change.
 #[test]
 fn packets_this_gate_does_not_handle_are_dropped() {
     let mut n = node();
-    // The same bytes that would be learned as an announce, relabelled. Nothing is
-    // learned, because the type decides the handling and this gate handles one type.
     let packet = Packet {
         packet_type: PacketType::Data,
         ..fixture("announce_appdata.bin")
@@ -154,8 +136,6 @@ fn packets_this_gate_does_not_handle_are_dropped() {
     assert_eq!(n.peers().len(), 0);
 }
 
-/// A shell that could not send the announce can say so, and the next poll announces
-/// again instead of waiting out the whole interval.
 #[test]
 fn a_failed_announce_can_be_retried_before_the_interval() {
     let (mut a, _b) = pair();
@@ -171,7 +151,6 @@ fn a_failed_announce_can_be_retried_before_the_interval() {
     );
     assert!(!a.announce_due(1_000), "the interval is not elapsed yet");
 
-    // The shell reports that the frame never reached the air.
     a.retry_announce();
     assert!(
         a.announce_due(1_001),
@@ -183,9 +162,6 @@ fn a_failed_announce_can_be_retried_before_the_interval() {
     );
 }
 
-/// A node answers a path request for itself with its last announce as a path response,
-/// on the requesting interface only, once per tag; it ignores tagless requests, requests
-/// relayed past their first hop, and requests for anyone else.
 #[test]
 fn a_path_request_is_answered_once_on_its_own_interface() {
     let mut n = node();
@@ -225,8 +201,6 @@ fn a_path_request_is_answered_once_on_its_own_interface() {
     assert!(n.ingest(2, &other, 4).is_empty());
 }
 
-/// A relay rebroadcasts a node's own announce, so the node hears itself. The echo must not
-/// make the node its own peer, while genuine peers still learn it through the relay.
 #[test]
 fn an_echo_of_our_own_announce_is_dropped() {
     let (mut a, mut b) = pair();

@@ -1,10 +1,3 @@
-//! Whether an unattended loop may still try a host write.
-//!
-//! A board whose transport cannot tell that a host has left bounds each write; one that runs
-//! out closes the gate, and only bytes from the host open it again. A departed host then costs
-//! one bounded write per batch of host input rather than one per reply.
-
-/// Open until a bounded write runs out; open again when the host is heard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WriteGate {
     open: bool,
@@ -19,14 +12,12 @@ impl WriteGate {
         self.open
     }
 
-    /// A read returned `length` bytes. Only a non-empty read proves someone is there.
     pub fn heard(&mut self, length: usize) {
         if length > 0 {
             self.open = true;
         }
     }
 
-    /// A write ran out of time.
     pub fn expired(&mut self) {
         self.open = false;
     }

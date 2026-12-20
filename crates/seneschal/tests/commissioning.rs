@@ -103,7 +103,6 @@ fn valid_claim_creates_exactly_one_owner_at_the_canonical_initial_state() {
 #[test]
 fn malformed_or_truncated_public_identity_is_rejected() {
     let mut malformed = [0; 64];
-    // This compressed Edwards-Y encoding does not decompress as an Ed25519 key.
     malformed[32..].fill(2);
     assert_eq!(
         OwnerClaim::new(&malformed, configuration(1), usb_recovery(),),

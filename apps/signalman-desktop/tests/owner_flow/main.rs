@@ -1,11 +1,3 @@
-//! The six-page owner flow, driven headlessly.
-//!
-//! No window, no GPU, and no board plugged in. The state machine and views are
-//! the real ones, driven through `cambium_genet_winit_host::Harness`, the same
-//! host the binary uses, so clicks take the same hit test, dispatch, and focus
-//! rules. Only the device page's serial probing is not exercised; its refusals
-//! are decided before any port is opened.
-
 mod page_states;
 mod semantic_input;
 #[path = "../support/mod.rs"]
@@ -30,7 +22,6 @@ fn state() -> DesktopState {
         "the repository index, staged with synthetic images, must verify: {:?}",
         state.catalog_error,
     );
-    // A survey result, handed in rather than read off a port.
     state.adopt_survey(vec![signalman::DeviceCandidate {
         port: "COM7".into(),
         board: Some("HeltecV4".into()),
@@ -56,8 +47,6 @@ fn silent_state() -> DesktopState {
     state
 }
 
-/// A harness with the app's own text seam wired, so caret behaviour is the
-/// binary's rather than a stub's.
 fn harness(state: DesktopState) -> App {
     let hooks: HostHooks<DesktopState, Logic, Child> = HostHooks {
         prepare_presentation: Box::new(|_, _| None),
@@ -84,8 +73,6 @@ fn harness(state: DesktopState) -> App {
     h
 }
 
-/// The observation a real V4 survey plus an ESP ROM discovery would produce,
-/// matching the catalogued `retinue.heltec-v4` target.
 fn v4_observation() -> DeviceObservation {
     DeviceObservation {
         transport: DeviceTransport::SerialPort("COM7".into()),
@@ -110,9 +97,6 @@ fn v4_observation() -> DeviceObservation {
     }
 }
 
-/// Perform whatever the last click asked for, as the binary's `after_dispatch`
-/// hook does. A worker slot is supplied but never started: no test starts a
-/// flash.
 fn settle(h: &mut App) {
     let mut worker = None;
     let wake: signalman::InstallerWake = std::sync::Arc::new(|| {});
@@ -123,9 +107,6 @@ fn settle(h: &mut App) {
     });
 }
 
-/// Drive to the review page without touching hardware: the device observation
-/// goes straight into the owning flow (which is what `observe_device` would
-/// hand it), and the package comes from the real catalog.
 fn to_review(h: &mut App) {
     h.update(|state| {
         state
@@ -138,7 +119,6 @@ fn to_review(h: &mut App) {
     settle(h);
 }
 
-/// The DOM node's accessible label: its own text, else its `aria-label`.
 fn label_of(dom: &genet_scripted_dom::ScriptedDom, node: genet_scripted_dom::NodeId) -> String {
     use layout_dom_api::{LayoutDom as _, LocalName, Namespace};
     let own: String = dom

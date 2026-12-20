@@ -1,20 +1,3 @@
-"""R3 responder gate: RNS 1.4.0 initiates an encrypted link TO retinue.
-
-The mirror of interop_link.py. retinue is the responder: it announces, RNS links to it,
-retinue proves and accepts, and they exchange encrypted bytes. Proves:
-
-  1. RNS -> retinue. retinue decrypts data RNS encrypted on the link retinue proved.
-  2. retinue -> RNS. RNS decrypts retinue's encrypted echo (so retinue's proof-derived key
-     is the one RNS also derived).
-  3. A keepalive round-trip.
-
-Local gate, needs Python. Same black-box discipline.
-
-Run from the oracle/ directory:
-
-    ./.venv/Scripts/python.exe -u interop_link_responder.py
-"""
-
 from __future__ import annotations
 
 import atexit
@@ -102,7 +85,6 @@ def main() -> int:
                         rns_got.append(bytes(message))
                         print(f"  RNS: received {bytes(message)!r} on the link")
                     l.set_packet_callback(on_packet)
-                    # Send data for retinue to decrypt and echo.
                     RNS.Packet(l, b"hello-responder").send()
 
                 link.set_link_established_callback(on_established)
@@ -110,7 +92,6 @@ def main() -> int:
         RNS.Transport.register_announce_handler(LinkToRetinue())
         print("waiting for retinue's announce...\n")
 
-        # Wait for establishment, then drive a keepalive and let echoes flow.
         for _ in range(200):
             if link_up.is_set():
                 break
@@ -126,7 +107,6 @@ def main() -> int:
             link.teardown()
             time.sleep(1.0)
 
-        # Wait for retinue to finish.
         for _ in range(60):
             if "DONE" in lines:
                 break

@@ -1,8 +1,3 @@
-//! retinue receives a resource from RNS: parse the advertisement, request parts in a window,
-//! solicit more hashmap via HMU when the advertised hashes run out, then reassemble, decrypt,
-//! decompress, verify, and send the proof. RNS then concludes COMPLETE. Handles single-segment
-//! resources of any size. Driven by `oracle/interop_resource_recv.py`.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -29,7 +24,6 @@ fn next_blob(generator: &mut TimebaseGenerator) -> AnnounceBlob {
     AnnounceBlob::mint([0x11; 5], ordinal).expect("announce timebase fits")
 }
 static IVC: AtomicU32 = AtomicU32::new(0);
-/// A fresh IV per call: time bytes plus a monotonic counter, unique within a run.
 fn iv() -> [u8; 16] {
     let t = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -46,8 +40,6 @@ async fn send(i: &mut TcpInterface, p: &Packet) {
     i.send(p).await.expect("send");
 }
 
-/// Assemble, decrypt, decompress, verify, and prove one completed segment. Returns the
-/// recovered segment body (to be concatenated across segments), or `None` on failure.
 async fn finish(
     iface: &mut TcpInterface,
     l: &Link,
@@ -106,9 +98,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut link: Option<Link> = None;
     let mut incoming: Option<Incoming> = None;
-    // Multi-segment accumulation: a resource above ~1 MB arrives as several segments, each
-    // its own advertisement (i = 1-based index, l = total). The full payload is their
-    // recovered bodies concatenated.
     let mut assembled: Vec<u8> = Vec::new();
     let mut this_segment = 0u64;
     let mut total_segments = 1u64;
@@ -149,7 +138,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             Some(l) if packet.destination == l.id() => {
                 match packet.context {
-                    // Advertisement: parse, request the parts it names.
                     0x02 => {
                         let plain = l.decrypt(&packet)?;
                         let adv = Advertisement::parse(&plain)?;
@@ -183,12 +171,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         );
                         incoming = Some(inc);
                     }
-                    // Part: a raw token slice.
                     0x01 => {
                         if let Some(inc) = incoming.as_mut() {
                             inc.accept_part(&packet.payload);
                             if inc.is_complete() {
-                                // Recover this segment, prove it, and append to the payload.
                                 if let Some(body) = finish(&mut iface, l, inc).await? {
                                     assembled.extend_from_slice(&body);
                                 }
@@ -202,9 +188,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     println!("DATA_LEN {}", assembled.len());
                                     break;
                                 }
-                                // else: wait for the next segment's advertisement.
                             } else if inc.needs_hmu() {
-                                // Advertised hashes exhausted; solicit the rest of the hashmap.
                                 send(
                                     &mut iface,
                                     &l.sealed_packet(CTX_RESOURCE_REQ, &inc.solicit_hmu(), &iv()),
@@ -213,7 +197,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             }
                         }
                     }
-                    // Hashmap update: more part hashes; request them.
                     0x04 => {
                         if let Some(inc) = incoming.as_mut() {
                             let plain = l.decrypt(&packet)?;

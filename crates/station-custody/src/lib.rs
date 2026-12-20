@@ -1,17 +1,5 @@
 #![forbid(unsafe_code)]
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
 
-//! Persona-backed custody adapter for Djinn-managed Retinue stations.
-//!
-//! This crate is the only layer here that knows both Castellan/Personae and
-//! Retinue. It derives a station-scoped Reticulum identity, binds its signing
-//! key to Castellan's narrow expiring RemoteAuth grant, and opens Retinue only
-//! behind a lease that stops the running station at expiry. Retinue does not
-//! know where the credential came from and never creates a local account file.
 
 use std::fmt;
 use std::path::Path;
@@ -57,10 +45,6 @@ pub use head::{RunningSitedStationHead, SitedStationHead, SitedStationHeadError}
 pub use lease::{SitedStationLease, SitedStationLeaseError};
 pub use readings::{ReadingKeyError, SitedStationReadingSigner, verify_reading_key};
 
-/// First-owner controller signer, deliberately separate from a station credential.
-///
-/// The type is private because a caller must be able to request the claim workflow without
-/// serializing, replacing, or repurposing the controller identity.
 struct FirstOwnerCredential {
     identity: PrivateIdentity,
 }
@@ -103,7 +87,6 @@ impl FirstOwnerCredential {
     }
 }
 
-/// A controller credential could not be derived or its signed status exchange failed.
 pub enum ControllerStatusError<E> {
     Identity(IdentityError),
     Status(ControlClientError<E>),
@@ -112,7 +95,6 @@ pub enum ControllerStatusError<E> {
 impl<E: fmt::Debug> fmt::Debug for ControllerStatusError<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            // The identity error is never printed: it could describe key material.
             Self::Identity(_) => f
                 .debug_tuple("ControllerStatusError")
                 .field(&"identity")
@@ -135,12 +117,6 @@ impl<E: fmt::Debug> fmt::Display for ControllerStatusError<E> {
 
 impl<E> std::error::Error for ControllerStatusError<E> where E: fmt::Debug + 'static {}
 
-/// Ask one claimed board for its control status as the first-owner controller.
-///
-/// The scope selects the same controller identity that claimed the board, so the board's
-/// durable grant verifies the signature. `counter` is this controller's next unused outer
-/// counter; the caller persists it before the exchange, because the board may accept and
-/// journal a command whose reply is then lost.
 pub async fn first_owner_status<C>(
     provider: &dyn IdentityProvider,
     controller_scope: &[u8],
@@ -158,7 +134,6 @@ where
         .map_err(ControllerStatusError::Status)
 }
 
-/// A controller credential could not be derived or its bounded claim workflow failed.
 pub enum FirstOwnerCredentialError<E> {
     Identity(IdentityError),
     Claim(FirstOwnerError<E>),
@@ -189,10 +164,6 @@ impl<E> fmt::Display for FirstOwnerCredentialError<E> {
 
 impl<E> std::error::Error for FirstOwnerCredentialError<E> where E: fmt::Debug + 'static {}
 
-/// Return the public Reticulum address of a first-owner controller scope.
-///
-/// The scope's private credential remains inside this crate. This is safe to
-/// print as an initialization receipt before any board carrier is opened.
 pub fn first_owner_controller_fingerprint(
     provider: &dyn IdentityProvider,
     controller_scope: &[u8],
@@ -203,10 +174,6 @@ pub fn first_owner_controller_fingerprint(
         .hash())
 }
 
-/// Claim one physically witnessed board with an application-owned controller scope.
-///
-/// The scope selects the controller identity but is not a station id. The private signer stays
-/// inside this crate; Postilion receives only the portable public claim and its proof.
 pub async fn claim_first_owner<C>(
     provider: &dyn IdentityProvider,
     controller_scope: &[u8],
@@ -223,11 +190,6 @@ where
         .map_err(FirstOwnerCredentialError::Claim)
 }
 
-/// A Reticulum station credential derived for one sited device.
-///
-/// The underlying identity remains private. Callers can inspect its public
-/// form and construct a station configuration, but cannot ask this type to
-/// serialize or persist the secret.
 #[derive(Clone, Debug)]
 pub struct SitedStationCredential {
     identity: PrivateIdentity,
@@ -248,10 +210,6 @@ impl SitedStationCredential {
         })
     }
 
-    /// Derive a station credential from its durable host-side device id.
-    ///
-    /// The id is persisted only in the host's wallet grant and roster. It is
-    /// not a radio location or a device-local account file.
     pub fn derive_for_device(
         provider: Arc<dyn IdentityProvider>,
         device_id: DeviceId,
@@ -259,34 +217,22 @@ impl SitedStationCredential {
         Self::derive(provider, device_id)
     }
 
-    /// The public Reticulum identity the station will announce.
     pub fn public_identity(&self) -> &Identity {
         self.identity.public()
     }
 
-    /// The host-only signer for this station's grant and revoke controls.
-    ///
-    /// The signer is a device-specific Personae child. Its public attestation
-    /// travels in each control frame, while this credential keeps the signing
-    /// key inside the operator boundary.
     pub fn control_signer(&self) -> &SitedStationControlSigner {
         &self.control_signer
     }
 
-    /// The wallet key that attests this station's derived keys.
     pub const fn issuer_public_key(&self) -> [u8; 32] {
         self.issuer_public_key
     }
 
-    /// The durable host-side id this credential was derived for.
     pub fn device_id(&self) -> DeviceId {
         self.control_signer.device_id()
     }
 
-    /// Provision a sealed unattended head without exporting its private identity.
-    ///
-    /// The returned head begins without authority. Deliver a signed grant control
-    /// and verify its acknowledgement before opening the radio port.
     pub fn provision_head(
         &self,
         storage: SealedRecordStorage,
@@ -304,12 +250,6 @@ impl SitedStationCredential {
         StationConfig::new(port, name, self.identity.clone())
     }
 
-    /// Issue the only grant shape an unattended station can receive.
-    ///
-    /// `authority` (djinn) signs it with the wallet, which must belong to the
-    /// same Persona that derived this credential. The resulting grant carries
-    /// exactly `transport.egress`, no personas, no private epochs, and a
-    /// mandatory hard expiry; it is checked here before it is returned.
     pub fn issue_remote_auth_grant(
         &self,
         authority: &dyn StationAuthority,
@@ -330,10 +270,6 @@ impl SitedStationCredential {
         )
     }
 
-    /// Acquire a host-side lease for this station's current active grant.
-    ///
-    /// `data_root` is where the wallet's public records live (djinn reports
-    /// it); `authority` is who revokes.
     pub fn acquire_lease(
         &self,
         data_root: &Path,
@@ -350,12 +286,6 @@ impl SitedStationCredential {
         )
     }
 
-    /// Open a Retinue station under a fail-closed host-side lease.
-    ///
-    /// The running port checks the grant before every public station action and
-    /// owns a deadline watchdog. A replacement grant can extend the live
-    /// station only when it is written before the current deadline; a failed
-    /// check drops the Retinue station and aborts its radio tasks.
     pub async fn open_station(
         &self,
         data_root: &Path,
@@ -377,10 +307,6 @@ impl SitedStationCredential {
     }
 }
 
-/// A running Retinue station whose public operations are lease-gated.
-///
-/// Its underlying `postilion::Station` stays private so callers cannot retain
-/// a bypass around expiry or revocation checks.
 pub struct SitedStation {
     station: Arc<Mutex<Option<Station>>>,
     lease: SitedStationLease,
@@ -398,15 +324,10 @@ impl SitedStation {
         }
     }
 
-    /// The active authorization lease for status rendering.
     pub fn lease(&self) -> &SitedStationLease {
         &self.lease
     }
 
-    /// The delivery destination owned by this running station.
-    ///
-    /// Reading a public address still rechecks the lease so a caller cannot
-    /// keep presenting a revoked station as live through this handle.
     pub async fn address(&self) -> Result<AddressHash, SitedStationError> {
         self.authorize_now()?;
         let station = self.station.lock().await;
@@ -416,7 +337,6 @@ impl SitedStation {
             .address())
     }
 
-    /// Recheck the host grant before announcing the station.
     pub async fn announce(&self) -> Result<(), SitedStationError> {
         self.authorize_now()?;
         let station = self.station.lock().await;
@@ -427,8 +347,6 @@ impl SitedStation {
         Ok(())
     }
 
-    /// Send one message, refusing to begin after expiry and interrupting the
-    /// operation at the current lease deadline.
     pub async fn send_text(
         &self,
         prefix: &str,
@@ -448,10 +366,6 @@ impl SitedStation {
         }
     }
 
-    /// Carry one complete LXMF payload while the station lease remains live.
-    ///
-    /// Application-owned fields remain in their authenticated LXMF positions;
-    /// this boundary does not copy them into a text body.
     pub async fn send_payload(
         &self,
         prefix: &str,
@@ -471,11 +385,6 @@ impl SitedStation {
         }
     }
 
-    /// Carry one signed grant renewal or revoke frame to an announced station.
-    ///
-    /// The destination is the full address or a unique prefix from a prior
-    /// [`Event::Message`]. The caller retains retry policy and records the
-    /// returned station-signed acknowledgement separately.
     pub async fn send_control(
         &self,
         prefix: &str,
@@ -491,7 +400,6 @@ impl SitedStation {
         .await
     }
 
-    /// Carry a station-signed acknowledgement back to the command sender.
     pub async fn send_control_ack(
         &self,
         prefix: &str,
@@ -507,13 +415,6 @@ impl SitedStation {
         .await
     }
 
-    /// Capture Postilion's bounded management read model while the lease
-    /// remains live.
-    ///
-    /// The snapshot is a read-only fact capture: it mutates no station,
-    /// endpoint, or lease state beyond the ordinary fail-closed authorization
-    /// recheck every public station operation performs, and the caller
-    /// receives owned data rather than any handle onto the private station.
     pub async fn management_snapshot(
         &self,
     ) -> Result<postilion::management::ManagementSnapshot, SitedStationError> {
@@ -525,8 +426,6 @@ impl SitedStation {
             .management_snapshot())
     }
 
-    /// Wait for the next event, returning instead when the active deadline
-    /// arrives so the caller cannot hold the station past expiry.
     pub async fn next_event(&self) -> Result<Event, SitedStationError> {
         let (now_ms, expires_at_ms) = self.authorize_now()?;
         let window = remaining_window(now_ms, expires_at_ms);
@@ -542,18 +441,12 @@ impl SitedStation {
         }
     }
 
-    /// Deliberately stop the station, for operator-initiated revocation or
-    /// shutdown. A new grant still needs a new station lease to restart it.
     pub async fn stop(&self) {
         self.lease.close();
         self.watchdog.abort();
         self.station.lock().await.take();
     }
 
-    /// Revoke this station at the host, then drop the running Retinue station.
-    ///
-    /// The host stop is immediate. Sending that revocation across a remote
-    /// station's radio link is deliberately not implied by this local action.
     pub async fn revoke(&self) -> Result<RemoteAuthRevocationOutcome, SitedStationError> {
         let outcome = self.lease.revoke()?;
         self.watchdog.abort();
@@ -607,20 +500,13 @@ impl Drop for SitedStation {
     }
 }
 
-/// Why a lease-gated station could not run an operation.
 #[derive(Debug)]
 pub enum SitedStationError {
-    /// The host clock could not be read.
     Clock(std::time::SystemTimeError),
-    /// The current station lease denied the action.
     Lease(SitedStationLeaseError),
-    /// A station-control frame could not be encoded.
     Control(SitedStationControlError),
-    /// Retinue could not open or use its radio station.
     Station(postilion::Error),
-    /// The station had already been stopped.
     Stopped,
-    /// The station was renewed while a timed operation was being cancelled.
     OperationInterrupted,
 }
 

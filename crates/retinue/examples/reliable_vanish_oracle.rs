@@ -1,10 +1,3 @@
-//! The Retinue half of the vanished-peer live gate (review #15).
-//!
-//! Driven by `oracle/interop_reliable_vanish.py`. Stock RNS links in and reads a long
-//! Buffer stream from Retinue; the driver then kills the RNS process. Retinue's channel
-//! must give up after RNS's five tries and close the link, so the stream fails with
-//! `TimedOut` instead of retransmitting and waiting forever.
-
 #[path = "support/stock.rs"]
 mod stock;
 
@@ -43,7 +36,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let link_id = link.link_id();
     println!("LINK {link_id}");
 
-    // Stream to the peer until the link fails under the writer.
     let (mut reader, mut writer) = tokio::io::split(link);
     let writer_task = tokio::spawn(async move {
         let chunk = [b'V'; 1024];
@@ -54,7 +46,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         sent
     });
 
-    // The peer sends nothing, so the read ends only when the link does.
     let mut buf = [0u8; 64];
     let started = Instant::now();
     let outcome = tokio::time::timeout(Duration::from_secs(120), reader.read(&mut buf)).await;

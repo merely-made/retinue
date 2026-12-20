@@ -1,5 +1,3 @@
-//! Off-UI-thread force layout and the shared Network projection.
-
 use std::collections::BTreeMap;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex};
@@ -26,11 +24,6 @@ const SETTLE_TICKS: usize = 180;
 #[cfg(test)]
 const SETTLE_TICKS: usize = 4;
 
-/// Build the Sprigging paint half of Signalman's Network scene.
-///
-/// The matching semantic targets live in Cambium's retained `graph_canvas`
-/// view. Keeping this builder in the library lets the desktop binary and its
-/// mixed-realization receipt exercise the same product palette and projection.
 pub fn paint_network_leaf(
     swatch: &GraphCanvasSwatch<ManagementNodeId, ManagementPresence>,
 ) -> sprigging::GraphCanvas {
@@ -50,8 +43,6 @@ pub fn paint_network_leaf(
     })
 }
 
-/// Owner-selected physics values. `force_strength` scales the three public
-/// Seiche force defaults together; damping is applied directly to every body.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NetworkPhysics {
     pub force_strength: f32,
@@ -67,8 +58,6 @@ impl Default for NetworkPhysics {
     }
 }
 
-/// Topology handed to the physics actor. Existing keys retain their positions;
-/// the supplied points seed only new bodies unless physics itself changed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NetworkInput {
     pub epoch: u64,
@@ -77,8 +66,6 @@ pub struct NetworkInput {
     pub physics: NetworkPhysics,
 }
 
-/// Latest actor result. `epoch` rejects a result from superseded presentation
-/// topology or settings.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NetworkLayout {
     pub epoch: u64,
@@ -95,7 +82,6 @@ enum Command {
 
 type Latest = Arc<(Mutex<Option<NetworkLayout>>, Condvar)>;
 
-/// One Seiche simulation owned by one ordinary worker thread.
 pub struct NetworkWorker {
     commands: Sender<Command>,
     latest: Latest,
@@ -202,7 +188,6 @@ impl NetworkWorker {
         self.commands.send(Command::Unpin(node)).is_ok()
     }
 
-    /// Take the single latest layout, dropping all intermediate ticks.
     pub fn take_latest(&self) -> Option<NetworkLayout> {
         self.latest.0.lock().unwrap().take()
     }
@@ -242,8 +227,6 @@ fn configured_simulation(physics: NetworkPhysics) -> Simulation {
     simulation
 }
 
-/// Build the one actor input from the same projection used by the canvas and
-/// companion list. A retained layout seeds a physics-settings rebuild in place.
 pub fn input_from_projection(
     projection: &DeviceProjection,
     layout: Option<&LayoutSnapshot>,
@@ -287,7 +270,6 @@ pub fn input_from_projection(
     }
 }
 
-/// Build canvas paint and interaction material from the canonical projection.
 pub fn swatch_from_projection(
     projection: &DeviceProjection,
     layout: Option<&LayoutSnapshot>,
@@ -339,8 +321,6 @@ pub fn swatch_from_projection(
         .filter_map(|relation| {
             Some(GraphCanvasRelation {
                 id: relation.id.as_str().to_owned(),
-                // These management relations are observed geometry, not
-                // disclosed source links with opening authority.
                 link_key: None,
                 marks: Default::default(),
                 strength: 1.0,
@@ -348,8 +328,6 @@ pub fn swatch_from_projection(
                 to: ids_by_key.get(&relation.to)?.clone(),
                 kind: relation.fact.kind.vocabulary().to_owned(),
                 label: relation.fact.label.clone(),
-                // No authored polyline: the canvas derives the straight route
-                // between the two endpoints and fans siblings itself.
                 route: Vec::new(),
                 visible: true,
                 emphasized: false,
@@ -396,7 +374,6 @@ fn seed_position(index: usize, count: usize) -> Point2D<f32> {
     Point2D::new(angle.cos() * 120.0, angle.sin() * 120.0)
 }
 
-/// Apply only layouts produced for the current presentation epoch.
 pub fn accept_layout(current_epoch: u64, layout: NetworkLayout) -> Option<LayoutSnapshot> {
     (layout.epoch == current_epoch).then_some(layout.snapshot)
 }

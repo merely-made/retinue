@@ -1,21 +1,3 @@
-"""R3 live link gate: retinue establishes an encrypted link with RNS 1.4.0, both ways.
-
-The R3 done-condition. retinue (the Rust example link_interop) is the initiator; a real RNS
-is the responder. Proves, over a live TCP connection:
-
-  1. retinue -> RNS. RNS decrypts application bytes retinue encrypted on the link.
-  2. RNS -> retinue. retinue decrypts application bytes RNS encrypted back.
-  3. The link survives an idle period and still carries data.
-
-Local gate, needs Python. CI uses the committed link_session fixtures instead.
-
-Same black-box discipline: we run RNS, we never read its source.
-
-Run from the oracle/ directory:
-
-    ./.venv/Scripts/python.exe -u interop_link.py
-"""
-
 from __future__ import annotations
 
 import atexit
@@ -97,7 +79,6 @@ def main() -> int:
         dest.accepts_links(True)
         print(f"RNS destination {dest.hash.hex()}\n")
 
-        # Let the whole exchange play out (retinue idles ~4s near the end).
         deadline = time.time() + 40
         while time.time() < deadline and "DONE" not in lines:
             time.sleep(0.3)

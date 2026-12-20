@@ -1,26 +1,15 @@
-//! Which listed release is newest for a vendor and board, and where a running radio stands.
-//!
-//! Every listed package is on the list: a qualified vendor download, or one of our images in
-//! a stage. Versions order by their numeric `MAJOR.MINOR.PATCH`. Both vendors put the build
-//! commit after it (Meshtastic `2.7.26.54e0d8d`, MeshCore `v1.18.0-81dbae5`, ours
-//! `0.0.1-711816a`); a commit never orders, so two listings with one triple are ambiguous and
-//! neither is offered.
-
 use std::cmp::Ordering;
 
 use super::PackageListing;
 use crate::package::BoardFamily;
 
-/// A release version as the vendors write it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReleaseVersion {
     pub triple: (u32, u32, u32),
-    /// The build commit, 7 to 40 hex digits, when the string carries one.
     pub build: Option<String>,
 }
 
 impl ReleaseVersion {
-    /// `v?MAJOR.MINOR.PATCH`, then optionally `.` or `-` and a hex commit. Nothing else.
     pub fn parse(text: &str) -> Option<Self> {
         let text = text.trim();
         let text = text.strip_prefix('v').unwrap_or(text);
@@ -49,8 +38,6 @@ impl ReleaseVersion {
         })
     }
 
-    /// The same release: one triple, and one commit when both name one. A short commit matches
-    /// the longer one it begins.
     pub fn same_release(&self, other: &Self) -> bool {
         self.triple == other.triple
             && match (&self.build, &other.build) {
@@ -60,7 +47,6 @@ impl ReleaseVersion {
     }
 }
 
-/// The listings for one firmware publisher and board, with their parsed versions.
 fn candidates<'a>(
     listings: &'a [PackageListing],
     publisher: &str,
@@ -76,16 +62,12 @@ fn candidates<'a>(
         .collect()
 }
 
-/// Why no single newest release can be named.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NewestError {
-    /// A listing's version is not one the ordering understands.
     Unordered { package_id: String, version: String },
-    /// Two listings share the newest triple.
     Ambiguous { package_ids: Vec<String> },
 }
 
-/// The newest listed release for `publisher` on `board`, if any is listed.
 pub fn newest<'a>(
     listings: &'a [PackageListing],
     publisher: &str,
@@ -115,21 +97,16 @@ pub fn newest<'a>(
     }
 }
 
-/// Where a radio's running firmware stands against the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Standing<'a> {
-    /// It runs a listed release; `newer` is the newest listed release when that is newer.
     Listed {
         current: &'a PackageListing,
         newer: Option<&'a PackageListing>,
     },
-    /// It reports a version the list does not have. Nothing is offered automatically.
     NotListed { reported: String },
-    /// The version or the board is not known, or the list cannot be ordered.
     Unknown { reason: String },
 }
 
-/// Compare a reported version with the listings for `publisher` on `board`.
 pub fn standing<'a>(
     listings: &'a [PackageListing],
     publisher: &str,

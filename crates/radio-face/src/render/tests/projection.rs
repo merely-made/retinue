@@ -1,5 +1,3 @@
-//! The text projection replays the same drawing calls as the pixels.
-
 use embedded_graphics::{
     mono_font::{MonoFont, MonoTextStyleBuilder},
     pixelcolor::Rgb888,
@@ -16,7 +14,6 @@ use crate::render::labels::menu_items;
 use crate::render::{Painter, Surface, TextRole, paint, render};
 use crate::status::{Fault, HostSnapshot, Text};
 
-/// Every drawing call, kept so a screen can be replayed without `Pixels`.
 enum Op {
     Clear(Rgb888),
     Text {
@@ -73,7 +70,6 @@ impl Painter for Recorder {
     }
 }
 
-/// Boot, every page, every menu position, verify, fault and display off.
 fn every_screen(host: Option<&HostSnapshot>) -> Vec<Screen> {
     let mut screens = vec![Screen::Boot];
     for page in [
@@ -98,9 +94,6 @@ fn every_screen(host: Option<&HostSnapshot>) -> Vec<Screen> {
     screens
 }
 
-/// The projection's strings, drawn where the renderer draws its text,
-/// reproduce the rendered frame exactly. A drawn run the projection lacks,
-/// a row it adds, or a string that differs from the drawn one fails.
 #[test]
 fn text_rows_are_what_the_pixels_show() {
     let (local, host) = fixture();
@@ -177,7 +170,6 @@ fn text_rows_are_what_the_pixels_show() {
             }
         }
     }
-    // 2 surfaces x (17 + 16 + 17) screens.
     assert_eq!(checked, 100);
 }
 

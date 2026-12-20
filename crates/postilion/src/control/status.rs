@@ -1,10 +1,3 @@
-//! Normal-runtime, diagnostic-only control-status transport.
-//!
-//! This is deliberately separate from the physical first-owner carrier. It
-//! sends only a bounded KISS request to an already-running modem and returns
-//! public evidence marked `diagnostic-only`; it has no signer, claim flow, or
-//! durable-write capability.
-
 use std::io;
 use std::path::Path;
 use std::time::Duration;
@@ -16,7 +9,6 @@ use seneschal::control::{
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-/// Literal USB Serial/JTAG settings for one ordinary-runtime status read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UsbControlStatusConfig {
     pub baud_rate: u32,
@@ -42,8 +34,6 @@ impl UsbControlStatusConfig {
     }
 }
 
-/// Status-carrier failure. None of these outcomes authenticate a board or a
-/// host: this carrier transports only public diagnostic evidence.
 #[derive(Debug, thiserror::Error)]
 pub enum UsbControlStatusError {
     #[error("control-status USB I/O failed: {0}")]
@@ -69,8 +59,6 @@ fn validate_response_nonce(
     }
 }
 
-/// Consumer-side refusal to promote a public diagnostic to an authenticated
-/// status or to accept it for a different expected node.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ControlStatusValidationError {
     #[error("control-status authority was not diagnostic-only")]
@@ -85,7 +73,6 @@ pub enum ControlStatusValidationError {
     BootFact,
 }
 
-/// Validates only the public evidence a bench needs before displaying it.
 pub fn validate_diagnostic_status(
     status: ControlStatusV1,
     expected_node: NodeId,
@@ -115,8 +102,6 @@ pub fn validate_diagnostic_status(
     Ok(status)
 }
 
-/// Reusable, raw serial diagnostic carrier. It holds neither a signer nor an
-/// identity and never touches the first-owner USB session.
 pub struct UsbControlStatusTransport<T> {
     io: T,
     config: UsbControlStatusConfig,
@@ -124,8 +109,6 @@ pub struct UsbControlStatusTransport<T> {
 }
 
 impl UsbControlStatusTransport<serial2_tokio::SerialPort> {
-    /// Opens one explicit ordinary-runtime serial path with both native USB
-    /// control lines deasserted.
     pub fn open(
         path: impl AsRef<Path>,
         config: UsbControlStatusConfig,
@@ -158,9 +141,6 @@ impl<T> UsbControlStatusTransport<T>
 where
     T: AsyncRead + AsyncWrite + Unpin,
 {
-    /// Requests one status snapshot. Reads are deliberately deframed byte by
-    /// byte across arbitrary USB chunks; unrelated plain modem events and
-    /// foreign KISS frames are ignored until the tagged exact response arrives.
     pub async fn read(&mut self) -> Result<ControlStatusV1, UsbControlStatusError> {
         let mut nonce = [0; CONTROL_STATUS_NONCE_LEN];
         getrandom::fill(&mut nonce)

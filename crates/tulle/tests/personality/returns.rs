@@ -1,5 +1,3 @@
-//! Normal, finished, and cancelled returns home.
-
 use tulle::personality::{
     Acknowledgement, ControllerError, ControllerEvent, ControllerState, CoverageEvidence,
     CoveragePolicy, InterruptionPolicy, PauseOutcome, ReturnReason, StopCapability,

@@ -1,7 +1,3 @@
-# Package template (protocol_parity D4). Not a manifest: Linkboy refuses it.
-# The staging step (apps/signalman-desktop/tools/stage-firmware.ps1) builds the image and
-# writes the full manifest, heltec-v4-current.toml, beside it with version, source_revision,
-# write_ranges, the payload's byte_length, sha256 and write_bytes, and the build= check.
 template = 1
 schema = 2
 package_id = "retinue.heltec-v4"

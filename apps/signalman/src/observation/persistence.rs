@@ -1,5 +1,3 @@
-//! Bounded, versioned storage for immutable observation captures.
-
 use super::{
     Admission, AdmissionError, BUNDLE_VERSION, BundleEntry, CarrierKind, ObservationBundle,
     ProfileEntry,
@@ -250,8 +248,6 @@ pub fn encode(
     Ok(serde_json::to_vec_pretty(&disk)?)
 }
 
-/// Apply retention once and return the exact envelope used for projection,
-/// persistence, and later export.
 pub fn retained_capture(
     bundle: &ObservationBundle,
     now_unix_ms: u64,

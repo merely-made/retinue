@@ -1,27 +1,11 @@
-//! The fixture corpus, replayed through a node, with the bytes it must produce.
-//!
-//! Gate N3's done condition: `ingest` and `poll` replayed against the desktop fixture corpus
-//! produce identical Actions on the board and on the desk. This file is the desk half and the
-//! definition of "identical" — the exact bytes, committed. The board half is a hardware
-//! receipt driving the same fixtures through `replay` over the host link and comparing what
-//! comes back to these strings.
-//!
-//! Every fixture here was captured from the RNS 1.3.8 reference implementation, so a passing
-//! comparison says the board agrees with the desktop about packets a real Reticulum emitted,
-//! not about packets this workspace invented.
-
 use radio_hand::replay::{encode_actions, encode_nothing, replay_node, to_hex};
 use retinue::announce::{AnnounceBlob, RAND_HASH_LEN};
 use retinue::packet::Packet;
 
-/// The clock every replay runs at. Fixed, so neither side depends on when it ran.
 const NOW: u64 = 1_000;
 
-/// The interface a replayed packet arrives on. The radio, as the board numbers it.
 const IFACE: u32 = 0;
 
-/// Entropy for a replayed `poll`. Caller-supplied by the protocol's own design, which is
-/// exactly what makes an announce reproducible.
 const SEED: [u8; RAND_HASH_LEN] = [0xA5; RAND_HASH_LEN];
 
 fn fixture(name: &str) -> Vec<u8> {
@@ -35,23 +19,15 @@ fn hex(bytes: &[u8]) -> String {
     String::from_utf8(out[..written].to_vec()).unwrap()
 }
 
-/// Ingest one fixture into a fresh node and return the encoded actions as hex.
 fn ingest(name: &str) -> String {
     let raw = fixture(name);
     let mut node = replay_node::<32, 8, 4>();
     let Ok(packet) = Packet::decode(&raw) else {
-        // A fixture that is not even a packet still has an answer: no actions. The board
-        // reaches the same place by a different route, refusing it before ingest.
         return hex(&encode_nothing());
     };
     hex(&encode_actions(&node.ingest(IFACE, &packet, NOW)))
 }
 
-/// Every fixture the corpus offers as a raw packet, and the actions it must produce.
-///
-/// The invalid announces all produce an empty set, which is the point of including them: a
-/// board that accepted one would differ from the desktop in the direction that matters.
-/// A set with no actions. Named rather than spelled out, so it reads as a decision.
 const NOTHING: &str = "01000000";
 
 const CORPUS: &[(&str, &str)] = &[
@@ -88,10 +64,6 @@ fn the_corpus_produces_the_committed_actions() {
     }
 }
 
-/// A first `poll` announces, and the announce it builds is reproducible from a fixed seed.
-///
-/// This is the half of the done condition `ingest` cannot cover: the board's own decision to
-/// speak, rather than its reaction to something it heard.
 #[test]
 fn a_first_poll_announces_reproducibly() {
     let mut node = replay_node::<32, 8, 4>();
@@ -108,9 +80,6 @@ const POLL_ANNOUNCE: &str = concat!(
     "057178a6fd6c8900",
 );
 
-/// Printed rather than asserted, so a hardware receipt has the exact lines to send.
-///
-/// Run with `cargo test -p radio-hand --features replay --test replay_corpus -- --nocapture`.
 #[test]
 fn print_the_board_script() {
     for (name, expected) in CORPUS {

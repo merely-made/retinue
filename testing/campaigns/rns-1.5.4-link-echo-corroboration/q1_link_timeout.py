@@ -1,13 +1,3 @@
-"""Q1: how long does a stock RNS 1.5.4 initiator wait for an unanswered link request?
-
-Chain:  A(initiator) -> proxy P -> R1 -> ... -> Rn -> B(responder)
-All RNS instances are separate processes on localhost TCP; relays have transport
-enabled. B's destination refuses links (public `accepts_links(False)`), so the
-request is carried end to end and never proved. P records every frame A sends and
-receives, so retries and any proof are visible on the wire.
-
-Usage: python q1_link_timeout.py [--reps N] [--quick]
-"""
 from __future__ import annotations
 import argparse, json, time
 from harness import DEFAULT_OUTPUT_ROOT, Run, decode, free_port, prepare_output
@@ -28,7 +18,7 @@ def build(run, relays, accept_links, bitrate=None):
     P = run.proxy("P_A", nxt)
     A = run.node("A", {"transport": False,
                        "interfaces": [{"type": "client", "port": P.port, "bitrate": bitrate}]})
-    time.sleep(3)  # let TCP interfaces come up
+    time.sleep(3)
     B.cmd(cmd="dest", name="resp", accept_links=accept_links)
     dest = B.wait("dest")["hash"]
     B.cmd(cmd="announce", name="resp")
@@ -64,12 +54,10 @@ def unanswered(tag, relays, output, bitrate=None):
 
 
 def answered_controls(tag, relays, output):
-    """Positive control and the two established-then-closed outcomes."""
     run = Run(tag, output)
     out = {"case": tag, "relays": relays}
     try:
         A, B, rel, P, dest, path = build(run, relays, accept_links=True)
-        # (a) establishes, then responder closes the link
         A.cmd(cmd="link", dest=dest, name="resp")
         req = A.wait("link_request", timeout=10)
         est = A.wait("link_established", timeout=req["establishment_timeout"] + 5)
@@ -79,7 +67,6 @@ def answered_controls(tag, relays, output):
         c = A.wait("link_closed", timeout=20)
         out["remote_close"] = {"teardown_reason": c["teardown_reason"], "status": c["status"],
                                "activated_at_set": c["activated_at"] is not None}
-        # (b) establishes, then responder vanishes silently -> stale timeout
         t_mark = time.time()
         A.cmd(cmd="link", dest=dest, name="resp")
         req2 = A.wait("link_request", timeout=10, pred=lambda e: e["t"] >= t_mark)
@@ -112,9 +99,6 @@ def main():
         for n in relay_counts:
             r = unanswered(f"q1_unanswered_r{n}_rep{rep}", n, output); print(json.dumps(r), flush=True); results.append(r)
     if not a.quick:
-        # 62500 bps is the lowest configured bitrate RNS 1.5.4 accepts on a TCP
-        # interface: below it optimise_mtu() leaves HW_MTU None and every inbound
-        # frame raises (observed with 1000 bps; see README).
         for n in (0, 2):
             r = unanswered(f"q1_unanswered_r{n}_bitrate62500", n, output, bitrate=62500); print(json.dumps(r), flush=True); results.append(r)
         for n in (1, 3):

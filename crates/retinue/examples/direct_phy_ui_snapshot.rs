@@ -1,8 +1,3 @@
-//! Headed injector for the optional direct-PHY on-device host projection.
-//!
-//! The fixture proves U3 framing, policy, and expiry. It deliberately does not
-//! claim real Retinue delivery or propagation; those belong to U4.
-
 use std::time::Duration;
 
 use radio_face::{

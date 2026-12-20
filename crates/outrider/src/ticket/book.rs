@@ -1,5 +1,3 @@
-//! The ticket policy: what a peer has issued, learned and delivered, as caller-persisted state.
-
 use std::collections::BTreeMap;
 use std::io::Cursor;
 
@@ -15,15 +13,6 @@ use crate::codec::{CodecError, DecodedLxmf, LxmfPayload, prepare};
 
 const SNAPSHOT_VERSION: u64 = 1;
 
-/// Tickets by peer `lxmf.delivery` destination, with the clock always supplied by the caller.
-///
-/// - **Outbound**: the ticket each peer gave us, used in place of proof of work on what we
-///   send it.
-/// - **Inbound**: the tickets we gave each peer, which validate the stamps on what it sends.
-/// - **Issued**: when a message carrying our ticket last reached each peer, which limits
-///   issuance to one per [`TICKET_INTERVAL`].
-///
-/// Persist [`Self::encode_snapshot`] after changes and [`Self::restore`] it on start.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TicketBook {
     pub(super) outbound: BTreeMap<AddressHash, Ticket>,
@@ -36,9 +25,6 @@ impl TicketBook {
         Self::default()
     }
 
-    /// A ticket to include in a message to `destination`, or `None` when one was delivered
-    /// there within the last interval. An issued ticket with more than [`TICKET_RENEW`] left
-    /// is reused; otherwise `fresh`, which must be random, becomes a new one.
     pub fn issue(
         &mut self,
         destination: AddressHash,
@@ -64,8 +50,6 @@ impl TicketBook {
         Some(ticket)
     }
 
-    /// [`Self::issue`] a ticket into `payload`'s fields. Do this before stamping: the field
-    /// is part of the message id.
     pub fn include(
         &mut self,
         payload: &mut LxmfPayload,
@@ -78,18 +62,10 @@ impl TicketBook {
         Some(ticket)
     }
 
-    /// Record that a message carrying our ticket was delivered to `destination`.
     pub fn delivered(&mut self, destination: AddressHash, now: f64) {
         self.issued.insert(destination, now);
     }
 
-    /// Learn the ticket a received message carries, if it is unexpired and the message's
-    /// signature verifies against `source`. The check is made here, so a message delivered
-    /// unverified can never plant a ticket.
-    ///
-    /// Stock learns before it checks the stamp (`LXMRouter.py` 1917-1933), so a message
-    /// dropped for a bad stamp still plants its ticket. Here the lanes refuse such a message
-    /// before the host holds it, so its ticket is never learned.
     pub fn learn(&mut self, message: &DecodedLxmf, source: &Identity, now: f64) -> Option<Ticket> {
         let ticket = ticket_field(&message.payload.fields).filter(|t| t.is_valid_at(now))?;
         let address = delivery_destination(source);
@@ -102,7 +78,6 @@ impl TicketBook {
         Some(ticket)
     }
 
-    /// The unexpired ticket `destination` gave us.
     pub fn outbound(&self, destination: &AddressHash, now: f64) -> Option<Ticket> {
         self.outbound
             .get(destination)
@@ -110,8 +85,6 @@ impl TicketBook {
             .copied()
     }
 
-    /// Stamp `payload` with the ticket `destination` gave us, in place of proof of work.
-    /// Returns whether a ticket was held. Include any ticket of our own first.
     pub fn stamp(
         &self,
         payload: &mut LxmfPayload,
@@ -129,7 +102,6 @@ impl TicketBook {
         Ok(true)
     }
 
-    /// The unexpired tickets we gave `source`, which its stamps may be made with.
     pub fn inbound(&self, source: &AddressHash, now: f64) -> Vec<[u8; TICKET_LEN]> {
         self.inbound
             .get(source)
@@ -140,8 +112,6 @@ impl TicketBook {
             .collect()
     }
 
-    /// Drop expired outbound tickets, inbound tickets past their grace, and delivery
-    /// times old enough to no longer hold issuance back.
     pub fn clean(&mut self, now: f64) {
         self.outbound.retain(|_, t| t.is_valid_at(now));
         self.inbound.retain(|_, issued| {
@@ -151,7 +121,6 @@ impl TicketBook {
         self.issued.retain(|_, at| now - *at < TICKET_INTERVAL);
     }
 
-    /// `[version, outbound, inbound, issued]`, each a list of `[destination, ...]` rows.
     pub fn encode_snapshot(&self) -> Result<Vec<u8>, TicketBookError> {
         let row = |destination: &AddressHash, ticket: &Ticket| {
             Value::Array(vec![
@@ -253,7 +222,6 @@ fn address(value: &Value) -> Result<AddressHash, TicketBookError> {
     }
 }
 
-/// The ticket in a decoded field map, if one is there and well formed.
 pub fn ticket_field(fields: &Value) -> Option<Ticket> {
     let Value::Map(entries) = fields else {
         return None;
@@ -274,8 +242,6 @@ pub fn ticket_field(fields: &Value) -> Option<Ticket> {
     })
 }
 
-/// Set the ticket in a field map, in place if one is there. A non-map is left alone, for
-/// `prepare` to refuse.
 pub fn set_ticket_field(fields: &mut Value, ticket: &Ticket) {
     let Value::Map(entries) = fields else {
         return;

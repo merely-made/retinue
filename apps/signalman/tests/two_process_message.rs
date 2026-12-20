@@ -108,8 +108,6 @@ async fn receiver(dir: &Path) {
         &text,
     );
     progress(dir, "receiver", "complete");
-    // The receiver has its application receipt, while the sender still needs
-    // Retinue's final link acknowledgement before its handoff future returns.
     tokio::time::sleep(Duration::from_millis(750)).await;
     announcements.abort();
 }

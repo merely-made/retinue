@@ -1,13 +1,3 @@
-//! Path requests (`Transport.py` 1838-1884, 3279-3325, 3418-3600): answered for our own
-//! destinations; as a transport, answered from the announce behind a live route, or searched
-//! for on the requester's behalf, the matching announce passed back the moment it arrives
-//! (2430-2455). Per-interface rate control is in [`rates`].
-//!
-//! A transport is a node with [`RoutingPolicy::forward_announces`] set, the relay role: what
-//! RNS calls `transport_enabled()`.
-//!
-//! [`RoutingPolicy::forward_announces`]: super::RoutingPolicy::forward_announces
-
 mod rates;
 
 use alloc::vec::Vec;
@@ -29,42 +19,29 @@ use super::queue::TrafficClass;
 use super::shared::Shared;
 use rates::PrRates;
 
-/// Wait before answering from the cache, so a closer node may answer first
-/// (`PATH_REQUEST_GRACE`).
 const ANSWER_GRACE: Duration = Duration::from_millis(400);
-/// More wait when answering on a roaming interface (`PATH_REQUEST_RG`).
 const ROAMING_GRACE: Duration = Duration::from_millis(1_500);
-/// The least time a search waits for its announce (`PATH_REQUEST_TIMEOUT`).
 const SEARCH_TIMEOUT: Duration = Duration::from_secs(15);
-/// Added to the slowest interface's MTU round trip (`DEFAULT_PER_HOP_TIMEOUT`).
 const PER_HOP_TIMEOUT: Duration = Duration::from_secs(6);
-/// Searches, and in-flight requests, held at once. RNS's tables are unbounded; past this a new
-/// search is not started.
 const WAITING_CAPACITY: usize = 1_024;
 
-/// Requesters waiting for one destination's announce (`discovery_path_requests`).
 #[derive(Debug)]
 struct Waiting {
     requesters: Vec<InterfaceId>,
     expires: Instant,
-    /// A search went out; an entry only batched from in-flight requests has not.
     engaged: bool,
 }
 
 #[derive(Debug, Default)]
 struct State {
-    /// Requests being handled, by target, so a second copy joins the first (1862-1884).
     inflight: HashMap<AddressHash, Instant>,
     waiting: HashMap<AddressHash, Waiting>,
     rates: HashMap<InterfaceId, PrRates>,
 }
 
-/// Path-discovery state: searches, request rates and the announce cache.
 #[derive(Debug, Default)]
 pub(super) struct Discovery {
     state: Mutex<State>,
-    /// The verified announce behind each route, which a transport answers with (RNS caches it
-    /// by packet hash, 2456). Bounded with the path table and dropped with its route.
     pub(super) announces: Mutex<HashMap<AddressHash, Packet>>,
 }
 
@@ -79,7 +56,6 @@ impl State {
         self.rates.entry(iface).or_insert_with(|| PrRates::new(now))
     }
 
-    /// Add `iface` to the requesters for `target`, opening an entry if there is room.
     fn wait_on(&mut self, target: AddressHash, iface: InterfaceId, expires: Instant) -> bool {
         let full = self.waiting.len() >= WAITING_CAPACITY;
         let Some(waiting) = (match self.waiting.get_mut(&target) {
@@ -99,8 +75,6 @@ impl State {
         true
     }
 
-    /// Whether a request for `target` joins one in flight. A limited one is dropped rather than
-    /// joined; otherwise the first is recorded as in flight (1862-1884).
     fn batch(
         &mut self,
         target: AddressHash,
@@ -122,7 +96,6 @@ impl State {
     }
 }
 
-/// An attached interface, as a search sees it.
 struct Seen {
     id: InterfaceId,
     mode: InterfaceMode,
@@ -141,8 +114,6 @@ fn interfaces(shared: &Shared) -> Vec<Seen> {
         .collect()
 }
 
-/// How long a search waits: an MTU round trip on the slowest online interface plus a hop's
-/// allowance, and never under [`SEARCH_TIMEOUT`] (`Transport.py` 3205-3208, 3557).
 fn search_timeout(shared: &Shared, ifaces: &[Seen]) -> Duration {
     let slowest = ifaces
         .iter()
@@ -157,8 +128,6 @@ fn search_timeout(shared: &Shared, ifaces: &[Seen]) -> Duration {
     SEARCH_TIMEOUT.max(round_trip)
 }
 
-/// `announce` as this transport passes it to one requester: a path response at `hops`,
-/// addressed through us (`Transport.py` 2438-2453, 3486-3519).
 fn path_response_copy(shared: &Shared, mut announce: Packet, hops: u8) -> Packet {
     announce.header_type = HeaderType::Type2;
     announce.propagation = Propagation::Transport;
@@ -168,10 +137,6 @@ fn path_response_copy(shared: &Shared, mut announce: Packet, hops: u8) -> Packet
     announce
 }
 
-/// Answer or search for a path request heard on `iface`. A tagless or repeated target and tag
-/// is dropped (1838-1856); every other is counted toward the interface's burst (1858), whose
-/// state the inbound queue reads to lane its next requests. `ingress_limited` (that lane)
-/// or a burst forbids a search (3542-3547).
 pub(super) fn handle_path_request(
     shared: &Arc<Shared>,
     iface: InterfaceId,
@@ -208,7 +173,6 @@ pub(super) fn handle_path_request(
         let rates = state.rates(iface, now);
         rates.received(now);
         let burst = rates.ingress_limited(now, &policy.path_requests, &ingress);
-        // Batching is a transport's: an ordinary node answers only for itself.
         let limited = ingress_limited || burst;
         (
             burst,
@@ -226,7 +190,6 @@ pub(super) fn handle_path_request(
         shared.send_on_class(iface, response, TrafficClass::Control);
         true
     } else if transport && let Some(route) = shared.live_route(target) {
-        // Any route counts as answered, even one with no cached announce (3462-3466).
         let cached = shared
             .discovery
             .announces
@@ -262,9 +225,6 @@ pub(super) fn handle_path_request(
     }
 }
 
-/// Queue a path response from the cache, unless the route leads back where the request came
-/// from: learned on this same roaming interface (3468-3471), or through the requester
-/// (3476-3484). It waits a grace for closer nodes, longer on a roaming interface (3496-3506).
 fn answer_from_cache(
     shared: &Shared,
     iface: InterfaceId,
@@ -284,7 +244,6 @@ fn answer_from_cache(
         } else {
             Duration::ZERO
         };
-    // RNS's hop count includes the hop that brought the announce to us.
     let response = path_response_copy(shared, announce, route.hops.saturating_add(1));
     if shared.schedule_path_response(iface, response, delay) {
         shared
@@ -294,7 +253,6 @@ fn answer_from_cache(
     }
 }
 
-/// A recursive search for an unknown destination (3528-3583).
 struct Search<'a> {
     iface: InterfaceId,
     request: &'a PathRequest,
@@ -304,9 +262,6 @@ struct Search<'a> {
 }
 
 impl Search<'_> {
-    /// Search on every other online interface the requesting one's mode allows (all of them
-    /// for `recursive`; BOUNDARY reaches only BOUNDARY and GATEWAY, 3426-3433), once per
-    /// destination at a time, with the requester's tag and our transport id.
     fn run(&self, shared: &Shared, ifaces: &[Seen], rates: &PathRequestPolicy) {
         let mode = shared.interface_mode(self.iface);
         let Some(modes) = (if rates.recursive {
@@ -354,9 +309,6 @@ impl Search<'_> {
     }
 }
 
-/// Send a path request on one interface, counting it toward its egress rate. A recursive one
-/// is withheld while egress control is active (`Interface.py` 241-250) or the interface's
-/// announce budget is spent (`Transport.py` 3286-3318).
 fn send_path_request(
     shared: &Shared,
     iface: InterfaceId,
@@ -400,8 +352,6 @@ fn send_path_request(
     queued
 }
 
-/// Ask every interface for `target`'s path; a transport names itself (`Transport.py`
-/// 3279-3325).
 pub(super) fn broadcast_path_request(shared: &Arc<Shared>, target: AddressHash, tag: &[u8]) {
     if super::network_stamps::request_stamped_path(shared, target, tag) {
         return;
@@ -420,8 +370,6 @@ pub(super) fn broadcast_path_packet(shared: &Shared, packet: &Packet) {
 }
 
 impl Discovery {
-    /// Whether a search waits for `destination`, which exempts its announce from ingress holds
-    /// (`Transport.py` 1815-1821).
     pub(super) fn awaits(&self, destination: AddressHash) -> bool {
         let now = Instant::now();
         self.state
@@ -432,16 +380,11 @@ impl Discovery {
             .is_some_and(|waiting| now < waiting.expires)
     }
 
-    /// Drop the cached announce of a route that is gone.
     pub(super) fn forget(&self, destination: AddressHash) {
         self.announces.lock().unwrap().remove(&destination);
     }
 }
 
-/// A route to `announce`'s destination was learned from it: cache it, and pass it at once to
-/// every interface still waiting for it, as a path response (`Transport.py` 2430-2455,
-/// 2479-2481). Routes evicted from the table drop their entry as they go; one removed some
-/// other way is swept here once the cache outgrows the table.
 pub(super) fn announce_learned(shared: &Shared, announce: &Packet) {
     let destination = announce.destination;
     let over = {

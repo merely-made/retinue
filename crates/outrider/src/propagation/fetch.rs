@@ -1,5 +1,3 @@
-//! The client side of a propagation fetch (`LXMRouter.py` 1571-1651).
-
 use crate::stamp::StampCost;
 use retinue::endpoint::{Endpoint, PeerAnnounce, ResourceTransferConfig};
 use retinue::hash::{AddressHash, NameHash, full_hash};
@@ -16,16 +14,11 @@ use crate::codec::{DEFAULT_MAX_MESSAGE_BYTES, DecodedLxmf};
 use crate::inbound::{Verification, check_stamp, verify};
 use crate::ticket::StampOutcome;
 
-/// How much one fetch asks for and what it leaves on the node.
 #[derive(Clone, Debug)]
 pub struct FetchPolicy {
-    /// Most new messages requested; `usize::MAX` asks for all (`PR_ALL_MESSAGES`).
     pub max_messages: usize,
-    /// The per-transfer budget sent to the node, in KB of 1000 bytes.
     pub transfer_limit_kb: u64,
-    /// Leave messages on the node: report no held ids and send no final acknowledgement.
     pub retain_on_node: bool,
-    /// The local delivery stamp cost to enforce, as for direct delivery.
     pub stamp_cost: Option<StampCost>,
     pub max_entry_bytes: usize,
     pub max_message_bytes: usize,
@@ -51,39 +44,28 @@ pub struct FetchedPropagation {
     pub transient_id: [u8; 32],
     pub entry: PropagationMessage,
     pub message: DecodedLxmf,
-    /// [`Verification::Verified`] or [`Verification::SourceUnknown`], as for direct delivery;
-    /// a path request for an unknown source has been sent.
     pub verification: Verification,
-    /// The source's identity once it verified.
     pub source_identity: Option<Identity>,
-    /// What the delivery stamp was worth, when [`FetchPolicy::stamp_cost`] asks for one.
     pub stamp: Option<StampOutcome>,
-    /// The local ratchet that decrypted the message, `None` for the identity key.
     pub ratchet_id: Option<NameHash>,
 }
 
-/// A received entry that could not be accepted. It is still acknowledged, as stock does,
-/// so it cannot occupy the node's queue forever.
 #[derive(Debug)]
 pub struct RejectedPropagation {
     pub transient_id: [u8; 32],
     pub error: PropagationError,
 }
 
-/// The final `[nil, haves]` request that deletes received messages from the node.
 #[derive(Debug)]
 pub enum Acknowledgement {
-    /// Nothing was received, or the policy retains messages on the node.
     NotSent,
     Confirmed,
-    /// The messages were received, but the node may serve them again.
     Failed(PropagationError),
 }
 
 #[derive(Debug)]
 pub struct PropagationFetchReceipt {
     pub offered: Vec<[u8; 32]>,
-    /// Offered ids already held locally, reported to the node for deletion.
     pub haves: Vec<[u8; 32]>,
     pub wants: Vec<[u8; 32]>,
     pub messages: Vec<FetchedPropagation>,
@@ -91,12 +73,6 @@ pub struct PropagationFetchReceipt {
     pub acknowledgement: Acknowledgement,
 }
 
-/// Fetch messages for this endpoint's registered `lxmf.delivery` destination, refused
-/// before anything is requested when it is not registered.
-///
-/// The node lists what it holds; offered ids that `held` reports are returned as haves, and
-/// up to `max_messages` others are requested. Each received entry is opened on its own, and
-/// all received entries are then acknowledged.
 pub async fn fetch(
     endpoint: &Endpoint,
     node: &PeerAnnounce,
@@ -111,7 +87,6 @@ pub async fn fetch(
     if !request_time.is_finite() {
         return Err(PropagationError::InvalidTransferTime);
     }
-    // Without it every entry would fail to open and still be acknowledged, so lost.
     if !endpoint.is_registered(&delivery_name()) {
         return Err(PropagationError::DeliveryNotRegistered);
     }
@@ -212,16 +187,11 @@ fn open(
     })
 }
 
-/// Whether a message carries a delivery stamp worth `cost` on its message id
-/// (`LXMRouter.py` 1930-1946).
 pub fn delivery_stamp_valid(message: &DecodedLxmf, cost: StampCost) -> bool {
     check_stamp(message, Some(cost), &[]).is_ok()
 }
 
 impl PropagationMessage {
-    /// Open this message with `endpoint`'s registered `lxmf.delivery` destination: its
-    /// retained ratchets first, then its identity key unless ratchets are enforced
-    /// (`LXMRouter.py` 2558-2576). Returns the ratchet that opened it.
     pub fn decrypt_for(
         &self,
         endpoint: &Endpoint,

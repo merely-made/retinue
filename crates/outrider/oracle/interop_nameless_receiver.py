@@ -1,11 +1,3 @@
-"""Outrider sends to a stock receiver that announces a stamp cost but no name.
-
-Stock registers the destination with display_name=None and stamp_cost=8 and announces it
-through its router, so the app data is [nil, 8, [0]]. Outrider must read the cost from that
-announce and stamp to it. The acceptance result is the stock router's own verdict: the
-message delivered with a valid, checked stamp under enforce_stamps.
-"""
-
 from __future__ import annotations
 
 import atexit

@@ -1,14 +1,3 @@
-"""Compare two black-box config captures without a protocol schema.
-
-The comparison indexes frames by their observed top-level field number and
-occurrence, recursively descends length-delimited values that are themselves
-well-formed protobuf messages, and prints only changed leaves. Printable byte
-runs are shown as strings, which makes a controlled name change visible without
-assigning meanings to any field in advance.
-
-Usage: python compare_config.py before.json after.json [top_field]
-"""
-
 import json
 import sys
 from collections import defaultdict

@@ -1,9 +1,3 @@
-"""Run existing delivery and propagation exchanges at integer and fractional costs.
-
-All assertions stay in the existing mixed-runtime drivers. This runner only selects
-their public cost parameters and already built debug/release example executables.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -13,16 +7,22 @@ from pathlib import Path
 import subprocess
 import sys
 
+CLI_DESCRIPTION = """Run existing delivery and propagation exchanges at integer and fractional costs.
+
+All assertions stay in the existing mixed-runtime drivers. This runner only selects
+their public cost parameters and already built debug/release example executables.
+"""
+
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "retinue" / "oracle"))
-from stock_rules import gate_env  # noqa: E402
+from stock_rules import gate_env
 GATES = ("interop_direct_receive.py", "interop_direct_send.py",
          "interop_propagation_server.py", "interop_propagation_float_limits.py")
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("--target", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()

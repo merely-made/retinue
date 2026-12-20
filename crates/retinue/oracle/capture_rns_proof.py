@@ -1,20 +1,3 @@
-"""Capture RNS 1.3.8's link-data PROOF authoritatively: make RNS prove a packet WE send,
-and read the proof it emits — no guessing at the format.
-
-Black-box: we run RNS and observe it. We hand-drive the link as initiator (fixed ephemeral
-seed), then send RNS a proof-requesting Channel packet (context 14, a sealed envelope RNS's
-channel expects). RNS's link proves the packet and sends a PROOF back. We capture that PROOF
-frame and decode it: the destination field, the payload length (64 => implicit / 96 =>
-explicit), and — the load-bearing unknown — WHICH key signs it. We validate the 64-byte
-signature against every candidate public key we hold (RNS's identity Ed25519, and our own
-link-ephemeral Ed25519) over every candidate message (full hash, truncated hash, packet
-bytes). Whatever validates is the wire truth.
-
-Writes ../tests/fixtures/rns_link_proof.json.
-
-    ./.venv/Scripts/python.exe -u capture_rns_proof.py
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -99,8 +82,6 @@ def token_encrypt(sk, ek, pt, iv):
 
 
 def packet_hash(f: bytes) -> bytes:
-    """retinue's verified hash of a header-type-1 wire packet: SHA256((flags&0x0f) ||
-    destination(16) || context(1) || payload). Returns the full 32-byte digest."""
     return hashlib.sha256(bytes([f[0] & 0x0F]) + f[2:18] + f[18:19] + f[19:]).digest()
 
 
@@ -127,13 +108,10 @@ def main() -> int:
     )
     RNS.Reticulum(configdir=str(cfg))
     identity = RNS.Identity.from_bytes(SEED)
-    # RNS identity public key = X25519 pub (32) || Ed25519 pub (32); the signing half last.
     rns_pub = identity.get_public_key()
     rns_ed_pub = rns_pub[32:64]
 
     def on_link(link):
-        # Register the message type so RNS's channel accepts our envelope; the proof itself
-        # is a link-layer ack, but registering avoids the channel discarding the packet.
         try:
             link.get_channel().register_message_type(ProbeMessage)
         except Exception as ex:
@@ -195,16 +173,14 @@ def main() -> int:
     sock.sendall(frame(bytes([0x0c, 0x00]) + link_id + bytes([0xfe]) + rtt))
     time.sleep(0.5)
 
-    # Send RNS a proof-requesting Channel packet: a sealed envelope under context 14.
-    mark = len(deframe(bytes(rx)))  # frames seen so far, to isolate what arrives after
+    mark = len(deframe(bytes(rx)))
     env = envelope(ProbeMessage.MSGTYPE, 0, b"hi")
     token = token_encrypt(sk, ek, env, bytes([0x66] * 16))
     sent = bytes([0x0c, 0x00]) + link_id + bytes([CTX_CHANNEL]) + token
-    sent_hash = packet_hash(sent)  # what a proof of OUR packet would reference
+    sent_hash = packet_hash(sent)
     sock.sendall(frame(sent))
     print(f"sent channel packet, hash full={sent_hash.hex()} trunc={sent_hash[:16].hex()}")
 
-    # Watch a few seconds for a PROOF-type packet from RNS (header bits == 3).
     time.sleep(4.0)
     proofs = []
     for f in deframe(bytes(rx))[mark:]:
@@ -234,7 +210,6 @@ def main() -> int:
 
     decoded = []
     for p in proofs:
-        # A proof packet: [flags][hops][dest 16][context][payload...]; payload is the proof.
         dest_field = p[2:18].hex() if len(p) >= 18 else ""
         context = p[18] if len(p) >= 19 else None
         payload = p[19:] if len(p) >= 19 else b""
@@ -247,7 +222,6 @@ def main() -> int:
             "context": context,
             "payload_len": len(payload),
         }
-        # Implicit proof = 64-byte signature; explicit = 32-byte hash + 64-byte signature.
         if len(payload) == 64:
             entry["signature_validates_as"] = validate(payload)
         elif len(payload) == 96:

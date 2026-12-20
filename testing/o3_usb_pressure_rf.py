@@ -1,8 +1,3 @@
-"""Run bounded concurrent RF and unread-observation traffic on the O3 bench.
-
-Requires exclusive T114/V4 access. Copies the T114 PHY to V4 runtime settings.
-Host timestamps demonstrate concurrent workload, not device execution latency.
-"""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -12,6 +7,12 @@ import time
 
 import serial
 import o3_usb_bench as bench
+
+CLI_DESCRIPTION = """Run bounded concurrent RF and unread-observation traffic on the O3 bench.
+
+Requires exclusive T114/V4 access. Copies the T114 PHY to V4 runtime settings.
+Host timestamps demonstrate concurrent workload, not device execution latency.
+"""
 
 
 def run(args, report):
@@ -59,7 +60,6 @@ def run(args, report):
                 except serial.SerialTimeoutException:
                     break
             report["pressure_requests"] = count
-            # Keep replies unread while the bounded RF workload finishes.
             report["transmissions"] = radio.result(timeout=35)
             report["unread_finished"] = time.perf_counter()
             end = time.monotonic() + 3
@@ -91,7 +91,7 @@ def run(args, report):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("--t114", default="COM10")
     parser.add_argument("--v4", default="COM6")
     parser.add_argument("--output", type=Path, required=True)

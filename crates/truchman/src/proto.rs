@@ -1,9 +1,3 @@
-//! The sans-io core: commands become validated lines, and bytes from a bridge become reply
-//! lines plus whatever followed them. The `tokio` shell only moves bytes through these.
-//!
-//! Every value written onto a line is checked, so a configured name, key or option can never
-//! smuggle a second command onto it.
-
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -11,29 +5,18 @@ use crate::dest::{Destination, PrivateKey, SIGNATURE_ED25519};
 use crate::reply::Reply;
 use crate::{Error, Result};
 
-/// The longest reply line accepted. A private key with a large certificate is about 1 KiB of
-/// base64; this leaves room for long `MESSAGE` values without letting a bridge grow it.
 pub const MAX_LINE: usize = 16 * 1024;
 
-/// Which destination a session speaks for.
 #[derive(Clone, Debug)]
 pub enum Key {
-    /// A fresh destination the router generates and forgets when the session ends.
     Transient,
-    /// A stored destination, so the session is reachable at the same address every time.
     Persistent(PrivateKey),
 }
 
-/// How a session is created.
 #[derive(Clone, Debug)]
 pub struct SessionOptions {
-    /// The session ID; `None` picks a unique one.
     pub nickname: Option<String>,
-    /// Signature type of a transient destination; ignored for a persistent one.
     pub signature_type: u16,
-    /// I2CP and SAM options, written as `key=value` after the session's own (tunnel lengths,
-    /// `i2cp.leaseSetEncType`, `i2cp.dontPublishLeaseSet`, ...). Empty leaves every one at the
-    /// router's default, as RNS does.
     pub options: Vec<(String, String)>,
 }
 
@@ -47,51 +30,33 @@ impl Default for SessionOptions {
     }
 }
 
-/// One command a client sends.
 #[derive(Clone, Copy, Debug)]
 pub enum Command<'a> {
-    /// `HELLO VERSION MIN=3.1 MAX=3.3`, the first line on every connection.
     Hello,
-    /// `DEST GENERATE`.
     DestGenerate {
-        /// Signature type of the new destination.
         signature_type: u16,
     },
-    /// `NAMING LOOKUP`.
     NamingLookup {
-        /// A host name or `.b32.i2p` name.
         name: &'a str,
     },
-    /// `SESSION CREATE STYLE=STREAM`.
     SessionCreate {
-        /// Session ID.
         id: &'a str,
-        /// The destination to speak for.
         key: &'a Key,
-        /// Signature type and options.
         options: &'a SessionOptions,
     },
-    /// `STREAM CONNECT`, unsilenced.
     StreamConnect {
-        /// Session ID.
         id: &'a str,
-        /// The remote destination.
         to: &'a Destination,
     },
-    /// `STREAM ACCEPT`, unsilenced.
     StreamAccept {
-        /// Session ID.
         id: &'a str,
     },
-    /// The answer to a bridge's `PING`, echoing whatever followed it.
     Pong {
-        /// Text after `PING`, as received.
         rest: &'a str,
     },
 }
 
 impl Command<'_> {
-    /// The command as one line, newline included.
     pub fn line(&self) -> Result<String> {
         let mut line = match *self {
             Self::Hello => "HELLO VERSION MIN=3.1 MAX=3.3".to_string(),
@@ -141,26 +106,20 @@ impl Command<'_> {
     }
 }
 
-/// Bytes from a bridge, split into lines. What follows the last line taken is kept, since
-/// after `STREAM STATUS` (and the peer line of an accept) the connection carries data.
 #[derive(Debug, Default)]
 pub struct LineBuf {
     buf: Vec<u8>,
 }
 
 impl LineBuf {
-    /// An empty buffer.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Append bytes read from the bridge.
     pub fn push(&mut self, bytes: &[u8]) {
         self.buf.extend_from_slice(bytes);
     }
 
-    /// Take the next complete line, without its newline or a trailing carriage return.
-    /// `Ok(None)` means more bytes are needed.
     pub fn pop(&mut self) -> Result<Option<String>> {
         let Some(end) = self.buf.iter().position(|&b| b == b'\n') else {
             return if self.buf.len() > MAX_LINE {
@@ -182,18 +141,15 @@ impl LineBuf {
             .map_err(|e| Error::Protocol(String::from_utf8_lossy(e.as_bytes()).into()))
     }
 
-    /// The bytes after the last line taken.
     pub fn into_rest(self) -> Vec<u8> {
         self.buf
     }
 }
 
-/// Check a reply line: `topic op` with `RESULT=OK`.
 pub fn expect_ok(line: &str, topic: &str, op: &str) -> Result<Reply> {
     Reply::parse(line)?.expect(topic, op, line)?.ok()
 }
 
-/// The private key in a `DEST REPLY`, checked against its `PUB`.
 pub fn dest_reply(line: &str) -> Result<PrivateKey> {
     let reply = Reply::parse(line)?.expect("DEST", "REPLY", line)?;
     let (Some(public), Some(private)) = (reply.get("PUB"), reply.get("PRIV")) else {
@@ -208,7 +164,6 @@ pub fn dest_reply(line: &str) -> Result<PrivateKey> {
     Ok(key)
 }
 
-/// The destination in a successful `NAMING REPLY`.
 pub fn naming_reply(line: &str) -> Result<Destination> {
     let reply = expect_ok(line, "NAMING", "REPLY")?;
     let value = reply
@@ -217,21 +172,17 @@ pub fn naming_reply(line: &str) -> Result<Destination> {
     Destination::from_base64(value)
 }
 
-/// The private key a successful `SESSION STATUS` reports, for a transient session.
 pub fn session_reply(line: &str) -> Result<Option<String>> {
     Ok(expect_ok(line, "SESSION", "STATUS")?
         .get("DESTINATION")
         .map(str::to_string))
 }
 
-/// The peer line an accept delivers before data: the destination, then `FROM_PORT=` and
-/// `TO_PORT=` from SAMv3.2 on.
 pub fn accepted_peer(line: &str) -> Result<Destination> {
     let dest = line.split(' ').next().unwrap_or_default();
     Destination::from_base64(dest).map_err(|_| Error::Protocol(line.to_string()))
 }
 
-/// A process-unique session ID. Not a secret, so std's randomly keyed hasher is enough.
 pub fn nickname() -> String {
     static COUNT: AtomicU64 = AtomicU64::new(0);
     let mut h = RandomState::new().build_hasher();
@@ -239,9 +190,6 @@ pub fn nickname() -> String {
     format!("truchman-{:016x}", h.finish())
 }
 
-/// `value` if it can stand as one value on a SAM line: non-empty, no whitespace, control
-/// characters or quotes. `=` is allowed, since base64 pads with it and SAM splits a pair at
-/// its first `=`.
 fn token<'a>(value: &'a str, what: &'static str) -> Result<&'a str> {
     let clean = !value.is_empty()
         && value
@@ -254,7 +202,6 @@ fn token<'a>(value: &'a str, what: &'static str) -> Result<&'a str> {
     }
 }
 
-/// `key` if it can stand as the key of a `KEY=VALUE` pair: a [`token`] without `=`.
 fn key_token<'a>(key: &'a str, what: &'static str) -> Result<&'a str> {
     if key.contains('=') {
         return Err(Error::InvalidInput(what));

@@ -1,10 +1,3 @@
-"""Stock-side driver shared by the datagram gates (UDP and Auto), judged on stock's state.
-
-Retinue runs `examples/datagram/script.rs` (through `udp_interop` or `auto_peer`): it
-announces `retinue.datagram-peer`, takes a Resource, proves a link packet and publishes a
-Resource back. `exercise` drives the stock half and returns named verdicts.
-"""
-
 from __future__ import annotations
 
 import os
@@ -27,13 +20,10 @@ REPO = Path(__file__).resolve().parent.parent
 
 
 def config_dir() -> Path:
-    """The child's stock config directory, owned and removed by the parent."""
     return Path(os.environ[CONFIG_ENV])
 
 
 def supervise(script: str, title: str, example: str, runs: list[list[str]]) -> int:
-    """Build `example`, then run `script --child ARGS` once per entry in a fresh process,
-    since stock RNS owns process-global state and hard-exits on teardown."""
     subprocess.run(["cargo", "build", "--quiet", "-p", "retinue", "--features", "auto",
                     "--example", example], cwd=REPO, check=True)
     failed = []
@@ -54,7 +44,6 @@ def supervise(script: str, title: str, example: str, runs: list[list[str]]) -> i
 
 
 def conclude(title: str, run) -> int:
-    """Report `run()`'s verdicts and hard-exit stock RNS with the result."""
     import RNS
 
     code = 1
@@ -72,7 +61,6 @@ def free_udp_port() -> int:
 
 
 def ifac_lines(on: bool) -> str:
-    """Stock IFAC keys without `ifac_size`, so stock applies the datagram default of 16."""
     return f"    network_name = {NETWORK_NAME}\n    passphrase = {PASSPHRASE}\n" if on else ""
 
 
@@ -86,7 +74,6 @@ def wait(predicate, timeout: float) -> bool:
 
 
 def exercise(retinue: Retinue, timeout: float = 90) -> dict[str, bool]:
-    """Path, link, a stock Resource, a proved stock packet and Retinue's Resource back."""
     import RNS
 
     results: dict[str, bool] = {}
@@ -134,7 +121,6 @@ def exercise(retinue: Retinue, timeout: float = 90) -> dict[str, bool]:
         and back.get("data") == payload(PUBLISH_LEN, PUBLISH_SEED))
     link.teardown()
     time.sleep(1)
-    # Retinue proves each delivery, so one delivery is one proof, even over two links (mif).
     delivered = [line for line in retinue.lines if line.startswith(("DATA ", "DATA_AGAIN"))]
     results[f"retinue delivered and proved the stock packet exactly once ({len(delivered)})"] = (
         delivered == [f"DATA {PACKET_LEN} OK"])

@@ -1,17 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Live host-side enforcement for one sited-station grant.
-//!
-//! A station lease is deliberately local to the station-custody adapter. Retinue receives
-//! only the typed station identity; it never reads a wallet, clock, or grant.
-//! The port reloads the current host grant on every lease check. A replacement
-//! may extend the deadline before it passes, while expiry, revocation, a stale
-//! roster, or a bad signature permanently closes this running lease.
-
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -21,14 +7,12 @@ use personae::carry::{DeviceId, RemoteAuthRevocationOutcome};
 
 use crate::authority::StationAuthority;
 
-/// Host-side authorization state for one running station.
 #[derive(Clone)]
 pub struct SitedStationLease {
     data_root: PathBuf,
     device_id: DeviceId,
     station_ed25519_public_key: [u8; 32],
     state: Arc<Mutex<LeaseState>>,
-    /// Who revokes: the wallet's custodian, djinn (D17).
     authority: Arc<dyn StationAuthority>,
 }
 
@@ -49,7 +33,6 @@ struct LeaseState {
 }
 
 impl SitedStationLease {
-    /// Acquire a live lease from the active host-side station grant.
     pub fn acquire(
         data_root: impl AsRef<Path>,
         device_id: DeviceId,
@@ -76,12 +59,6 @@ impl SitedStationLease {
         })
     }
 
-    /// Recheck the host grant and return its active expiry deadline.
-    ///
-    /// A longer replacement grant may extend the deadline only when this check
-    /// lands before the current deadline. Any failed check permanently closes
-    /// this lease. Opening a new station requires a new lease after an expiry
-    /// or revocation.
     pub fn authorize_at(&self, now_ms: u64) -> Result<u64, SitedStationLeaseError> {
         let current_expiry = self.accepted_expiry_at(now_ms)?;
 
@@ -116,12 +93,6 @@ impl SitedStationLease {
         }
     }
 
-    /// Check the last deadline accepted by this lease without reading the host
-    /// store again.
-    ///
-    /// Call this after an I/O-backed authorization check and immediately before
-    /// opening or using Retinue. It prevents a slow host-store read from
-    /// admitting an operation after the accepted deadline.
     pub(crate) fn accepted_expiry_at(&self, now_ms: u64) -> Result<u64, SitedStationLeaseError> {
         let mut state = self.state.lock().expect("station lease mutex poisoned");
         if state.closed {
@@ -140,7 +111,6 @@ impl SitedStationLease {
         Ok(state.expires_at_ms)
     }
 
-    /// Mark the lease closed and refuse every future authorization.
     pub fn close(&self) {
         self.state
             .lock()
@@ -148,12 +118,6 @@ impl SitedStationLease {
             .closed = true;
     }
 
-    /// Revoke this device in the host wallet, through djinn, and close the
-    /// lease immediately.
-    ///
-    /// This is the local host action. Propagating the revocation to a remote
-    /// unattended station remains a carrier concern, but the host process does
-    /// not wait for that carrier before dropping its own authority.
     pub fn revoke(&self) -> Result<RemoteAuthRevocationOutcome, SitedStationLeaseError> {
         let outcome = self
             .authority
@@ -163,7 +127,6 @@ impl SitedStationLease {
         Ok(outcome)
     }
 
-    /// Whether this lease is permanently closed.
     pub fn is_closed(&self) -> bool {
         self.state
             .lock()
@@ -171,7 +134,6 @@ impl SitedStationLease {
             .closed
     }
 
-    /// The latest active deadline accepted by this lease.
     pub fn expires_at_ms(&self) -> u64 {
         self.state
             .lock()
@@ -179,31 +141,21 @@ impl SitedStationLease {
             .expires_at_ms
     }
 
-    /// The device this lease authorizes.
     pub fn device_id(&self) -> DeviceId {
         self.device_id
     }
 }
 
-/// Why a running station can no longer be authorized.
 #[derive(Debug)]
 pub enum SitedStationLeaseError {
-    /// The host wallet could not carry out a lease operation.
     Storage(std::io::Error),
-    /// The host grant did not authorize the station.
     Grant(SitedStationGrantError),
-    /// The lease had already failed closed.
     Closed {
-        /// The station device that must be reopened under a new lease.
         device_id: DeviceId,
     },
-    /// The previous lease deadline elapsed before a renewal was accepted.
     DeadlineElapsed {
-        /// The station device that stopped.
         device_id: DeviceId,
-        /// The last expiry deadline the lease accepted.
         expires_at_ms: u64,
-        /// The instant where the lease was checked.
         now_ms: u64,
     },
 }

@@ -1,24 +1,3 @@
-"""R1 live interop gate: retinue and RNS 1.4.0 over a real TCP connection, both ways.
-
-This is the R1 done-condition. It is a LOCAL gate, not a CI test: it needs the Python
-oracle. CI replays the committed fixtures instead and needs no Python.
-
-What it proves:
-
-  1. retinue -> RNS. retinue builds and frames an announce, puts it on a TCP socket, and a
-     real RNS accepts it: signature valid, identity recovered, app_data intact.
-  2. RNS -> retinue. RNS announces over the same connection, and retinue de-frames,
-     decodes and validates it.
-
-Either direction failing means we are not wire-compatible, whatever the unit tests say.
-
-Same black-box discipline: we run RNS, we never read its source.
-
-Run from the oracle/ directory:
-
-    ./.venv/Scripts/python.exe -u interop_r1.py
-"""
-
 from __future__ import annotations
 
 import atexit
@@ -40,7 +19,6 @@ ORACLE_SEED = bytes.fromhex(
     "f0ecbba49e783dee14ffc6c9f1e1251efa7d7629e0fa32413c5c59ec2e0f6d6c" * 2
 )
 
-# What retinue announces. Must match examples/interop_tcp.rs.
 RETINUE_ASPECT = "retinue.interop"
 RETINUE_APP_DATA = b"hello-from-retinue"
 
@@ -49,8 +27,6 @@ announce_seen = threading.Event()
 
 
 class RetinueAnnounceHandler:
-    """RNS calls this when it accepts an announce. Reaching it at all means the announce
-    passed RNS's own signature validation."""
 
     aspect_filter = RETINUE_ASPECT
 
@@ -66,7 +42,6 @@ class RetinueAnnounceHandler:
 def main() -> int:
     print(f"RNS {RNS.__version__}\n")
 
-    # --- start retinue, and learn the port it bound.
     print("starting retinue (cargo run --example interop_tcp)...")
     proc = subprocess.Popen(
         ["cargo", "run", "--quiet", "--example", "interop_tcp"],
@@ -89,7 +64,7 @@ def main() -> int:
     threading.Thread(target=pump, daemon=True).start()
 
     port = None
-    deadline = time.time() + 120  # cargo may need to build
+    deadline = time.time() + 120
     while time.time() < deadline:
         for line in list(lines):
             m = re.match(r"LISTENING (\d+)", line)
@@ -109,7 +84,6 @@ def main() -> int:
         return 1
     print(f"retinue is listening on {port}\n")
 
-    # --- point a real RNS TCP interface at it.
     cfgdir = Path(tempfile.mkdtemp(prefix="retinue-interop-"))
     (cfgdir / "config").write_text(
         "[reticulum]\n"
@@ -137,20 +111,17 @@ def main() -> int:
         )
         print(f"RNS destination {dest.hash.hex()}")
 
-        time.sleep(2.5)  # let the TCP interface connect
+        time.sleep(2.5)
 
         print("\nRNS announcing...")
         dest.announce(app_data=b"hello-from-rns")
 
-        # Wait for retinue's announce to come back through RNS's own validation.
         announce_seen.wait(timeout=15)
         time.sleep(1.0)
 
-        # --- verdict
         print("\n" + "=" * 68)
         joined = "\n".join(lines)
 
-        # Direction 1: RNS accepted retinue's announce.
         rns_accepted = bool(got_retinue_announce)
         print("retinue -> RNS")
         if rns_accepted:
@@ -164,7 +135,6 @@ def main() -> int:
         else:
             print("  RNS never accepted an announce from retinue")
 
-        # Direction 2: retinue validated RNS's announce.
         retinue_accepted = "VALIDATED_RNS_ANNOUNCE" in joined
         rejected = "REJECTED_RNS_ANNOUNCE" in joined
         print("RNS -> retinue")

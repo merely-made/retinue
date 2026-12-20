@@ -1,6 +1,3 @@
-//! Relayed announces: the ingress interface, the retry, neighbour suppression, interface modes,
-//! `outgoing` and the cap.
-
 use super::*;
 
 use crate::node::{REBROADCAST_GRACE, REBROADCAST_WINDOW};
@@ -13,7 +10,6 @@ async fn next(iface: &mut Interface, within: Duration) -> Option<Packet> {
         .flatten()
 }
 
-/// `packet` as a transport node `relay` would rebroadcast it: same signature, more hops.
 fn relayed_by(packet: &Packet, relay: u8, hops: u8) -> Packet {
     let mut copy = packet.clone();
     copy.header_type = HeaderType::Type2;
@@ -68,8 +64,6 @@ async fn relayed_announces_set_the_complete_transport_header() {
     assert_eq!(decoded.hops, hops + 1);
 }
 
-/// A single-radio repeater relays back out the radio it heard on, as RNS sends on every
-/// interface, and retries once after the grace (`Transport.py` 765-829).
 #[tokio::test(start_paused = true)]
 async fn a_relay_sends_after_a_jitter_on_every_known_interface_then_retries_once() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x91; 64]));
@@ -103,8 +97,6 @@ async fn a_relay_sends_after_a_jitter_on_every_known_interface_then_retries_once
     assert_eq!(ep.routing_counters().forwarded_announces, 2);
 }
 
-/// Two neighbours heard relaying at our hop count, or one passing ours on, end the retry
-/// (`Transport.py` 2183-2201).
 #[tokio::test(start_paused = true)]
 async fn heard_neighbour_rebroadcasts_cancel_our_retry() {
     for (copies, label) in [
@@ -131,8 +123,6 @@ async fn heard_neighbour_rebroadcasts_cancel_our_retry() {
     }
 }
 
-/// Where the interface's airtime is known, relayed announces keep to 2 % of it, queued rather
-/// than dropped (`Transport.py` 1522-1585).
 #[tokio::test(start_paused = true)]
 async fn the_announce_cap_queues_rather_than_drops() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x95; 64]));
@@ -165,8 +155,6 @@ async fn the_announce_cap_queues_rather_than_drops() {
     assert_eq!(counters.forwarded_announces, 3);
 }
 
-/// Own announces skip access points; relays follow the mode rules against the interface they
-/// were heard on (`Transport.py` 1458-1516).
 #[tokio::test(start_paused = true)]
 async fn interface_modes_gate_own_and_relayed_announces() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x9A; 64]));
@@ -212,8 +200,6 @@ async fn interface_modes_gate_own_and_relayed_announces() {
     );
 }
 
-/// An interface with `outgoing = False` transmits nothing, our own announces included
-/// (`Transport.py` 1449).
 #[tokio::test(start_paused = true)]
 async fn a_receive_only_interface_stays_silent() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x9D; 64]));
@@ -244,8 +230,6 @@ async fn a_receive_only_interface_stays_silent() {
     );
 }
 
-/// A relay leaves only while the destination's path lives: a lapsed path blocks the retry, as
-/// RNS blocks a broadcast with no next-hop interface (`Transport.py` 1461-1469).
 #[tokio::test(start_paused = true)]
 async fn a_lapsed_path_blocks_the_relay() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0xA4; 64]));
@@ -269,8 +253,6 @@ async fn a_lapsed_path_blocks_the_relay() {
     assert_eq!(ep.routing_counters().forwarded_announces, 1);
 }
 
-/// A configured bitrate gives the cap its airtime, and the configured share sets the spacing:
-/// 10 % of 62.5 kbps spaces 167-byte announces 214 ms apart (`Transport.py` 1522-1585).
 #[tokio::test(start_paused = true)]
 async fn a_configured_bitrate_and_share_set_the_cap() {
     let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x9F; 64]));

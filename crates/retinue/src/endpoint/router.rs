@@ -1,5 +1,3 @@
-//! The router: dispatch of every inbound packet.
-
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
@@ -33,24 +31,18 @@ use super::transit::{
 };
 use super::watchdog::note_link_inbound;
 
-/// Dispatch one inbound packet that arrived on `iface`.
 #[cfg(test)]
 pub(super) fn route(shared: &Arc<Shared>, iface: InterfaceId, pkt: Packet) {
     dispatch(shared, iface, pkt, false);
 }
 
-/// [`route`], for a packet the inbound queue marks `ingress_limited`.
 pub(super) fn dispatch(
     shared: &Arc<Shared>,
     iface: InterfaceId,
     pkt: Packet,
     ingress_limited: bool,
 ) {
-    // Hop transparency on a shared-instance interface (`Transport.py` 1936-1939).
     let pkt = shared.local_ingress(iface, pkt);
-    // RNS's packet filter, ahead of any dispatch (`Transport.py` 1629-1660): a header-type-2
-    // packet is carried only by the transport it names, and a PLAIN or GROUP packet never
-    // travels past its first hop.
     if pkt.packet_type != PacketType::Announce
         && ((pkt.header_type == crate::packet::HeaderType::Type2
             && pkt.transport != Some(shared.identity.public().hash()))
@@ -65,7 +57,6 @@ pub(super) fn dispatch(
             .fetch_add(1, Ordering::Relaxed);
         return;
     }
-    // A tunnel synthesis is control traffic for this node (`Transport.py` 2788-2860).
     if shared.tunnel_intercept(iface, &pkt) {
         return;
     }
@@ -98,14 +89,10 @@ pub(super) fn dispatch(
         handle_path_request(shared, iface, request, ingress_limited);
         return;
     }
-    // Transit. Announces are relayed from their own arm, so they still reach the book.
     let policy = shared.routing.lock().unwrap().clone();
     let pkt = if pkt.packet_type == PacketType::Announce {
         pkt
     } else {
-        // A packet for a link we bridge crosses to the other side whatever its header type,
-        // since the two ends may address it differently. Traffic from either end refreshes
-        // the bridge; a third interface can neither use nor refresh it.
         let carriage = carriage(&policy, iface);
         let proves = pkt.packet_type == PacketType::Proof && pkt.context == link::CTX_LRPROOF;
         let admitted = {
@@ -142,7 +129,6 @@ pub(super) fn dispatch(
                     return;
                 }
                 let link_id = pkt.destination;
-                // As in RNS, the bridge is validated as its proof goes out, not before.
                 if forward_on(shared, cross.out, pkt, &policy) {
                     let mut bridges = shared.link_transport.lock().unwrap();
                     let touch = crossed(&mut *bridges, &link_id, Instant::now(), &cross);
@@ -154,12 +140,10 @@ pub(super) fn dispatch(
                 }
                 return;
             }
-            // Transit, never ours: a refusal drops it rather than handling it locally.
             Transit::Refused(refusal) => {
                 count_refusal(shared, refusal);
                 return;
             }
-            // With carriage off nothing is transit (D24): local handling, still counted (D35).
             Transit::CarriageOff => {
                 count_carriage_off(shared);
                 pkt
@@ -182,8 +166,6 @@ pub(super) fn dispatch(
     };
     match pkt.packet_type {
         PacketType::Announce => {
-            // An echo of our own announce: drop it before it costs a signature check or
-            // becomes a path to ourselves, a `PeerAnnounce`, or a relay.
             if shared
                 .registered
                 .lock()
@@ -193,9 +175,6 @@ pub(super) fn dispatch(
             {
                 return;
             }
-            // A replay or stale emission needs no signature check, and a copy of an announce
-            // that verified recently skips it. A neighbour relaying the announce we hold for
-            // rebroadcast repeats its blob, so it is turned away here; it still ends our retry.
             if shared.announce_is_stale_unverified(iface, &pkt) {
                 if pkt.transport.is_some() {
                     shared.hear_rebroadcast_copy(&pkt);
@@ -239,8 +218,6 @@ pub(super) fn dispatch(
                         return;
                     }
                 }
-                // Refuse past the caps before spending key agreement, a task, or a buffer.
-                // Only the router admits links, so the room seen here is still there below.
                 let admission = shared.inbound.lock().unwrap().admission(dest);
                 if matches!(admission, Admission::Refuse) {
                     shared
@@ -250,7 +227,6 @@ pub(super) fn dispatch(
                     return;
                 }
                 let ephemeral = ephemeral_seed();
-                // As in RNS, the link is no larger than the interface that heard its request.
                 if let Ok((link, proof)) = link::accept(
                     &pkt,
                     &shared.identity,
@@ -284,7 +260,6 @@ pub(super) fn dispatch(
                     let liveness = Liveness::responder(shared.link_clock_ms(), pkt.hops);
                     match kind {
                         RegistrationKind::Reliable => {
-                            // No peer yet: the driver learns it from the IDENTIFY.
                             if let Some(stream) = register_reliable_stream(
                                 shared,
                                 link,
@@ -343,8 +318,6 @@ pub(super) fn dispatch(
             }
         }
         PacketType::Proof => {
-            // A single-packet proof: carry it back the way its packet came, or conclude one
-            // of our receipts (RNS `Transport.py` 2724-2761).
             if !matches!(pkt.context, link::CTX_LRPROOF | link::CTX_RESOURCE_PRF) {
                 match shared.carry_back(&pkt, iface, &policy) {
                     Transit::Carry(back) => {
@@ -355,8 +328,6 @@ pub(super) fn dispatch(
                         count_refusal(shared, refusal);
                         return;
                     }
-                    // Carriage off: the return path is kept and the proof handled here
-                    // (`Transport.py` 3009), still counted if it would have been carried (D35).
                     Transit::CarriageOff => count_carriage_off(shared),
                     Transit::Local => {}
                 }
@@ -364,9 +335,6 @@ pub(super) fn dispatch(
                     return;
                 }
             }
-            // Complete a pending outbound link on the interface the proof came in on. Only a
-            // proof that verifies removes the pending link, so a forgery cannot strand the
-            // genuine proof behind it.
             let proved = {
                 let mut pend = shared.pending_links.lock().unwrap();
                 let link = pend.get(&pkt.destination).and_then(|p| p.prove(&pkt).ok());
@@ -380,14 +348,9 @@ pub(super) fn dispatch(
                     let _ = tx.send((link, iface));
                 }
             } else {
-                // A link-data proof, for the reliable or resource driver. Best-effort links
-                // never request proofs.
                 let packets = {
                     let links = shared.links.lock().unwrap();
                     let entry = links.get(&pkt.destination);
-                    // RNS hands a resource proof to the link, which holds it to the link's
-                    // interface (`Link.py` 938-941); other proofs conclude receipts
-                    // wherever they arrive.
                     if pkt.context == link::CTX_RESOURCE_PRF
                         && entry.is_some_and(|e| e.iface != iface)
                     {
@@ -411,15 +374,9 @@ pub(super) fn dispatch(
             }
         }
         PacketType::Data => {
-            // Link data, by the link's discipline. Senders are cloned under the lock and
-            // used after it is released.
             let (link, raw, best) = {
                 let links = shared.links.lock().unwrap();
                 match links.get(&pkt.destination) {
-                    // A link's packets arrive on its own interface (`Link.py` 938-941,
-                    // `Transport.py` 2573-2574). Refused before the duplicate memory sees it,
-                    // so the genuine copy still counts when it arrives (`Transport.py`
-                    // 2585-2593).
                     Some(e) if e.iface != iface => {
                         shared
                             .routing_stats
@@ -440,7 +397,6 @@ pub(super) fn dispatch(
                     None => (None, None, None),
                 }
             };
-            // Our own packet heard back, or the far end's heard twice, is not new traffic.
             if raw.is_some() || best.is_some() {
                 let admission = shared.link_packets.lock().unwrap().admit(&pkt);
                 let dropped = match admission {
@@ -452,17 +408,12 @@ pub(super) fn dispatch(
                     counter.fetch_add(1, Ordering::Relaxed);
                     return;
                 }
-                // Keepalives and the RTT packet end here, but the RTT packet also activates an
-                // inbound link (as in RNS), so the inbound cap sees it first.
                 if note_link_inbound(shared, &pkt) {
                     if let Some(link) = &link {
                         shared.note_inbound_traffic(link, &pkt);
                     }
                     return;
                 }
-                // A publisher asking again for a lost resource proof, answered from the kept
-                // one as RNS answers from its packet cache. Publishers repeat these verbatim,
-                // so they are exempt from the duplicate window.
                 if pkt.context == link::CTX_CACHE_REQUEST {
                     if let Some(proof) = shared.resend_resource_proof(pkt.destination, |proof| {
                         proof.full_hash()[..] == pkt.payload[..]
@@ -471,7 +422,6 @@ pub(super) fn dispatch(
                     }
                     return;
                 }
-                // A resource offered again after we proved it: its proof was lost.
                 if pkt.context == link::CTX_RESOURCE_ADV
                     && let Some(proof) = shared.proof_for_advertisement(pkt.destination, &pkt)
                 {
@@ -483,14 +433,11 @@ pub(super) fn dispatch(
                 shared.note_inbound_traffic(link, &pkt);
             }
             if let Some(packets) = raw {
-                // The driver owns it; a reliable one recovers a drop by retransmission.
                 shared.queue_link_packet(&packets, pkt);
             } else if let (Some(link), Some((inbound, fault, link_iface))) = (link, best) {
                 match link.receive(&pkt) {
                     Some(Inbound::Data(bytes)) => {
                         if let Err(mpsc::error::TrySendError::Full(_)) = inbound.try_send(bytes) {
-                            // Nothing re-sends best-effort data: fail the stream rather than
-                            // leave a silent hole in it.
                             shared
                                 .routing_stats
                                 .link_queue_dropped
@@ -501,14 +448,11 @@ pub(super) fn dispatch(
                         }
                     }
                     Some(Inbound::Close) => {
-                        // Dropping the entry releases the inbound sender, so the local
-                        // reader sees EOF.
                         shared.remove_link(pkt.destination);
                     }
                     _ => {}
                 }
             } else if pkt.destination_type == DestinationType::Single {
-                // One hash serves the packet filter and the delivery's proof.
                 let full = pkt.full_hash();
                 if shared.packet_is_new(pkt.context, crate::proof::truncated(&full)) {
                     deliver_single(shared, iface, &pkt, full);

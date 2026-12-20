@@ -1,5 +1,3 @@
-//! Connect a loopback RNS TCP client to one direct-PHY radio for backend qualification.
-//! Usage: radio_bridge SERIAL_PORT TCP_PORT BW_HZ TX_DBM DTR raw|paired
 use retinue::hash::full_hash;
 use retinue::iface::hdlc::{Deframer, MAX_FRAME, frame};
 use std::{error::Error, time::Duration};
@@ -10,9 +8,6 @@ use tulle::{
     radio_io::PacketRadio,
 };
 
-// Optional paired-bridge framing. Each frame carries the same eight digest bytes,
-// the original packet length, and the fragment index. A receiver retains at most
-// one bounded packet. A missing or reordered fragment never emits a partial packet.
 const HEADER: usize = 11;
 
 fn fragments(packet: &[u8], capacity: usize) -> impl Iterator<Item = Vec<u8>> + '_ {

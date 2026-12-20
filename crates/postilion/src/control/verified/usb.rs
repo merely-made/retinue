@@ -1,5 +1,3 @@
-//! Literal USB Serial/JTAG carrier for signed control frames.
-
 use std::io;
 use std::path::Path;
 use std::time::Duration;
@@ -13,12 +11,9 @@ use zeroize::Zeroizing;
 
 use super::ControlExchange;
 
-/// Literal USB Serial/JTAG settings for the signed control carrier.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UsbControlConfig {
     pub baud_rate: u32,
-    /// The board journals the accepted counter to flash inside a radio quiet window before it
-    /// answers, so this is longer than the diagnostic's timeout.
     pub response_timeout: Duration,
 }
 
@@ -32,20 +27,15 @@ impl Default for UsbControlConfig {
 }
 
 impl UsbControlConfig {
-    /// The V4's native USB control lines must both remain deasserted.
     pub const fn dtr(&self) -> bool {
         false
     }
 
-    /// The V4's native USB control lines must both remain deasserted.
     pub const fn rts(&self) -> bool {
         false
     }
 }
 
-/// Signed-carrier failure. Silence is the board's answer to every outer refusal, so a
-/// timeout here means the wrong key, a stale or too-far counter, or a board that could not
-/// quiet its radio, and not necessarily an absent board.
 #[derive(Debug, thiserror::Error)]
 pub enum UsbControlError {
     #[error("control USB I/O failed: {0}")]
@@ -58,7 +48,6 @@ pub enum UsbControlError {
     Malformed(ControlFrameError),
 }
 
-/// Reusable raw serial carrier for signed commands. It holds no signer or identity.
 pub struct UsbControlTransport<T> {
     io: T,
     config: UsbControlConfig,
@@ -66,8 +55,6 @@ pub struct UsbControlTransport<T> {
 }
 
 impl UsbControlTransport<serial2_tokio::SerialPort> {
-    /// Opens one explicit ordinary-runtime serial path with both native USB control lines
-    /// deasserted.
     pub fn open(path: impl AsRef<Path>, config: UsbControlConfig) -> Result<Self, UsbControlError> {
         let port =
             serial2_tokio::SerialPort::open(path, config.baud_rate).map_err(UsbControlError::Io)?;
@@ -91,19 +78,12 @@ impl<T> UsbControlTransport<T> {
     }
 }
 
-/// The longest unsigned diagnostic line [`UsbControlTransport::diagnostic_line`] keeps.
 const MAX_DIAGNOSTIC_LINE: usize = 256;
 
 impl<T> UsbControlTransport<T>
 where
     T: AsyncRead + AsyncWrite + Unpin,
 {
-    /// Send one unsigned text probe (such as `applied\n`) between signed exchanges and return
-    /// the first line that starts with `prefix`, without its line ending. Other lines are
-    /// skipped. The answer is diagnostics: it carries no authority.
-    ///
-    /// # Errors
-    /// I/O failure, the stream ending, or no matching line within the response timeout.
     pub async fn diagnostic_line(
         &mut self,
         probe: &[u8],
@@ -151,7 +131,6 @@ where
     type Error = UsbControlError;
 
     async fn exchange(&mut self, command: &[u8]) -> Result<Response, Self::Error> {
-        // Both framings are zeroed on drop: a commit's command carries its token.
         let mut frame = Zeroizing::new([0_u8; MAX_CONTROL_COMMAND_FRAME_LEN]);
         let frame_len =
             encode_command_frame(command, &mut *frame).map_err(UsbControlError::Malformed)?;
@@ -165,7 +144,6 @@ where
         self.io.flush().await.map_err(UsbControlError::Io)?;
 
         tokio::time::timeout(self.config.response_timeout, async {
-            // A provisional answer carries the token: zeroed on drop.
             let mut bytes = Zeroizing::new([0_u8; 256]);
             loop {
                 let read = self

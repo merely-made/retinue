@@ -1,5 +1,3 @@
-//! The host handle to a running RNode serial pump.
-
 use std::future::{Future, ready};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -17,13 +15,6 @@ use crate::link::{RadioLink, Received};
 use crate::lora::LoRaParams;
 use crate::rnode::{RNode, RNodeConfig, Telemetry};
 
-/// A running RNode serial interface.
-///
-/// Opening asserts DTR and explicitly deasserts RTS, best effort, and starts one Tokio task
-/// that owns all serial reads and writes. [`send`](Self::send) completes after the frame
-/// passes the airtime gate and its KISS bytes have been written. [`recv`](Self::recv) yields
-/// complete RF frames. Shutting down, or dropping the handle, turns the radio off and sends
-/// LEAVE before the port closes.
 pub struct RNodeSerialLink {
     tx: mpsc::Sender<TxRequest>,
     rx: mpsc::Receiver<Received>,
@@ -36,7 +27,6 @@ pub struct RNodeSerialLink {
 }
 
 impl RNodeSerialLink {
-    /// Open a real serial port and start the pump.
     pub fn open(
         path: impl AsRef<Path>,
         params: LoRaParams,
@@ -46,8 +36,6 @@ impl RNodeSerialLink {
         Self::open_with(path, RNodeConfig::new(params), budget, config)
     }
 
-    /// Open a real serial port with a full RNode configuration. The pump ends on the first
-    /// port or device failure.
     pub fn open_with(
         path: impl AsRef<Path>,
         rnode: RNodeConfig,
@@ -60,9 +48,6 @@ impl RNodeSerialLink {
         Ok(Self::spawn(open, rnode, budget, config, false))
     }
 
-    /// Run an RNode that is reopened [`SerialPumpConfig::reconnect`] after any port or device
-    /// failure, as RNS reconnects (`RNodeInterface.py` 1175-1187). Frames offered while it is
-    /// down fail with [`TransmitError::Offline`].
     pub fn supervise(
         path: impl Into<PathBuf>,
         rnode: RNodeConfig,
@@ -81,9 +66,6 @@ impl RNodeSerialLink {
         ))
     }
 
-    /// [`Self::supervise`] for an RNode reached over TCP, reconnecting after
-    /// [`SerialPumpConfig::reconnect`] (`RNodeInterface.py` 1175-1187, 1537-1561). Pass
-    /// [`SerialPumpConfig::tcp`] for RNS's keepalive and timeouts.
     #[cfg(feature = "rnode-tcp")]
     pub fn supervise_tcp(
         host: impl Into<String>,
@@ -101,9 +83,6 @@ impl RNodeSerialLink {
         Ok(Self::spawn(open, rnode, budget, config, true))
     }
 
-    /// Supervise the RNode at an RNS `port` value. A TCP port takes RNS's TCP partial-frame
-    /// timeout, keepalive and detect wait ([`SerialPumpConfig::tcp`]) over `config`'s;
-    /// without the `rnode-tcp` feature it is refused as unsupported.
     pub fn supervise_port(
         port: &RNodePort,
         rnode: RNodeConfig,
@@ -214,24 +193,18 @@ impl RNodeSerialLink {
         }
     }
 
-    /// A receiver of every lifecycle change, for a caller that hands the link to a driver.
     pub fn watch_status(&self) -> watch::Receiver<PumpStatus> {
         self.status.clone()
     }
 
-    /// A receiver of the device's latest telemetry and echoed bitrate
-    /// ([`crate::rnode::Telemetry`]); a reopen keeps the last values until the device reports anew.
     pub fn watch_telemetry(&self) -> watch::Receiver<Telemetry> {
         self.telemetry.clone()
     }
 
-    /// Current lifecycle state without waiting.
     pub fn status(&self) -> PumpStatus {
         self.status.borrow().clone()
     }
 
-    /// Wait until the RNode confirms that its radio is online. A supervised link keeps
-    /// waiting through faults, since it reopens.
     pub async fn wait_online(&mut self) -> Result<Option<(u8, u8)>, PumpError> {
         loop {
             match self.status.borrow().clone() {
@@ -250,14 +223,10 @@ impl RNodeSerialLink {
         }
     }
 
-    /// Queue one complete RF frame and wait until it has passed the shared airtime gate and
-    /// its serial bytes have been written to the RNode.
     pub async fn send(&self, frame: impl Into<Vec<u8>>) -> Result<Duration, TransmitError> {
         self.queue(frame.into(), false).await
     }
 
-    /// Queue a Reticulum announce through the same duty gate plus this interface's
-    /// announce-specific pacing cap.
     pub async fn send_announcement(
         &self,
         frame: impl Into<Vec<u8>>,
@@ -278,22 +247,14 @@ impl RNodeSerialLink {
         result.await.unwrap_or(Err(TransmitError::Stopped))
     }
 
-    /// Receive the next complete RF frame and its link metrics.
     pub async fn recv(&mut self) -> Option<Received> {
         self.rx.recv().await
     }
 
-    /// Take the next `ERROR` frame the device reported, if any is waiting.
-    ///
-    /// Non-blocking, so a caller can check it beside ordinary traffic. Codes RNS records
-    /// (memory low, modem timeout) leave the link up; any other also faults it, as
-    /// [`crate::rnode::DeviceError`] classifies
-    /// (`design_docs/2026-07-26_rnode_bulk_frame_loss.md`).
     pub fn take_device_error(&mut self) -> Option<Vec<u8>> {
         self.errors.try_recv().ok()
     }
 
-    /// Stop the task and wait for the serial port to close.
     pub async fn shutdown(mut self) -> Result<(), PumpError> {
         if let Some(shutdown) = self.shutdown.take() {
             let _ = shutdown.send(());
@@ -305,9 +266,6 @@ impl RNodeSerialLink {
     }
 }
 
-/// Signals the task so it can still send the detach handshake, and aborts it after
-/// a second in case a wedged port keeps it from noticing. A caller that must know the
-/// handshake went out awaits [`RNodeSerialLink::shutdown`] instead.
 impl Drop for RNodeSerialLink {
     fn drop(&mut self) {
         if let Some(shutdown) = self.shutdown.take() {
@@ -335,7 +293,6 @@ fn check(rnode: &RNodeConfig, config: &SerialPumpConfig) -> Result<(), PumpError
     rnode.validate().map_err(|error| invalid(error.to_string()))
 }
 
-/// Fail offered frames until `delay` passes. False if the link was shut down meanwhile.
 async fn wait_offline(delay: Duration, ch: &mut PumpChannels) -> bool {
     let reopen = sleep(delay);
     tokio::pin!(reopen);

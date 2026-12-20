@@ -62,8 +62,6 @@ fn state(owner: &PrivateIdentity) -> DurableState {
     .unwrap()
 }
 
-/// What a board does with one frame: verify with a grant-restored verifier, journal the
-/// counter (modelled by the state mutation), and answer the Status it decoded.
 fn board_answer(state: &mut DurableState, frame: &[u8], authority_diagnostic: bool) -> Response {
     let mut verifier = restore_control_verifier(state).unwrap();
     let command = decode_command_frame(frame).unwrap();
@@ -152,7 +150,6 @@ async fn signed_status_is_verified_journaled_and_bound_back_to_its_transaction()
     assert_eq!(verified.status.query_nonce(), verified.transaction.0);
     assert_eq!(state.owner_grants()[0].accepted_outer_counter(), 1);
 
-    // The board's verifier, rebuilt from what it journaled, refuses that counter again.
     let mut rebuilt = restore_control_verifier(&state).unwrap();
     let replay = sign_request(
         &Request {
@@ -210,7 +207,6 @@ async fn diagnostic_authority_and_refusals_are_not_verified_status() {
     board_task.await.unwrap();
 }
 
-/// A board that runs the real durable model for the lifecycle, minus flash and radio.
 fn board_lifecycle(
     state: &mut DurableState,
     frame: &[u8],

@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! One scoped Tucket release with a connection-lifetime custody watch.
 use super::*;
 use castellan_client::custody_client::CustodyClient;
 use dramatis::view::VaultLockView;
@@ -12,16 +5,11 @@ use personae::{IdentityError, IdentityProvider, tucket::TucketStationMaterial};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-/// Material for one connection. Its lease closes permanently on a lock,
-/// missing resident, changed wallet or broken watch. Reconnect asks again.
 pub struct ReleasedTucketStation {
-    /// Transient, redacted device/realm material.
     pub material: TucketStationMaterial,
-    /// Custody lifetime guard. Drop after the protocol runtime has stopped.
     pub lease: TucketCustodyLease,
 }
 
-/// Public authority state; contains no seed or released key.
 pub struct StationCustodyLease {
     authority: DjinnStationAuthority,
     wallet: [u8; 32],
@@ -29,7 +17,6 @@ pub struct StationCustodyLease {
     stop: Arc<AtomicBool>,
     join: Option<std::thread::JoinHandle<()>>,
 }
-/// The original Tucket spelling of the shared station custody watch.
 pub type TucketCustodyLease = StationCustodyLease;
 
 fn locked() -> CustodyClientError {
@@ -37,7 +24,6 @@ fn locked() -> CustodyClientError {
 }
 
 impl DjinnStationAuthority {
-    /// Public wallet root while custody is unlocked. No material is released.
     pub fn tucket_wallet(&self) -> Result<[u8; 32], CustodyClientError> {
         self.unlocked_station_wallet()
     }
@@ -50,8 +36,6 @@ impl DjinnStationAuthority {
             .wallet_public_key
             .ok_or_else(|| CustodyRefusal::NoWallet.into())
     }
-    /// Release exactly one Tucket scope, verify it, and begin custody watching
-    /// before handing material to the application. No wallet is opened here.
     pub fn open_tucket(
         &self,
         device: DeviceId,
@@ -75,8 +59,6 @@ impl DjinnStationAuthority {
 }
 
 impl StationCustodyLease {
-    /// Cheap live guard between I/O steps. Pair with `check` at the start of
-    /// each driver turn; the independent lock watch closes it asynchronously.
     pub fn check_live(&self) -> Result<(), CustodyClientError> {
         if self.closed.load(Ordering::SeqCst) {
             Err(locked())
@@ -129,8 +111,6 @@ impl StationCustodyLease {
         Ok(lease)
     }
 
-    /// Check immediately before serial/protocol work. Failure permanently
-    /// closes this lease, even if Djinn later unlocks or returns.
     pub fn check(&self) -> Result<(), CustodyClientError> {
         if self.closed.load(Ordering::SeqCst) {
             return Err(locked());

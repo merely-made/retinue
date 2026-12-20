@@ -1,5 +1,3 @@
-//! LE3 scan-plan probes: report the plan, and run CAD or capture trials on one profile.
-
 use core::fmt::Write as _;
 
 use embassy_time::{Duration, Instant, Timer, with_timeout};
@@ -178,8 +176,6 @@ where
         let _ = restore_profile(exec, previous).await;
         return Outcome::HostGone;
     }
-    // Lets the ready marker reach the host. RX is already armed, so an early frame stays
-    // latched by DIO1.
     Timer::after_millis(50).await;
     let acquisition_started = Instant::now();
     let mut frame = [0_u8; 255];
@@ -189,8 +185,6 @@ where
             if let Some(received) = exec.collect(&mut frame).await? {
                 return Ok::<_, RadioFault>(received);
             }
-            // A damaged event consumed this IRQ, not the window: keep listening until a
-            // valid frame or the dwell expires.
         }
     };
     let (result, received) = match with_timeout(

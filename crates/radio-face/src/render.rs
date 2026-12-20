@@ -1,5 +1,3 @@
-//! Screen drawing for the supported panels.
-
 use embedded_graphics::{pixelcolor::PixelColor, prelude::*};
 
 use crate::{
@@ -39,8 +37,6 @@ where
     paint(&mut Pixels(target), surface, theme, screen, local, host)
 }
 
-/// Every screen is painted through [`Painter`], so the pixels and the text
-/// projection come from the same calls.
 pub(crate) fn paint<P>(
     target: &mut P,
     surface: Surface,

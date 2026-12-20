@@ -1,10 +1,7 @@
-//! A full verified-command lifecycle: arm, commit, revert, and expire.
-
 use super::fakes::*;
 use crate::control::*;
 use futures::executor::block_on;
 
-/// One signed lifecycle request from the operator, verified by the board's verifier.
 #[cfg(feature = "control-retinue")]
 fn lifecycle_request(
     operation: Operation,
@@ -31,7 +28,6 @@ fn lifecycle_over_verified_commands_applies_commits_reverts_and_expires() {
     seed(&mut s, &state_for_operator(&operator));
     let a = FakeApplier::new(&t);
     let mut window = FakeLiveOwner::new(&t, s, a);
-    // SAFETY: this fixture starts at a fresh simulated board boot.
     let mut r = unsafe {
         ControlRuntime::new_after_hardware_reset(NodeId([0x10; 16]), key(), recovery_facts())
     };
@@ -70,7 +66,6 @@ fn lifecycle_over_verified_commands_applies_commits_reverts_and_expires() {
     let candidate = configuration(b"candidate").public;
     let change = ChangeId([0x77; 16]);
 
-    // Out-of-range lifetime: refused, but the counter is journaled.
     let too_long = ProvisionalApplyArguments {
         change,
         public: candidate,
@@ -106,7 +101,6 @@ fn lifecycle_over_verified_commands_applies_commits_reverts_and_expires() {
     );
     assert!(r.provisional_deadline_ms().is_none());
 
-    // Apply: journaled before the hardware sees the candidate, answered with the token.
     let apply = ProvisionalApplyArguments {
         change,
         public: candidate,
@@ -155,7 +149,6 @@ fn lifecycle_over_verified_commands_applies_commits_reverts_and_expires() {
     );
     assert_eq!(window.applier.last_public, Some(candidate));
 
-    // Commit with the wrong change id names nothing: refused, candidate stays armed.
     let wrong = CommitArguments {
         change: ChangeId([0x78; 16]),
         candidate_generation,
@@ -184,7 +177,6 @@ fn lifecycle_over_verified_commands_applies_commits_reverts_and_expires() {
     ));
     assert_eq!(r.provisional_deadline_ms(), Some(61_000));
 
-    // Revert by the right change id restores known-good on the hardware and in the journal.
     t.clear();
     let reverted = serve(
         &mut r,
@@ -209,8 +201,6 @@ fn lifecycle_over_verified_commands_applies_commits_reverts_and_expires() {
     );
     assert!(t.snapshot().iter().any(|c| matches!(c, Call::Apply(_))));
 
-    // A second apply then a matching commit: known-good moves to the candidate generation,
-    // which is fresh because the reverted generation is never reused.
     let apply = ProvisionalApplyArguments {
         change: ChangeId([0x79; 16]),
         public: candidate,
@@ -259,8 +249,6 @@ fn lifecycle_over_verified_commands_applies_commits_reverts_and_expires() {
         ConfigGeneration(9)
     );
 
-    // Expiry: an unconfirmed third candidate rolls back when the board clock passes its
-    // deadline, and the hardware is restored to the new known-good.
     let apply = ProvisionalApplyArguments {
         change: ChangeId([0x7A; 16]),
         public: configuration(b"third").public,

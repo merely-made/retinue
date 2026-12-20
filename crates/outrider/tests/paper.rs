@@ -1,6 +1,3 @@
-//! Paper messages between two endpoints: sealed to the recipient's advertised ratchet, as
-//! stock packs one, and opened through the propagated-message decrypt path.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -61,7 +58,6 @@ async fn a_paper_message_is_sealed_to_the_recipients_ratchet_and_opens_with_it()
         outrider::Verification::Verified
     );
 
-    // A ratchet-sealed token does not open with the identity key alone.
     let recipient_key = PrivateIdentity::from_secret_bytes(&[0x43; 64]);
     assert!(matches!(
         read.decrypt(&recipient_key, 4096),

@@ -1,5 +1,3 @@
-//! Portable first-owner wire contract and power-cut-safe first-write storage.
-
 use ed25519_dalek::{Signer, SigningKey};
 use heapless::Vec;
 use seneschal::control::{

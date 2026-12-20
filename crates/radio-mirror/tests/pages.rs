@@ -1,8 +1,3 @@
-//! All seven pages, and the TRAFFIC ticker, through the mirror.
-//!
-//! The reference is `radio_face::render` into an independent buffer, so these
-//! tests do not compare the mirror with itself.
-
 use embedded_graphics::{pixelcolor::Rgb888, prelude::*};
 use radio_face::{
     DetailPolicy, EventKind, EventSource, HostSnapshot, InputEvent, InputProfile, LocalStatus,
@@ -122,7 +117,6 @@ fn traffic_ticker_shows_each_event_from_node_state() {
         let mut body = None;
         for source in [EventSource::Local, EventSource::Host] {
             for (index, kind) in kinds.into_iter().enumerate() {
-                // A minimal-detail snapshot still carries events: no names needed.
                 let host = HostSnapshot {
                     detail: DetailPolicy::Minimal,
                     event: Some(UiEvent {
@@ -174,7 +168,6 @@ fn traffic_ticker_shows_each_event_from_node_state() {
             }
         }
 
-        // Without a host event, the ticker falls back to local RX, then to none.
         for last_rx in [
             Some(RxSummary {
                 frame_len: 61,

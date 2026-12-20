@@ -1,6 +1,3 @@
-//! A propagation node's link service against a raw client: the stock request grammar,
-//! error answers and submission policy.
-
 use outrider::PropagationCost;
 use outrider::StampCost;
 use std::sync::Arc;
@@ -26,11 +23,9 @@ struct Pair {
     client: Arc<Endpoint>,
     client_identity: PrivateIdentity,
     announce: PeerAnnounce,
-    /// Proofs of link data packets the node sent the client.
     packet_proofs: Arc<AtomicUsize>,
 }
 
-/// Wire `client` to `node`, counting the node's proofs of link data packets.
 fn wire(client: &Endpoint, node: &Endpoint) -> Arc<AtomicUsize> {
     let (mut client_out, client_sink) = client.attach_interface().split();
     let (mut node_out, node_sink) = node.attach_interface().split();
@@ -286,7 +281,6 @@ async fn a_bad_stamp_packet_is_answered_0xf5_and_its_sender_not_throttled() {
     let served = server.await.unwrap().unwrap();
     assert_eq!((served.rejected, served.stored.inserted), (1, 0));
     assert!(node.store().is_empty());
-    // Stock's packet path throttles no one (`LXMRouter.py` 2303-2329).
     let sender = *pair.client_identity.public().hash().as_bytes();
     assert!(!node.is_throttled(&sender, NOW));
 }
@@ -356,7 +350,6 @@ async fn a_packet_the_store_refuses_as_too_large_goes_unproven() {
         entries: vec![entry(&pair.client_identity, 1, 0)],
     };
     session.send_data(&batch.encode().unwrap());
-    // The link goes on: the next request is answered.
     let offer = get(&mut session, Value::Array(vec![Value::Nil, Value::Nil])).await;
     assert_eq!(offer, Value::Array(Vec::new()));
     drop(session);

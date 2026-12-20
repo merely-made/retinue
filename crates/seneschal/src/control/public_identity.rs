@@ -1,25 +1,14 @@
-//! Fixed-size public-identity syntax validation shared by durable control code.
-//!
-//! A Retinue public identity is `x25519_public(32) || ed25519_verifying(32)`.
-//! X25519 public bytes are intentionally unconstrained here; only the Ed25519
-//! verifying-key encoding has syntax to validate.
-
 use ed25519_dalek::VerifyingKey;
 
-/// Exact byte length of one Retinue public identity.
 pub const RETINUE_PUBLIC_IDENTITY_LEN: usize = 64;
 const ED25519_OFFSET: usize = 32;
 
-/// Why a fixed-size Retinue public identity is syntactically invalid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PublicIdentityError {
-    /// The slice is not exactly one public identity.
     Length,
-    /// The Ed25519 verifying-key half is not a valid encoded point.
     InvalidEd25519,
 }
 
-/// Validates one Retinue public identity without allocation or Retinue runtime types.
 pub fn validate_retinue_public_identity(bytes: &[u8]) -> Result<(), PublicIdentityError> {
     let bytes: &[u8; RETINUE_PUBLIC_IDENTITY_LEN] =
         bytes.try_into().map_err(|_| PublicIdentityError::Length)?;
@@ -58,7 +47,6 @@ mod tests {
             Err(PublicIdentityError::Length)
         );
         let mut malformed = [0; RETINUE_PUBLIC_IDENTITY_LEN];
-        // This compressed Edwards-Y encoding does not decompress as an Ed25519 key.
         malformed[ED25519_OFFSET..].fill(2);
         assert_eq!(
             validate_retinue_public_identity(&malformed),

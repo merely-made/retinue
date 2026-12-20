@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Enforce the repository's 600-line ceiling on first-party Rust files.
+import argparse
+from pathlib import Path
+import sys
+import tomllib
+
+CLI_DESCRIPTION = """Enforce the repository's 600-line ceiling on first-party Rust files.
 
 A file over the ceiling fails unless validation/loc-baseline.toml lists it, and a
 listed file may only shrink. An entry for a file that is now within the ceiling,
@@ -8,11 +13,6 @@ or that no longer exists, also fails: the baseline must shrink with the code.
     python3 validation/loc_limit.py           # check
     python3 validation/loc_limit.py --prune   # drop entries that no longer apply
 """
-
-import argparse
-from pathlib import Path
-import sys
-import tomllib
 
 REPO = Path(__file__).resolve().parents[1]
 BASELINE = REPO / "validation" / "loc-baseline.toml"
@@ -40,18 +40,13 @@ def load_baseline():
 
 
 def write_baseline(entries):
-    lines = [
-        "# Files over the 600-line ceiling when it was first enforced. Entries may only",
-        "# shrink and must be removed once a file is within the ceiling.",
-        "",
-        "[files]",
-    ]
+    lines = ["[files]"]
     lines += [f'"{path}" = {count}' for path, count in sorted(entries.items())]
     BASELINE.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("--prune", action="store_true", help="drop entries that no longer apply")
     args = parser.parse_args()
 

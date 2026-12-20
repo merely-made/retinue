@@ -1,5 +1,3 @@
-//! Send-window growth and shrink, RTT tiers, and retransmit timing.
-
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -11,10 +9,6 @@ use crate::channel::{
     WINDOW_FLEXIBILITY, WINDOW_INITIAL, WINDOW_MAX,
 };
 
-/// Count how many envelopes `channel` puts on the wire to deliver `messages` messages over
-/// a lossless pipe whose one-way delay is `rtt/2` ticks (so a data->proof round trip is
-/// `rtt` ticks). Each sequence's proof returns once, `rtt` ticks after its first send;
-/// retransmits issued before then are the waste this measures.
 fn transmissions_over_rtt(
     mut channel: Channel,
     rtt: u64,
@@ -53,10 +47,6 @@ fn transmissions_over_rtt(
     Ok(total)
 }
 
-/// The adaptive retransmit timeout must not storm a slow medium. Over a 1000-tick round
-/// trip, the dynamic channel keys its timeout off the RTT estimate and sends close to one
-/// transmission per message. A fixed 4-tick timeout retransmits before any proof can
-/// return, and so spends all its tries and gives up on a link that was working.
 #[test]
 fn adaptive_timeout_does_not_storm_a_high_rtt_link() {
     let messages = 16;
@@ -70,13 +60,10 @@ fn adaptive_timeout_does_not_storm_a_high_rtt_link() {
         messages,
     );
 
-    // The adaptive channel sends roughly one frame per message (a small startup burst is
-    // allowed while its RTT estimate settles).
     assert!(
         adaptive < messages * 3,
         "adaptive sent {adaptive} for {messages} messages (should be near {messages})"
     );
-    // The fixed tiny timeout exhausts every try of its first window before a proof lands.
     let Err((sent, error)) = fixed_tiny else {
         panic!("a 4-tick timeout over a 1000-tick round trip must give up");
     };
@@ -101,7 +88,6 @@ fn max_window_one_serializes_half_duplex_turns() {
     assert_eq!(channel.window(), 1);
 }
 
-/// Prove every envelope one tick after it is sent until `proofs` have landed.
 fn prove_promptly<const W: usize, const Q: usize, const R: usize>(
     c: &mut Channel<W, Q, R>,
     now: &mut u64,
@@ -122,16 +108,12 @@ fn prove_promptly<const W: usize, const Q: usize, const R: usize>(
 
 #[test]
 fn window_shrinks_by_one_per_timeout() {
-    // Grow the window into the fast tier, then let eight fresh envelopes go unproved past
-    // their timeout. RNS steps the window down by one per timed-out envelope, and
-    // window_max with it while it stays more than WINDOW_FLEXIBILITY above window_min.
     let mut c: Channel<64, 4096> = Channel::new(0x0001);
     for i in 0..2000u16 {
         c.send(vec![i as u8]).expect("the send queue has room");
     }
     let mut now = 0u64;
     prove_promptly(&mut c, &mut now, 200);
-    // Let whatever is still in flight be proved, so only the fresh eight time out.
     for seq in 0..=u16::MAX {
         c.on_proof(seq, now);
     }
@@ -155,8 +137,6 @@ fn window_shrinks_by_one_per_timeout() {
         WINDOW_MAX as usize,
         "every envelope timed out together"
     );
-    // 48 timeouts against a floor of 16: the window stops at the floor, and window_max
-    // stops WINDOW_FLEXIBILITY above it.
     assert_eq!(c.window(), 16);
     assert_eq!(c.window_max, 16 + WINDOW_FLEXIBILITY);
 }
@@ -174,7 +154,6 @@ fn a_single_timeout_costs_one_window_step() {
     }
     let grown = c.window();
     let sent = c.poll_transmit(now);
-    // Prove all but the first, so exactly one envelope times out.
     for e in &sent[1..] {
         c.on_proof(e.sequence, now + 1);
     }
@@ -194,8 +173,6 @@ fn a_single_timeout_costs_one_window_step() {
 
 #[test]
 fn the_window_grows_by_one_per_proof_up_to_the_slow_ceiling() {
-    // A fresh channel sits in the slow tier: window 2, ceiling 5. A slow RTT never
-    // promotes, so proofs open the window one at a time and stop at 5.
     let mut c: Channel = Channel::with_initial_rtt(0x0001, 1_000);
     assert_eq!((c.window(), c.window_max, c.window_min), (2, 5, 2));
     for i in 0..64u16 {
@@ -217,7 +194,6 @@ fn the_window_grows_by_one_per_proof_up_to_the_slow_ceiling() {
 
 #[test]
 fn ten_medium_rounds_promote_to_the_medium_tier() {
-    // RTT 500 ticks sits between the fast and medium bounds.
     let mut c: Channel = Channel::with_initial_rtt(0x0001, 500);
     for i in 0..64u16 {
         c.send(vec![i as u8]).expect("the send queue has room");
@@ -243,9 +219,6 @@ fn ten_medium_rounds_promote_to_the_medium_tier() {
 
 #[test]
 fn window_grows_on_sustained_clean_proofs() {
-    // A dynamic channel starts at WINDOW_INITIAL. Prove a long run of packets cleanly and
-    // promptly (one-tick round trip): the RTT estimate falls into the fast tier, ten fast
-    // rounds promote window_max to WINDOW_MAX, and the window climbs to it.
     let mut c: Channel<64, 4096> = Channel::new(0x0001);
     assert_eq!(c.window(), WINDOW_INITIAL, "starts at the initial window");
     for i in 0..2000u16 {
@@ -266,15 +239,12 @@ fn a_link_slower_than_the_slow_tier_pins_the_window_to_one() {
 
 #[test]
 fn a_link_rtt_arriving_before_any_send_reselects_the_starting_window() {
-    // A responder builds its channel on a guess before the initiator's RTT packet; RNS
-    // builds its channel after, so a slow link still pins the window to one.
     let mut c: Channel = Channel::with_initial_rtt(0x0001, 750);
     c.set_initial_rtt(2_000);
     assert_eq!((c.window(), c.window_max, c.window_min), (1, 1, 1));
     c.set_initial_rtt(300);
     assert_eq!((c.window(), c.window_max, c.window_min), (2, 5, 2));
 
-    // Once something is on the wire the window is live state and is left alone.
     let mut c: Channel = Channel::with_initial_rtt(0x0001, 750);
     c.send(vec![1]).expect("the send queue has room");
     let _ = c.poll_transmit(0);
@@ -285,8 +255,6 @@ fn a_link_rtt_arriving_before_any_send_reselects_the_starting_window() {
 
 #[test]
 fn retransmits_back_off_by_half_again_and_give_up_after_five_tries() {
-    // One envelope, RTT 100, never proved. RNS's timeout for try n with one envelope in
-    // flight is 1.5^(n-1) * max(2.5 * 100, 25) * (1 + 1.5) = 625 * 1.5^(n-1) ticks.
     let mut c: Channel = Channel::with_initial_rtt(0x0001, 100);
     c.send(vec![7]).expect("the send queue has room");
     let mut sent_at = Vec::new();
@@ -298,7 +266,6 @@ fn retransmits_back_off_by_half_again_and_give_up_after_five_tries() {
             break;
         }
     }
-    // 625, 937, 1406, 2109, 3164 (floored).
     assert_eq!(sent_at, vec![0, 625, 1_562, 2_968, 5_077]);
     assert_eq!(failed_at, Some(8_241));
     assert_eq!(
@@ -312,7 +279,6 @@ fn retransmits_back_off_by_half_again_and_give_up_after_five_tries() {
 
 #[test]
 fn more_in_flight_stretches_every_deadline() {
-    // RNS raises every pending timeout when another envelope joins the ring.
     let mut c: Channel = Channel::with_initial_rtt(0x0001, 100);
     c.send(vec![1]).expect("the send queue has room");
     let _ = c.poll_transmit(0);
@@ -330,7 +296,6 @@ fn karns_rule_skips_rtt_samples_from_retransmits() {
     let _ = c.poll_transmit(0);
     let resent = c.poll_transmit(625);
     assert_eq!(resent.len(), 1, "retransmitted once");
-    // The proof might answer either transmission, so it says nothing about the RTT.
     c.on_proof(0, 700);
     assert_eq!(c.rtt, 100, "no sample from a retransmitted envelope");
 

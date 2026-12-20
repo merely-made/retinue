@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-# Design derived from Prns, github.com/KenAKAFrosty/Prns, Copyright (c) 2026 The Prns
-# Authors, MIT OR Apache-2.0 (MIT elected). The discipline is theirs; no Prns text is
-# copied here. See THIRD_PARTY_NOTICES.md and
-# design_docs/2026-08-10_prns_donor_ledger.md.
-"""Run the deterministic Retinue node-ingest corpus in a writable temporary copy."""
-
 from __future__ import annotations
 
 import argparse
@@ -14,9 +8,11 @@ import sys
 import tempfile
 from pathlib import Path
 
+CLI_DESCRIPTION = """Run the deterministic Retinue node-ingest corpus in a writable temporary copy."""
+
 
 def parser() -> argparse.ArgumentParser:
-    result = argparse.ArgumentParser(description=__doc__)
+    result = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     result.add_argument(
         "--target",
         default="retinue-node-ingest",
@@ -34,8 +30,6 @@ def main() -> int:
         return 2
 
     root = Path(__file__).resolve().parents[1]
-    # Seeds live beside the target that owns them, so adding a target cannot silently
-    # borrow another target's corpus and report coverage it never had.
     seeds = root / "fuzz/seeds" / args.target
     if not seeds.is_dir() or not any(seeds.iterdir()):
         print(f"fuzz error: immutable seed corpus is missing: {seeds}", file=sys.stderr)

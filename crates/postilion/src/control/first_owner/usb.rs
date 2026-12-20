@@ -1,5 +1,3 @@
-//! Literal USB Serial/JTAG carrier with KISS framing.
-
 use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -13,7 +11,6 @@ use tulle::kiss;
 
 use super::FirstOwnerExchange;
 
-/// Literal USB Serial/JTAG connection settings for the V4 first-owner carrier.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UsbFirstOwnerConfig {
     pub baud_rate: u32,
@@ -32,18 +29,15 @@ impl Default for UsbFirstOwnerConfig {
 }
 
 impl UsbFirstOwnerConfig {
-    /// The V4's native USB control lines must both remain deasserted.
     pub const fn dtr(&self) -> bool {
         false
     }
 
-    /// The V4's native USB control lines must both remain deasserted.
     pub const fn rts(&self) -> bool {
         false
     }
 }
 
-/// Serial/KISS carrier error. An EOF is not a terminal-operation acknowledgement.
 #[derive(Debug, thiserror::Error)]
 pub enum UsbFirstOwnerError {
     #[error("first-owner USB I/O failed: {0}")]
@@ -62,7 +56,6 @@ pub enum UsbFirstOwnerError {
     ReconnectRequired,
 }
 
-/// Reusable raw USB carrier. It deliberately has no configuration or identity field.
 pub struct UsbFirstOwnerTransport<T> {
     io: T,
     config: UsbFirstOwnerConfig,
@@ -72,8 +65,6 @@ pub struct UsbFirstOwnerTransport<T> {
 }
 
 impl UsbFirstOwnerTransport<serial2_tokio::SerialPort> {
-    /// Opens one explicit serial path. DTR and RTS remain false so native USB control-line
-    /// transitions cannot reset a V4 that is in its physical-presence window.
     pub fn open(
         path: impl AsRef<Path>,
         config: UsbFirstOwnerConfig,

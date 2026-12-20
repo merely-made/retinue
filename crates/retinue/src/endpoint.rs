@@ -1,13 +1,3 @@
-//! The endpoint runtime: the tokio shell that turns the R0–R4 primitives into a working
-//! peer.
-//!
-//! An [`Endpoint`] holds an identity, an address book, and any number of interfaces. A
-//! background router reads packets from every interface, tagged with the interface they
-//! arrived on, and dispatches them: announces populate the address book, inbound link
-//! requests are proved and surfaced as connections, and link data reaches the
-//! [`LinkStream`] for its link. This is the seam a host implements its own transport trait
-//! against; see the crate root.
-
 mod announces;
 mod attach;
 mod config;
@@ -104,7 +94,6 @@ pub use single::{ProofStrategy, ReceivedSingle, SingleDelivery, SinglePacketRece
 pub use stamp_store::{DestinationStampStore, StampDirectory};
 pub use stream::LinkStream;
 
-// The desktop's table sizes, which the shared transport tests also run at.
 #[cfg(test)]
 pub(crate) use dedup::PACKET_HASHES;
 #[cfg(test)]

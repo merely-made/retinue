@@ -1,9 +1,3 @@
-//! Signalman's app-owned, logged device graph.
-//!
-//! Stable radio identities are the graph identities. Chartulary is the only
-//! node and relation registry; views consume [`DeviceProjection`] rather than
-//! rebuilding a second network-shaped cache.
-
 use std::collections::BTreeMap;
 
 use periplus::{Author, EdgeId, EditSpec, GraphLog, Identified, NodeKey};
@@ -40,7 +34,6 @@ pub struct ProjectedRelation {
     pub fact: ManagementRelation,
 }
 
-/// One canonical graph projection shared by layout, canvas, and companion list.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DeviceProjection {
     pub topology_epoch: u64,
@@ -58,9 +51,6 @@ pub struct ReconcileReceipt {
 
 pub struct DeviceMere {
     graph: GraphLog<DeviceNode, DeviceRelation>,
-    // Chartulary exposes retraction by EdgeId but does not yet expose an
-    // EdgeId iterator. This is only the app-local retraction index; relation
-    // payloads remain authoritative in the logged graph.
     edge_ids: BTreeMap<ManagementRelationId, EdgeId>,
     generation: Option<ManagementGeneration>,
     selected: Option<ManagementNodeId>,
@@ -106,8 +96,6 @@ impl DeviceMere {
         accepted
     }
 
-    /// Reconcile desired source material as one attributed Chartulary batch.
-    /// An empty diff appends no batch.
     pub fn reconcile(&mut self, material: &ManagementMaterial) -> ReconcileReceipt {
         let desired_nodes: BTreeMap<_, _> = material
             .nodes
@@ -126,8 +114,6 @@ impl DeviceMere {
         let mut specs = Vec::new();
         let mut topology_changed = false;
 
-        // Remove changed or disappeared relation instances first. Their endpoint
-        // nodes remain as retained, stale device history.
         let removed_relations: Vec<_> = current_relations
             .iter()
             .filter(|(id, current)| desired_relations.get(*id) != Some(*current))
@@ -165,9 +151,6 @@ impl DeviceMere {
             }
         }
 
-        // Absence retains the last proven source stamp. It becomes stale only
-        // when the caller's captured time crosses the configured threshold;
-        // unrelated source generations therefore cannot churn retained facts.
         for (id, current) in &existing_nodes {
             if desired_nodes.contains_key(id) {
                 continue;

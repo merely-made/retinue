@@ -1,5 +1,3 @@
-//! Check the cache location before using it for a read or an atomic replacement.
-
 use std::env;
 use std::fs::{self, Metadata};
 use std::io;
@@ -100,8 +98,6 @@ fn check_ancestors(root: &Path) -> io::Result<()> {
     let uid = rustix::process::geteuid().as_raw();
     for path in root.ancestors() {
         let info = fs::symlink_metadata(path)?;
-        // A sticky system directory, such as /tmp, protects entries owned by
-        // this user or root. All other ancestors must deny writes to others.
         if !info.is_dir()
             || (info.uid() != 0 && info.uid() != uid)
             || (info.mode() & 0o022 != 0 && info.mode() & 0o1000 == 0)

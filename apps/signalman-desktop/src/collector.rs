@@ -1,5 +1,3 @@
-//! One finite, exclusive, read-only observation session selected by the owner.
-
 use crate::network::LayoutWake;
 use signalman::observation::{Admission, ObservationBundle, collect};
 use std::sync::{

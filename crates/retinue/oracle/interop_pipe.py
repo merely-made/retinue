@@ -1,18 +1,3 @@
-"""Does a retinue PipeInterface interoperate with stock RNS 1.5.7 both ways (C4)?
-
-(a) Stock's [[PipeInterface]] runs `pipe_peer` as its `command`, which serves retinue over
-    its stdio (`PipeInterface.py` 41-207). Stock must hear retinue's announce, has_path,
-    open a link that goes ACTIVE, and get a 431-byte link packet proved.
-(b) `pipe_peer spawn` attaches a retinue pipe to `stdio_tcp_bridge.py`, which carries the
-    HDLC to a stock TCPServerInterface. Stock must has_path and prove a link packet. The
-    bridge is then killed: retinue must go offline, respawn it after the 5 s respawn_delay
-    under the same interface id, and stock must re-learn the path over the new connection
-    and prove a packet on a fresh link.
-
-Each side runs in its own process, since stock RNS state is process-global.
-
-Run from the oracle/ directory:  ./.venv/bin/python -u interop_pipe.py
-"""
 from __future__ import annotations
 
 import os
@@ -38,7 +23,6 @@ def build(example: str, features: str) -> Path:
 
 
 def start_stock(interface: str, config: Path) -> None:
-    """Start stock RNS in this process with one interface section, configured in `config`."""
     import RNS
 
     (config / "config").write_text(
@@ -49,7 +33,6 @@ def start_stock(interface: str, config: Path) -> None:
 
 
 class Heard:
-    """Stock announce handler recording each announce of `retinue.<aspect>`."""
 
     def __init__(self, aspect: str) -> None:
         import RNS
@@ -63,7 +46,6 @@ class Heard:
 
 
 def link_and_prove(dest: bytes, aspect: str, size: int, label: str) -> dict[str, bool]:
-    """Open a stock link to retinue and send one packet, judged by stock's link and receipt."""
     import RNS
 
     identity = RNS.Identity.recall(dest)
