@@ -7,7 +7,9 @@ experimental and hobbyist, but so's the rest of my stack :D
 
 Building this taught me a bunch about how Reticulum works but I'm still learning.
 Using RNS normally, or even w/ RustPython to run RNS in process also works. 
-There are also other implementations available, like Ratspeak's and a few others. 
+There are also other implementations available, like microReticulum, Reticulum-Go, 
+Ratspeak's, etc.. I am mainly trying to make this one work well with a fork of
+p2panda. A long term project, but that's what hobbies are for.
 
 Each crate has its own README with more detail, and here's a generated overview.
 
