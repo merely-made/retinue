@@ -14,8 +14,9 @@ Build the fixture and the three programs it drives. Set the two executable paths
 ```powershell
 $env:CARGO_TARGET_DIR = 'C:\t\cargo-targets\murm'
 $env:CARGO_BUILD_BUILD_DIR = 'C:\t\cargo-targets\murm\build'
-cargo build --locked -p signalman --bin signalman --example radio_bridge -p outrider --example stock_propagation_server --example stock_propagation_fetch_receive
-cargo test --locked -p signalman --example radio_bridge
+cargo build --manifest-path apps/signalman/Cargo.toml --bin signalman --example radio_bridge
+cargo build -p outrider --example stock_propagation_server --example stock_propagation_fetch_receive
+cargo test --manifest-path apps/signalman/Cargo.toml --example radio_bridge
 
 $python = './crates/retinue/oracle/.venv/Scripts/python.exe'
 $lxmd = (Get-Command lxmd-rs.exe).Source

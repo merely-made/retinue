@@ -1,4 +1,4 @@
-# house hooks --no-decisions --bans . --bans apps/signalman-desktop --bans crates/pipit --bans crates/station-custody --clippy-base '-p postilion -p retinue -p tulle -p selvage -p seneschal -p station-route -p outrider -p radio-face -p radio-hand -p radio-mirror -p retinue-sim -p truchman --all-targets'
+# house hooks --no-decisions --bans . --bans apps/signalman --bans apps/signalman-desktop --bans crates/pipit --bans crates/station-custody --bans crates/station-route --clippy-base '-p postilion -p retinue -p tulle -p selvage -p seneschal -p outrider -p radio-face -p radio-hand -p radio-mirror -p retinue-sim -p truchman --all-targets' --clippy '--all-targets --manifest-path crates/station-route/Cargo.toml'
 fail_fast: true
 default_install_hook_types: [pre-commit, post-commit, pre-push]
 default_stages: [pre-commit]
@@ -13,13 +13,25 @@ repos:
         always_run: true
       - id: clippy
         name: clippy
-        entry: cargo clippy -p postilion -p retinue -p tulle -p selvage -p seneschal -p station-route -p outrider -p radio-face -p radio-hand -p radio-mirror -p retinue-sim -p truchman --all-targets
+        entry: cargo clippy -p postilion -p retinue -p tulle -p selvage -p seneschal -p outrider -p radio-face -p radio-hand -p radio-mirror -p retinue-sim -p truchman --all-targets
+        language: system
+        files: '(^|/)(Cargo\.toml|rust-toolchain\.toml|[^/]+\.rs)$'
+        pass_filenames: false
+      - id: clippy-2
+        name: clippy --all-targets --manifest-path crates/station-route/Cargo.toml
+        entry: cargo clippy --all-targets --manifest-path crates/station-route/Cargo.toml
         language: system
         files: '(^|/)(Cargo\.toml|rust-toolchain\.toml|[^/]+\.rs)$'
         pass_filenames: false
       - id: convergence
         name: convergence
         entry: house convergence
+        language: system
+        files: '(^|/)(Cargo\.toml|rust-toolchain(\.toml)?|deny\.toml|duplicates\.toml|\.pre-commit-config\.yaml|\.cargo/.*|[^/]+\.rs)$'
+        pass_filenames: false
+      - id: convergence-apps-signalman
+        name: convergence apps/signalman
+        entry: house convergence --manifest apps/signalman/Cargo.toml
         language: system
         files: '(^|/)(Cargo\.toml|rust-toolchain(\.toml)?|deny\.toml|duplicates\.toml|\.pre-commit-config\.yaml|\.cargo/.*|[^/]+\.rs)$'
         pass_filenames: false
@@ -38,6 +50,12 @@ repos:
       - id: convergence-crates-station-custody
         name: convergence crates/station-custody
         entry: house convergence --manifest crates/station-custody/Cargo.toml
+        language: system
+        files: '(^|/)(Cargo\.toml|rust-toolchain(\.toml)?|deny\.toml|duplicates\.toml|\.pre-commit-config\.yaml|\.cargo/.*|[^/]+\.rs)$'
+        pass_filenames: false
+      - id: convergence-crates-station-route
+        name: convergence crates/station-route
+        entry: house convergence --manifest crates/station-route/Cargo.toml
         language: system
         files: '(^|/)(Cargo\.toml|rust-toolchain(\.toml)?|deny\.toml|duplicates\.toml|\.pre-commit-config\.yaml|\.cargo/.*|[^/]+\.rs)$'
         pass_filenames: false

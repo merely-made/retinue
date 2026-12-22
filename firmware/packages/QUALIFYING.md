@@ -46,7 +46,7 @@ its files and a file replaced upstream must be refused.
    `linkboy flash PORT DRAFT.toml v4@REVISION --receipt RECEIPT.json` for a V4. Complete
    the package's `manual_check` with the vendor's own interface.
 7. **Check Signalman's stock-companion client against it.** Connect over USB with
-   `cargo run -p signalman --features comms --example stock_companion_pair -- probe
+   `cargo run --manifest-path apps/signalman/Cargo.toml --features comms --example stock_companion_pair -- probe
    <meshtastic|meshcore> PORT REALM NEW-OUTPUT-DIR` and observe:
    - the handshake completes, and the version notice equals the entry's `version`
      (`Meshtastic firmware ...`, or `MeshCore firmware ..., companion API N` with N at least 3);

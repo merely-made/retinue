@@ -101,7 +101,7 @@ command = ["cargo", "test", "-p", "retinue", "--no-default-features"]
 [[suite]]
 id = "signalman-comms"
 tier = "pr"
-command = ["cargo", "test", "-p", "signalman", "--features", "comms"]
+command = ["cargo", "test", "--manifest-path", "apps/signalman/Cargo.toml", "--features", "comms"]
 
 [[suite]]
 id = "t114-firmware"

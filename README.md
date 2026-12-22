@@ -138,8 +138,8 @@ cargo test -p retinue      # or any host crate by name
 cargo run -p linkboy -- list
 cargo run -p linkboy -- flash <device> <package>
 
-# Radio host app
-cargo run -p signalman -- <port> [name] [bw_khz] [phy|rnode]
+# Radio host app (own workspace root)
+cargo run --manifest-path apps/signalman/Cargo.toml --bin signalman -- <port> [name] [bw_khz] [phy|rnode]
 
 # Firmware (workspace member, not a default member)
 cargo build -p tulle-t114-phy --release --target thumbv7em-none-eabihf
@@ -166,9 +166,9 @@ The exporter accepts a revalidated survey archive or bounded original files,
 without opening a radio or obtaining credentials:
 
 ```sh
-cargo run --features portable-scenes -p signalman --bin signalman-survey-scene -- \
+cargo run --manifest-path apps/signalman/Cargo.toml --features portable-scenes --bin signalman-survey-scene -- \
   survey.json terrain.scene.json
-cargo run --features portable-scenes -p signalman --bin signalman-survey-scene -- \
+cargo run --manifest-path apps/signalman/Cargo.toml --features portable-scenes --bin signalman-survey-scene -- \
   --gpx track.gpx terrain.scene.json capture.json
 ```
 
