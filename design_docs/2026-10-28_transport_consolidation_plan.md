@@ -1,6 +1,6 @@
 # Transport consolidation through Murm
 
-**Status:** 2026-11-03: T1 and T7 landed. T2 to T6 retain their remaining gates.
+**Status:** 2026-12-23: T1, T3 and T7 landed. T2 and T4 to T6 retain their remaining gates.
 T7 follows Mark's instruction to continue with Stickleback after the Distillery
 extraction. T6 (admitted
 services onto the secure setup gate), added from the 2026-10-31 survey, has
@@ -94,7 +94,8 @@ other domain's live intake goes through.
   `murm-replication` alias continues to name the core Stickleback store.
   Isonetry declares neither `p2panda-net` nor
   `p2panda-sync`.
-- Needs: Isocosm's owner.
+- Status: landed 2026-12-07 (isocosm `6e3022f2`). Campaign sync holds a
+  `murm_sync::JoinedSpace` on lane `isocosm/campaign/v1`.
 
 ### T4. Distillery's remote backend over a Murm endpoint
 
@@ -187,8 +188,9 @@ deletion was again rejected by automatic approval review as "blocked by policy".
   - **Already through Murm:** `graphshell-host` and Woodshed use `murm-webrtc`.
     Mere's `fetch` (with its `iroh-blobs` feature) and `knot-editor` go through
     `transport`.
-  - **Bypassing Murm:** Isonetry's `iroh_link.rs` and `campaign_sync.rs` (T2,
-    T3), Distillery's `burn-remote` (T4) and the co-op relay fixture (T5).
+  - **Bypassing Murm:** Isonetry's `iroh_link.rs` (T2), Distillery's
+    `burn-remote` (T4) and the co-op relay fixture (T5). `campaign_sync.rs`
+    (T3) was here until 2026-12-07.
   - **Direct on purpose:** Djinn's `tests/knot_residue.rs` uses iroh and
     p2panda-net as the baselines it measures Knot's residue against.
 - 2026-10-28: after T1, the normal dependencies that name p2panda-net are Murm's
@@ -302,14 +304,17 @@ The Graphshell adapter selects `murm-sync` only on native targets through
 model journal selects its direct sync dependency through `inference-model`.
 The browser library, Genet web smoke and OPFS probe check on wasm32 as well.
 
-T2/T3 are still open: Isonetry's campaign still authors/runs its own LogSync
-path. T4/T5 and the remaining service-admission work in T6 also retain their
-own gates. These local peer and compile results do not replace headed, radio,
-remote-host or W3 recovery/two-host receipts. Mere's next extraction and directory
-scope is its refreshed source homes map; Station Custody is the first ready cut.
+T2 is still open: Isonetry's VTT session still binds its own iroh endpoint. T3
+landed on 2026-12-07. T4/T5 and the remaining service-admission work in T6 also
+retain their own gates. These local peer and compile results do not replace
+headed, radio, remote-host or W3 recovery/two-host receipts. Mere's next
+extraction and directory scope is its refreshed source homes map; Station Custody
+is the first ready cut.
 
 ## Progress
 
+- 2026-12-23: T3 marked landed: isocosm `6e3022f2` (2026-12-07) joins campaign
+  sync through `JoinedSpace`.
 - 2026-11-03: T7 landed: Eidetic `7a3453a`, Murm `ce53ceb`, and the receiving
   domain/application cohorts recorded above. The receipt retains exact pushed
   revisions, current compiler profiles, source/lock equivalence and cleanup

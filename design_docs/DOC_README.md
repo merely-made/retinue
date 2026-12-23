@@ -1,4 +1,4 @@
-# Murm Documentation Index
+# Retinue Documentation Index
 
 Pipit codec source consolidation is recorded in the [family integration plan](2026-11-02_murm_family_move_plan.md#pipit-consolidation-2026-11-04); its independent crate is consumed by Outrider voice and Signalman.
 

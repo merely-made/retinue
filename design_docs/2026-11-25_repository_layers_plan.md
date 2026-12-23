@@ -361,9 +361,9 @@ Left by the cut:
 - **The site's registry.** It has no entry for Murm, so its graph still
   draws Mere to Retinue where the direct edge is now Mere to Murm. Five
   evidence lines in `content/specs.toml` say `murm/native/crates/...`.
-- **Stale links.** `firmware/packages` and `design_docs/archive_docs` still
-  say `merely-made/murm`; so do other repositories' links to
-  `merely-made/murm/blob/<commit>`, which now need `retinue`.
+- **Stale links.** `design_docs/archive_docs` still says `merely-made/murm`; so
+  do other repositories' links to `merely-made/murm/blob/<commit>`, which now
+  need `retinue`. `firmware/packages` was corrected on 2026-12-23.
 - **Other machines.** A clone made as `murm` before the cut holds Retinue's
   history. Its remote needs the `retinue` URL, and Murm needs a fresh clone.
 
