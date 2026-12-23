@@ -1,6 +1,7 @@
 # Transport consolidation through Murm
 
-**Status:** 2026-12-23: T1, T3 and T7 landed. T2 and T4 to T6 retain their remaining gates.
+**Status:** 2026-12-23: T1, T3 and T7 landed. Mark ruled that T2 goes ahead now; it is not
+started. T4 to T6 retain their remaining gates.
 T7 follows Mark's instruction to continue with Stickleback after the Distillery
 extraction. T6 (admitted
 services onto the secure setup gate), added from the 2026-10-31 survey, has
@@ -67,10 +68,10 @@ consumer has to opt out, not just one."
 
 ### T2. Isonetry's VTT session over Murm's `Transport`
 
-isocosm `crates/isonetry/src/iroh_link.rs` (517 lines, the `iroh` feature, which
-`isometry-genet` enables) builds its own iroh `Endpoint` and parses its own
+isocosm `crates/isonetry/src/iroh_link.rs` (the `iroh` feature, which
+`isocosm-genet` enables) builds its own iroh `Endpoint` and parses its own
 `EndpointTicket`s, then runs one bidirectional stream per peer under ALPN
-`isocosm/session/v25` (`isometry/session/v22` when surveyed). It admits no
+`isocosm/session/v26` (`isometry/session/v22` when surveyed). It admits no
 peer through Notochord; a session keys peers by a hash of the iroh remote id. That duplicates `Transport::connect`/`accept` on an ALPN
 and Murm's `encode_peer_ticket`/`decode_peer_ticket`, which use the same
 `EndpointTicket` text. The session keeps a second endpoint implementation with
@@ -78,10 +79,13 @@ its own identity, relay and discovery defaults, and Murm's transport diagnostics
 (mere murm runtime plan M8) cannot see it. Every iroh bump also has to edit
 isonetry's manifest.
 
-- Done when: the `iroh` feature runs on `P2pandaTransport` and `Transport`
-  streams; tickets stay `EndpointTicket` strings; any wire change moves the ALPN
-  with `PROTOCOL_VERSION`; isonetry declares neither `iroh` nor `iroh-tickets`.
-- Needs: Isocosm's owner, since the session protocol is theirs.
+- Ruled (Mark, 2026-12-23): asked whether the session should move now, which
+  changes how it identifies peers and bumps its ALPN: "Move now".
+- Done when: the `iroh` feature runs on `IrohTransport` and `Transport`
+  streams; peers are known by Murm's `PeerID`; tickets stay `EndpointTicket`
+  strings; any wire change moves the ALPN with `PROTOCOL_VERSION`; the bounds
+  Isonetry gained on 2026-12-23 (join timeout, frame size, peer queue) still
+  hold; isonetry declares neither `iroh` nor `iroh-tickets`.
 
 ### T3. Isonetry campaign sync through `JoinedSpace`
 
@@ -313,6 +317,7 @@ is the first ready cut.
 
 ## Progress
 
+- 2026-12-23: Mark ruled that T2 moves now. No code changed.
 - 2026-12-23: T3 marked landed: isocosm `6e3022f2` (2026-12-07) joins campaign
   sync through `JoinedSpace`.
 - 2026-11-03: T7 landed: Eidetic `7a3453a`, Murm `ce53ceb`, and the receiving
