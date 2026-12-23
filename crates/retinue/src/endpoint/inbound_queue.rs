@@ -27,7 +27,7 @@ impl Lane {
         Self::IngressLimited,
     ];
 
-    const fn depth(self) -> usize {
+    pub(super) const fn depth(self) -> usize {
         match self {
             Self::Data => 1024,
             Self::Announce | Self::PathRequest => 128,

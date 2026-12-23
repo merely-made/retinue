@@ -451,3 +451,32 @@ async fn held_announces_have_an_endpoint_ceiling_and_leave_with_their_row() {
     route(&ep.shared, newcomer, peer_announce(0x78, "evicted").0);
     assert_eq!(ep.shared.held_announces.lock().unwrap().held(noisy), 0);
 }
+
+#[tokio::test]
+async fn unread_announces_stop_at_the_queue_depth_and_are_still_learned() {
+    let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x59; 64]));
+    let iface = ep.attach_interface().id();
+    let hear = |seed: u8| {
+        let (packet, announce) = peer_announce(seed, "unread");
+        let destination = announce.destination;
+        process_verified_announce(&ep.shared, iface, packet, announce);
+        destination
+    };
+
+    let heard: Vec<_> = (1..=128 + 3).map(hear).collect();
+    let mut held = Vec::new();
+    while let Ok(announce) = ep.announce_rx.try_lock().unwrap().try_recv() {
+        held.push(announce.destination);
+    }
+    assert_eq!(held.len(), 128);
+    assert_eq!(held, heard[..128], "the newest are dropped");
+    assert_eq!(ep.routing_counters().unread_announces_dropped, 3);
+    assert!(heard.iter().all(|dest| ep.resolve(*dest).is_some()));
+
+    let next = hear(200);
+    assert_eq!(
+        ep.next_announcement().await.unwrap().destination,
+        next,
+        "a read makes room"
+    );
+}

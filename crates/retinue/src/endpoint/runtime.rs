@@ -24,7 +24,7 @@ use super::dedup::{LinkPacketMemory, PACKET_HASHES, PATH_REQUEST_TAGS, hash_list
 use super::discovery::Discovery;
 use super::facts::PeerAnnounce;
 use super::inbound::{Accepted, AcceptedResource, InboundLinks};
-use super::inbound_queue;
+use super::inbound_queue::{self, Lane};
 use super::known_destinations::KNOWN_DESTINATIONS_INTERVAL;
 use super::local::LocalState;
 use super::rebroadcast::{Rebroadcasting, start_rebroadcast_driver};
@@ -40,8 +40,8 @@ pub struct Endpoint {
     pub(super) accepted_rx: AsyncMutex<mpsc::UnboundedReceiver<Accepted>>,
     pub(super) reliable_accepted_rx: AsyncMutex<mpsc::UnboundedReceiver<Accepted>>,
     pub(super) resource_accepted_rx: AsyncMutex<mpsc::UnboundedReceiver<AcceptedResource>>,
-    pub(super) announce_rx: AsyncMutex<mpsc::UnboundedReceiver<PeerAnnounce>>,
-    pub(super) single_rx: AsyncMutex<mpsc::UnboundedReceiver<ReceivedSingle>>,
+    pub(super) announce_rx: AsyncMutex<mpsc::Receiver<PeerAnnounce>>,
+    pub(super) single_rx: AsyncMutex<mpsc::Receiver<ReceivedSingle>>,
 }
 
 pub(super) fn endpoint_closed() -> io::Error {
@@ -50,16 +50,14 @@ pub(super) fn endpoint_closed() -> io::Error {
 
 pub(super) async fn recv_until_closed<T>(
     shared: &Arc<Shared>,
-    receiver: &AsyncMutex<mpsc::UnboundedReceiver<T>>,
+    next: impl Future<Output = Option<T>>,
 ) -> io::Result<T> {
     let closed = shared.closed_notify.notified();
     if shared.is_closed() {
         return Err(endpoint_closed());
     }
     tokio::select! {
-        value = async {
-            receiver.lock().await.recv().await
-        } => {
+        value = next => {
             if shared.is_closed() {
                 Err(endpoint_closed())
             } else {
@@ -94,8 +92,8 @@ impl Endpoint {
         let (reliable_accepted_tx, reliable_accepted_rx) = mpsc::unbounded_channel::<Accepted>();
         let (resource_accepted_tx, resource_accepted_rx) =
             mpsc::unbounded_channel::<AcceptedResource>();
-        let (announce_tx, announce_rx) = mpsc::unbounded_channel::<PeerAnnounce>();
-        let (single_tx, single_rx) = mpsc::unbounded_channel::<ReceivedSingle>();
+        let (announce_tx, announce_rx) = mpsc::channel::<PeerAnnounce>(Lane::Announce.depth());
+        let (single_tx, single_rx) = mpsc::channel::<ReceivedSingle>(Lane::Data.depth());
 
         let shared = Arc::new(Shared {
             network_stamps: Mutex::default(),

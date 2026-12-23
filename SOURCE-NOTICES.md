@@ -24,9 +24,11 @@ SPDX-License-Identifier: MPL-2.0
 - `crates/station-custody/src/bin/station-provision.rs`
 - `crates/station-custody/src/control.rs`
 - `crates/station-custody/src/head.rs`
+- `crates/station-custody/src/head/tests.rs`
 - `crates/station-custody/src/lease.rs`
 - `crates/station-custody/src/lib.rs`
 - `crates/station-custody/src/readings.rs`
+- `crates/station-custody/src/tests.rs`
 - `crates/station-custody/tests/dr_c_pending.rs`
 - `crates/station-route/src/cadence.rs`
 - `crates/station-route/src/fixture.rs`

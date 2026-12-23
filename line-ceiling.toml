@@ -31,11 +31,3 @@ reason = "The V4's single owner for live radio and durable board state. Existing
 [[exception]]
 path = "crates/station-custody/src/control.rs"
 reason = "Signed low-bandwidth control frames for a sited station. Existing source-size debt; a responsibility split must preserve SitedStationControlSigner, SitedStationControl, SitedStationControlBody and existing module visibility."
-
-[[exception]]
-path = "crates/station-custody/src/head.rs"
-reason = "The unattended sited-station host. Existing source-size debt; a responsibility split must preserve SitedStationHead, SitedStationHeadCore, HeadPersistence and existing module visibility."
-
-[[exception]]
-path = "crates/station-custody/src/lib.rs"
-reason = "Persona-backed custody adapter for Djinn-managed Retinue stations. Existing source-size debt; a responsibility split must preserve FirstOwnerCredential, ControllerStatusError, FirstOwnerCredentialError and existing module visibility."

@@ -172,7 +172,10 @@ impl Endpoint {
     }
 
     pub async fn accept_on_any(&self) -> io::Result<Accepted> {
-        let accepted = recv_until_closed(&self.shared, &self.accepted_rx).await?;
+        let accepted = recv_until_closed(&self.shared, async {
+            self.accepted_rx.lock().await.recv().await
+        })
+        .await?;
         self.shared
             .inbound
             .lock()
@@ -186,7 +189,10 @@ impl Endpoint {
     }
 
     pub async fn accept_reliable_on_any(&self) -> io::Result<Accepted> {
-        let accepted = recv_until_closed(&self.shared, &self.reliable_accepted_rx).await?;
+        let accepted = recv_until_closed(&self.shared, async {
+            self.reliable_accepted_rx.lock().await.recv().await
+        })
+        .await?;
         self.shared
             .inbound
             .lock()
@@ -196,7 +202,10 @@ impl Endpoint {
     }
 
     pub async fn accept_resource(&self) -> io::Result<AcceptedResource> {
-        let accepted = recv_until_closed(&self.shared, &self.resource_accepted_rx).await?;
+        let accepted = recv_until_closed(&self.shared, async {
+            self.resource_accepted_rx.lock().await.recv().await
+        })
+        .await?;
         self.shared
             .inbound
             .lock()

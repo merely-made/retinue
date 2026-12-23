@@ -3,6 +3,8 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use tokio::sync::mpsc;
+
 use crate::announce::{Announce, AnnounceBlob};
 use crate::announce_admission::{
     AnnounceIngressCounters, AnnounceIngressPolicy, DestinationVerdict, InterfaceVerdict,
@@ -181,7 +183,10 @@ impl Endpoint {
     }
 
     pub async fn next_announcement(&self) -> io::Result<PeerAnnounce> {
-        recv_until_closed(&self.shared, &self.announce_rx).await
+        recv_until_closed(&self.shared, async {
+            self.announce_rx.lock().await.recv().await
+        })
+        .await
     }
 }
 
@@ -447,7 +452,7 @@ fn publish_accepted(
     shared.learn_path(destination, iface, pkt.hops, pkt.transport);
     if admitted {
         let sequence = shared.announce_sequence.fetch_add(1, Ordering::Relaxed) + 1;
-        let _ = shared.announce_tx.send(PeerAnnounce {
+        let queued = shared.announce_tx.try_send(PeerAnnounce {
             destination,
             identity: announce.identity,
             app_data: announce.app_data,
@@ -456,5 +461,11 @@ fn publish_accepted(
             transport: pkt.transport,
             sequence,
         });
+        if let Err(mpsc::error::TrySendError::Full(_)) = queued {
+            shared
+                .routing_stats
+                .unread_announces_dropped
+                .fetch_add(1, Ordering::Relaxed);
+        }
     }
 }

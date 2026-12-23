@@ -365,3 +365,45 @@ async fn frame_failures_are_classified_as_stock_does() {
     assert_eq!((stats.ifac_violations, stats.protocol_violations), (2, 2));
     assert_eq!(stats.rx_packets, 4);
 }
+
+#[tokio::test]
+async fn unread_singles_stop_at_the_queue_depth_and_only_queued_ones_are_proved() {
+    let ep = rns160(PrivateIdentity::from_secret_bytes(&[0x57; 64]));
+    let name = DestinationName::new("retinue", ["unread"]);
+    let dest = name.destination_hash(ep.identity());
+    ep.register(name.clone(), b"");
+    ep.set_proof_strategy(&name, ProofStrategy::All).unwrap();
+    let wire = ep.attach_interface();
+    let payload =
+        crate::token::encrypt_to_identity(ep.identity(), &[7; KEY_LEN], &[8; IV_LEN], b"unread");
+    let single = single_packet(dest, payload);
+    let hash = |n: u16| {
+        let mut bytes = [0; 32];
+        bytes[..2].copy_from_slice(&n.to_be_bytes());
+        bytes
+    };
+
+    let mut proofs = 0;
+    for n in 0..1024 + 3 {
+        deliver_single(&ep.shared, wire.id(), &single, hash(n));
+        proofs += usize::from(wire.outbound.queues.pop().is_some());
+    }
+    let mut held = Vec::new();
+    while let Ok(single) = ep.single_rx.try_lock().unwrap().try_recv() {
+        held.push(single.packet_hash());
+    }
+    assert_eq!((held.len(), proofs), (1024, 1024));
+    assert!(
+        held.into_iter().eq((0..1024).map(hash)),
+        "the newest are dropped"
+    );
+    assert_eq!(ep.routing_counters().unread_singles_dropped, 3);
+
+    deliver_single(&ep.shared, wire.id(), &single, hash(2000));
+    assert_eq!(
+        ep.accept_single().await.unwrap().packet_hash(),
+        hash(2000),
+        "a read makes room"
+    );
+    assert!(wire.outbound.queues.pop().is_some());
+}

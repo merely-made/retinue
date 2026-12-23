@@ -110,6 +110,8 @@ pub struct RoutingCounters {
     pub inbound_announces_dropped: u64,
     pub inbound_path_requests_dropped: u64,
     pub inbound_ingress_limited_dropped: u64,
+    pub unread_announces_dropped: u64,
+    pub unread_singles_dropped: u64,
     pub tunnels_synthesized: u64,
     pub tunnel_paths_restored: u64,
 }
@@ -151,6 +153,8 @@ pub(super) struct RoutingStats {
     pub(super) inbound_announces_dropped: AtomicU64,
     pub(super) inbound_path_requests_dropped: AtomicU64,
     pub(super) inbound_ingress_limited_dropped: AtomicU64,
+    pub(super) unread_announces_dropped: AtomicU64,
+    pub(super) unread_singles_dropped: AtomicU64,
     pub(super) tunnels_synthesized: AtomicU64,
     pub(super) tunnel_paths_restored: AtomicU64,
 }
@@ -199,6 +203,8 @@ impl RoutingStats {
             inbound_ingress_limited_dropped: self
                 .inbound_ingress_limited_dropped
                 .load(Ordering::Relaxed),
+            unread_announces_dropped: self.unread_announces_dropped.load(Ordering::Relaxed),
+            unread_singles_dropped: self.unread_singles_dropped.load(Ordering::Relaxed),
             tunnels_synthesized: self.tunnels_synthesized.load(Ordering::Relaxed),
             tunnel_paths_restored: self.tunnel_paths_restored.load(Ordering::Relaxed),
         }

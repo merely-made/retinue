@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::destination::DestinationName;
 use crate::hash::{AddressHash, NameHash};
@@ -318,7 +318,10 @@ impl Endpoint {
     }
 
     pub async fn accept_single(&self) -> io::Result<ReceivedSingle> {
-        recv_until_closed(&self.shared, &self.single_rx).await
+        recv_until_closed(&self.shared, async {
+            self.single_rx.lock().await.recv().await
+        })
+        .await
     }
 }
 
@@ -353,14 +356,23 @@ pub(super) fn deliver_single(
     else {
         return;
     };
-    let _ = shared.single_tx.send(ReceivedSingle {
+    let queued = shared.single_tx.try_send(ReceivedSingle {
         destination: pkt.destination,
         interface: iface,
         data,
         ratchet_id,
         packet_hash,
     });
-    if proof_strategy == ProofStrategy::All {
-        shared.send_single_proof(iface, &packet_hash);
+    match queued {
+        Ok(()) if proof_strategy == ProofStrategy::All => {
+            shared.send_single_proof(iface, &packet_hash);
+        }
+        Err(mpsc::error::TrySendError::Full(_)) => {
+            shared
+                .routing_stats
+                .unread_singles_dropped
+                .fetch_add(1, Ordering::Relaxed);
+        }
+        _ => {}
     }
 }
