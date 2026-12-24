@@ -15,7 +15,7 @@ pub mod observation;
 #[cfg(feature = "comms")]
 pub mod radio_comms;
 pub mod survey;
-pub mod voice;
+pub use signalman_messages::voice;
 
 pub use firmware::{
     DeviceCandidate, FirmwareCatalog, FirmwareDownloadWorker, FirmwareError, FirmwareInstallNotice,

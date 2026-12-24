@@ -1,5 +1,5 @@
-use super::{MessageId, MessageStatus};
 use crate::voice::VoiceClipError;
+use crate::{MessageId, MessageStatus};
 
 #[derive(Debug, thiserror::Error)]
 pub enum MessageError {
@@ -15,6 +15,8 @@ pub enum MessageError {
     UnknownMessage(MessageId),
     #[error("message {0:?} conflicts with an existing object")]
     ConflictingMessage(MessageId),
+    #[error("message {0:?} has a status for the other direction")]
+    UnsuitableStatus(MessageId),
     #[error("incoming message {0:?} cannot take an outgoing status")]
     IncomingStatusChange(MessageId),
     #[error("message {id:?} cannot move from {from:?} to {to:?}")]

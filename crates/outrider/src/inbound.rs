@@ -5,7 +5,7 @@ use retinue::endpoint::Endpoint;
 use retinue::hash::AddressHash;
 use retinue::identity::Identity;
 
-use crate::announce::delivery_destination;
+use crate::destination::delivery_destination;
 use crate::codec::DecodedLxmf;
 use crate::ticket::{self, StampFault, StampOutcome, TICKET_LEN};
 

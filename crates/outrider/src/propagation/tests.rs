@@ -10,7 +10,7 @@ use super::msgpack::{
     decode_id_response, decode_one, encode_value,
 };
 use super::*;
-use crate::announce::delivery_destination;
+use crate::destination::delivery_destination;
 use crate::codec::LxmfPayload;
 use crate::stamp::STAMP_LEN;
 

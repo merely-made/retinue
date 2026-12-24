@@ -1,0 +1,39 @@
+[workspace]
+exclude = ["authority-guest"]
+
+[package]
+name = "conversation-records"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.97.1"
+license = "MPL-2.0"
+repository = "https://github.com/merely-made/retinue"
+description = "Signalman's accounts, messages and contacts as records of the conversations mere: written, read, merged and validated."
+publish = false
+
+[dependencies]
+gaz = { git = "https://github.com/merely-made/dramatis.git", branch = "main" }
+hex = { version = "0.4", features = ["serde"] }
+insigne = { git = "https://github.com/merely-made/dramatis.git", branch = "main", features = ["verify"] }
+mere = { version = "0.1.0", git = "https://github.com/merely-made/mere.git", branch = "main", default-features = false }
+mere-records = { git = "https://github.com/merely-made/mere.git", branch = "main" }
+outrider = { version = "0.3.0", path = "../../crates/outrider", default-features = false }
+retinue = { version = "0.3.0", path = "../../crates/retinue", default-features = false, features = ["alloc"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+signalman-messages = { path = "../../crates/signalman-messages" }
+
+[dev-dependencies]
+mere-test-surface = { git = "https://github.com/merely-made/mere.git", branch = "main" }
+personae = { git = "https://github.com/merely-made/dramatis.git", branch = "main" }
+
+[patch.crates-io]
+# house patches --from https://github.com/merely-made/mere.git
+oxjsonld = { git = "https://github.com/mark-ik/oxigraph", branch = "mark-ik/0.5" }
+oxrdf = { git = "https://github.com/mark-ik/oxigraph", branch = "mark-ik/0.5" }
+oxrdfio = { git = "https://github.com/mark-ik/oxigraph", branch = "mark-ik/0.5" }
+oxrdfxml = { git = "https://github.com/mark-ik/oxigraph", branch = "mark-ik/0.5" }
+oxsdatatypes = { git = "https://github.com/mark-ik/oxigraph", branch = "mark-ik/0.5" }
+oxttl = { git = "https://github.com/mark-ik/oxigraph", branch = "mark-ik/0.5" }
+# end house patches

@@ -12,6 +12,7 @@ members = [
     "crates/radio-hand",
     "crates/radio-mirror",
     "crates/retinue-sim",
+    "crates/signalman-messages",
     "crates/truchman",
     "firmware/heltec-v4-phy",
     "firmware/t114-phy",
@@ -21,6 +22,7 @@ exclude = [
     "crates/pipit",
     "apps/signalman",
     "apps/signalman-desktop",
+    "apps/signalman-records",
     "crates/station-custody",
     "crates/station-route",
     "vendor/embedded-graphics",
@@ -40,6 +42,7 @@ default-members = [
     "crates/radio-hand",
     "crates/radio-mirror",
     "crates/retinue-sim",
+    "crates/signalman-messages",
     "crates/truchman",
 ]
 

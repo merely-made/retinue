@@ -25,3 +25,5 @@ target-*/
 cargo-home-*/
 
 Cargo.lock
+
+/apps/signalman-records/authority-guest/wit/

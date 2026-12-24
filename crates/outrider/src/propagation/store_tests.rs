@@ -8,7 +8,7 @@ use rmpv::Value;
 use super::msgpack::{GetRequest, decode_get_request, decode_one, encode_value};
 use super::policy::score_stamps;
 use super::*;
-use crate::announce::delivery_destination;
+use crate::destination::delivery_destination;
 use crate::codec::LxmfPayload;
 use crate::stamp::STAMP_LEN;
 

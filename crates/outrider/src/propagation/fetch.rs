@@ -9,7 +9,8 @@ use super::{
     DEFAULT_MAX_PROPAGATION_BATCH_BYTES, FETCH_LIMIT, PropagationAnnounce, PropagationError,
     PropagationMessage, propagation_destination,
 };
-use crate::announce::{delivery_destination, delivery_name, resolve_source};
+use crate::announce::resolve_source;
+use crate::destination::{delivery_destination, delivery_name};
 use crate::codec::{DEFAULT_MAX_MESSAGE_BYTES, DecodedLxmf};
 use crate::inbound::{Verification, check_stamp, verify};
 use crate::ticket::StampOutcome;

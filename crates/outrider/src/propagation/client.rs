@@ -13,7 +13,7 @@ use super::{
     PropagationAnnounce, PropagationBatch, PropagationEntry, PropagationError, PropagationMessage,
     propagation_destination,
 };
-use crate::announce::delivery_destination;
+use crate::destination::delivery_destination;
 use crate::codec::{LxmfPayload, prepare};
 use crate::stamp::{
     MESSAGE_WORKBLOCK_ROUNDS, PROPAGATION_WORKBLOCK_ROUNDS, STAMP_LEN, find_streamed_cost,

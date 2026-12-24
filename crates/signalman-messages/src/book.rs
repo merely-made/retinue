@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 
+#[cfg(feature = "station")]
 use retinue::endpoint::PayloadMode;
 use serde::{Deserialize, Serialize};
 
-use super::{Message, MessageError, MessageId};
+use crate::{Message, MessageError, MessageId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MessageDirection {
@@ -17,6 +18,7 @@ pub enum MessageTransport {
     Resource,
 }
 
+#[cfg(feature = "station")]
 impl From<PayloadMode> for MessageTransport {
     fn from(value: PayloadMode) -> Self {
         match value {
@@ -54,6 +56,14 @@ pub enum MessageStatus {
 }
 
 impl MessageStatus {
+    pub fn suits(&self, direction: MessageDirection) -> bool {
+        match (self, direction) {
+            (Self::ReceivedDirect { .. }, direction) => direction == MessageDirection::Incoming,
+            (Self::FetchedFromPropagationNode { .. }, _) => true,
+            (_, direction) => direction == MessageDirection::Outgoing,
+        }
+    }
+
     pub fn label(&self) -> &'static str {
         match self {
             Self::Queued(QueuedReason::Offline) => "offline, queued",
@@ -112,6 +122,7 @@ pub struct MessageRecord {
     pub direction: MessageDirection,
     pub status: MessageStatus,
     pub observed_unix_ms: u64,
+    pub first_seen_unix_ms: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -134,6 +145,29 @@ impl MessageBook {
         for event in events {
             book.apply(event)?;
         }
+        Ok(book)
+    }
+
+    pub fn restore(records: impl IntoIterator<Item = MessageRecord>) -> Result<Self, MessageError> {
+        let mut book = Self::default();
+        for record in records {
+            let id = record.message.id();
+            if record.message.voice().is_none_or(|v| v.clip.is_here()) {
+                record
+                    .message
+                    .validate(record.direction == MessageDirection::Outgoing)?;
+            }
+            if !record.status.suits(record.direction) {
+                return Err(MessageError::UnsuitableStatus(id));
+            }
+            if book.messages.insert(id, record).is_some() {
+                return Err(MessageError::ConflictingMessage(id));
+            }
+            book.order.push(id);
+        }
+        let messages = &book.messages;
+        book.order
+            .sort_by_key(|id| (messages[id].first_seen_unix_ms, *id));
         Ok(book)
     }
 
@@ -228,6 +262,7 @@ impl MessageBook {
                 direction,
                 status,
                 observed_unix_ms,
+                first_seen_unix_ms: observed_unix_ms,
             },
         );
         self.order.push(id);

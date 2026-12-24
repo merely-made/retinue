@@ -1,6 +1,7 @@
 # Signalman's conversations in the `conversations` domain
 
-**Status (2026-12-24):** planned; nothing is built. Mark accepted the domain
+**Status (2026-12-24):** S1 and S2 are built and tested; Signalman doesn't use
+them yet. Mark accepted the domain
 name, the order and the fresh start on 2026-12-23. How a stock Meshtastic or
 MeshCore radio is linked to a person is open (O1).
 
@@ -79,12 +80,23 @@ device records its own station address.
   names it.
 - Deleting a contact on one device and editing it on the other keeps the edit.
 
+## Layout
+
+- `crates/signalman-messages` holds messages, voice clips, delivery statuses and
+  the message book, with no radio or store behind them. Signalman re-exports it.
+- `apps/signalman-records` (`conversation-records`) writes, reads, merges and
+  checks the domain's records.
+- `apps/signalman-records/authority-guest` is the validator Djinn runs.
+- Outrider's `codec` feature gives the LXMF message format without Tokio, so the
+  validator can check a sent message's id. A voice message's id is checked where
+  its clip is, because the validator doesn't see the clip.
+
 ## Work
 
-- **S1. Records and validator.** A pure crate that splits and joins the message
+- **S1. Records and validator (built 2026-12-24).** A pure crate that splits and joins the message
   book and contacts, merges two copies, and checks the rules above, with its
   guest. Done when a book round-trips unchanged and each broken rule is refused.
-- **S2. Accounts.** Done when a station's account is accepted from a test vault,
+- **S2. Accounts (built 2026-12-24, against test identities).** Done when a station's account is accepted from a test vault,
   and a proof from another person, for another key or with a changed salt is
   refused.
 - **S3. Signalman saves and opens through the domain.** Done when messages and

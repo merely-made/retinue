@@ -4,8 +4,9 @@ use std::path::Path;
 
 use outrider::LxmfPayload;
 use outrider::voice::{AM_CUSTOM, FieldKey};
-use retinue::endpoint::PayloadMode;
 use serde::{Deserialize, Serialize};
+
+use crate::MessageTransport;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum VoiceEncoding {
@@ -111,6 +112,17 @@ impl VoiceClip {
         })
     }
 
+    pub fn awaiting(facts: VoiceClipFacts) -> Self {
+        Self {
+            encoded: Vec::new(),
+            facts,
+        }
+    }
+
+    pub fn is_here(&self) -> bool {
+        !self.encoded.is_empty()
+    }
+
     pub fn encoded(&self) -> &[u8] {
         &self.encoded
     }
@@ -120,6 +132,9 @@ impl VoiceClip {
     }
 
     pub fn validate(&self) -> Result<(), VoiceClipError> {
+        if !self.is_here() {
+            return Err(VoiceClipError::NotHere);
+        }
         let info = outrider::voice::describe(&self.encoded).map_err(VoiceClipError::Clip)?;
         if info.bytes != self.encoded.len() || facts(info) != self.facts {
             return Err(VoiceClipError::FactMismatch);
@@ -160,7 +175,7 @@ impl VoiceClip {
 
     pub fn receipt(
         &self,
-        transfer_mode: PayloadMode,
+        transfer_mode: MessageTransport,
         decoded: &DecodedVoice,
     ) -> Result<VoiceReceipt, VoiceClipError> {
         self.validate()?;
@@ -193,7 +208,7 @@ pub struct VoiceReceipt {
     pub sample_rate: u32,
     pub encoded_duration_ms: u32,
     pub encoded_bytes: usize,
-    pub transfer_mode: PayloadMode,
+    pub transfer_mode: MessageTransport,
     pub decoded_duration_ms: u32,
 }
 
@@ -226,6 +241,8 @@ pub enum VoiceClipError {
     Decode,
     #[error("invalid voice clip: {0}")]
     Clip(outrider::voice::VoiceError),
+    #[error("the voice clip has not been fetched to this device")]
+    NotHere,
     #[error("voice clip bytes disagree with their retained facts")]
     FactMismatch,
     #[error("message has no LXMF audio field")]

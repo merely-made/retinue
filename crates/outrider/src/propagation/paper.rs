@@ -3,7 +3,7 @@ use retinue::hash::{AddressHash, NameHash};
 use retinue::identity::PrivateIdentity;
 
 use super::{PropagationError, PropagationMessage};
-use crate::announce::delivery_destination;
+use crate::destination::delivery_destination;
 use crate::codec::{LxmfPayload, prepare};
 
 pub const URI_SCHEMA: &str = "lxm";

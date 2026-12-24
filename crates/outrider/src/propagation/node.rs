@@ -19,7 +19,7 @@ use super::{
     DEFAULT_MAX_PROPAGATION_BATCH_BYTES, DEFAULT_MAX_PROPAGATION_ENTRIES, PropagationAnnounce,
     PropagationBatch, PropagationEntry, PropagationError, PropagationNode, StoreReceipt,
 };
-use crate::announce::delivery_destination;
+use crate::destination::delivery_destination;
 
 const INVALID_STAMP_SIGNAL: [u8; 3] = [0x91, 0xcc, ERROR_INVALID_STAMP];
 

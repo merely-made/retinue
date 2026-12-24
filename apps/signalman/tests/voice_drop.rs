@@ -340,7 +340,7 @@ async fn file_backed_voice_crosses_a_propagation_node_once_and_retains_receipts(
     let recovered = record.message.voice().unwrap();
     let decoded = recovered.clip.decode().unwrap();
     let facts = recovered.facts();
-    let receipt = recovered.clip.receipt(transfer_mode, &decoded).unwrap();
+    let receipt = recovered.clip.receipt(transfer_mode.into(), &decoded).unwrap();
 
     assert_eq!(recovered.clip.encoded(), clip.encoded());
     assert_eq!(facts.encoding, VoiceEncoding::Lpc10);

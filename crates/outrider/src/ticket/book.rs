@@ -8,7 +8,7 @@ use rmpv::Value;
 use super::{
     TICKET_EXPIRY, TICKET_GRACE, TICKET_INTERVAL, TICKET_LEN, TICKET_RENEW, Ticket, ticket_stamp,
 };
-use crate::announce::delivery_destination;
+use crate::destination::delivery_destination;
 use crate::codec::{CodecError, DecodedLxmf, LxmfPayload, prepare};
 
 const SNAPSHOT_VERSION: u64 = 1;

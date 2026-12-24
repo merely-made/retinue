@@ -11,7 +11,7 @@ use super::{
     PROPAGATION_METADATA_IMPL_NAME, PROPAGATION_METADATA_NAME, PROPAGATION_METADATA_VERSION,
     PropagationError,
 };
-use crate::announce::delivery_destination;
+use crate::destination::delivery_destination;
 use crate::codec::{DEFAULT_MAX_MESSAGE_BYTES, DecodedLxmf, decode_bounded};
 use crate::stamp::{
     PROPAGATION_WORKBLOCK_ROUNDS, STAMP_LEN, valid_streamed, valid_streamed_cost, value_streamed,

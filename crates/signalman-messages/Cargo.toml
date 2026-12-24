@@ -1,0 +1,22 @@
+[package]
+name = "signalman-messages"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.97.1"
+license = "MPL-2.0"
+repository = "https://github.com/merely-made/retinue"
+description = "Signalman's LXMF messages, voice clips and delivery states, without a station or a store."
+publish = false
+
+[features]
+station = ["retinue/tokio"]
+
+[dependencies]
+outrider = { version = "0.3.0", path = "../outrider", default-features = false, features = ["voice"] }
+pipit = { version = "0.2", path = "../pipit" }
+retinue = { version = "0.3.0", path = "../retinue", default-features = false, features = ["alloc"] }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+
+[dev-dependencies]
+serde_json = "1"

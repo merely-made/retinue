@@ -3,7 +3,7 @@ use outrider::codec::prepare;
 use retinue::hash::AddressHash;
 use serde::{Deserialize, Serialize};
 
-use super::MessageError;
+use crate::MessageError;
 use crate::voice::{VoiceClip, VoiceClipFacts};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -101,6 +101,25 @@ impl TextMessage {
         Ok(message)
     }
 
+    pub fn kept(
+        id: MessageId,
+        sender: MessagePeer,
+        recipient: MessagePeer,
+        authored_unix_ms: u64,
+        title: String,
+        text: String,
+    ) -> Self {
+        Self {
+            id,
+            sender,
+            recipient,
+            authored_unix_ms,
+            title,
+            text,
+            nonce: None,
+        }
+    }
+
     pub fn received(
         sender: MessagePeer,
         recipient: MessagePeer,
@@ -165,6 +184,23 @@ impl VoiceMessage {
         };
         message.id = MessageId::of_payload(sender, recipient, &message.payload()?)?;
         Ok(message)
+    }
+
+    pub fn kept(
+        id: MessageId,
+        sender: MessagePeer,
+        recipient: MessagePeer,
+        authored_unix_ms: u64,
+        clip: VoiceClip,
+    ) -> Self {
+        Self {
+            id,
+            sender,
+            recipient,
+            authored_unix_ms,
+            clip,
+            nonce: None,
+        }
     }
 
     pub fn received(
@@ -271,7 +307,7 @@ impl Message {
         }
     }
 
-    pub(super) fn validate(&self, outgoing: bool) -> Result<(), MessageError> {
+    pub fn validate(&self, outgoing: bool) -> Result<(), MessageError> {
         match self {
             Self::Text(message) if outgoing => message.validate_outgoing(),
             Self::Text(_) => Ok(()),

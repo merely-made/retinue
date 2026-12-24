@@ -1,9 +1,10 @@
 #![forbid(unsafe_code)]
 
-#![cfg_attr(all(not(feature = "std"), not(test)), no_std)]
+#![cfg_attr(all(not(feature = "codec"), not(test)), no_std)]
 
 extern crate alloc;
 
+pub mod destination;
 pub mod fields;
 pub mod portable;
 pub mod stamp;
@@ -11,7 +12,7 @@ pub mod ticket;
 
 #[cfg(feature = "std")]
 pub mod announce;
-#[cfg(feature = "std")]
+#[cfg(feature = "codec")]
 pub mod codec;
 #[cfg(feature = "std")]
 pub mod delivered;
@@ -26,15 +27,15 @@ pub mod propagation;
 #[cfg(feature = "voice")]
 pub mod voice;
 
-#[cfg(not(feature = "std"))]
+#[cfg(not(feature = "codec"))]
 pub use portable::{CodecError, DESTINATION_LEN, HEADER_LEN, SIGNATURE_LEN, SOURCE_LEN};
 
 #[cfg(feature = "std")]
 pub use announce::{
-    AnnounceError, DEFAULT_MAX_ANNOUNCE_BYTES, DeliveryAnnounce, delivery_destination,
-    delivery_name, resolve_source, resolve_source_with_link,
+    AnnounceError, DEFAULT_MAX_ANNOUNCE_BYTES, DeliveryAnnounce, resolve_source,
+    resolve_source_with_link,
 };
-#[cfg(feature = "std")]
+#[cfg(feature = "codec")]
 pub use codec::{
     CodecError, DEFAULT_MAX_MESSAGE_BYTES, DESTINATION_LEN, DecodedLxmf, HEADER_LEN, LxmfPayload,
     PreparedLxmf, SIGNATURE_LEN, SOURCE_LEN, decode, decode_bounded, prepare,
@@ -86,6 +87,7 @@ pub use propagation::{
 };
 #[cfg(feature = "std")]
 pub use propagation::{PAPER_MDU, PreparedPaper, URI_SCHEMA, prepare_paper, prepare_paper_with};
+pub use destination::{delivery_destination, delivery_name};
 pub use retinue::stamp::StampCost;
 pub use stamp::{
     Derivation as StampDerivation, MESSAGE_WORKBLOCK_ROUNDS, PROPAGATION_WORKBLOCK_ROUNDS,

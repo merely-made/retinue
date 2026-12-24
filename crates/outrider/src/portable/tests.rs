@@ -19,7 +19,7 @@ fn oracle() -> OracleCapture {
     serde_json::from_str(include_str!("../../tests/fixtures/lxmf_message.json")).unwrap()
 }
 
-#[cfg(feature = "std")]
+#[cfg(feature = "codec")]
 #[test]
 fn the_oracle_capture_decodes_to_the_same_facts() {
     let oracle = oracle();
@@ -57,7 +57,7 @@ fn re_encoding_the_oracle_payload_reproduces_its_exact_bytes() {
     );
 }
 
-#[cfg(feature = "std")]
+#[cfg(feature = "codec")]
 #[test]
 fn the_two_codecs_agree_across_the_binary_length_boundary() {
     for len in [0_usize, 1, 31, 254, 255, 256, 257, 1000] {
@@ -211,7 +211,7 @@ fn string_typed_text_parts_are_read_and_written_back() {
     assert_eq!(mine.message_id, id_over(&payload));
     assert_eq!(encode_payload(&mine.payload, false).unwrap(), payload);
 
-    #[cfg(feature = "std")]
+    #[cfg(feature = "codec")]
     {
         let theirs = crate::codec::decode(&bytes).unwrap();
         assert_eq!(theirs.message_id, mine.message_id);
@@ -246,7 +246,7 @@ fn a_stamped_payload_is_hashed_over_its_body_as_received() {
         let mine = decode(&bytes).unwrap();
         assert_eq!(mine.message_id, id_over(&hashed), "header {header:02x?}");
         assert_eq!(mine.payload.stamp.as_deref(), Some(&[0xaa, 0xbb][..]));
-        #[cfg(feature = "std")]
+        #[cfg(feature = "codec")]
         {
             let theirs = crate::codec::decode(&bytes).unwrap();
             assert_eq!(theirs.message_id, mine.message_id);
@@ -265,7 +265,7 @@ fn more_than_five_elements_are_refused() {
     .concat();
     let bytes = packed(&payload);
     assert_eq!(decode(&bytes), Err(CodecError::InvalidPayloadShape));
-    #[cfg(feature = "std")]
+    #[cfg(feature = "codec")]
     assert_eq!(
         crate::codec::decode(&bytes),
         Err(CodecError::InvalidPayloadShape)

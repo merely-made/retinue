@@ -101,7 +101,7 @@ mod book {
     use rmpv::Value;
 
     use super::super::*;
-    use crate::announce::delivery_destination;
+    use crate::destination::delivery_destination;
     use crate::codec::{LxmfPayload, decode, prepare};
 
     const NOW: f64 = 1_760_000_000.0;

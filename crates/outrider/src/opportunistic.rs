@@ -6,7 +6,8 @@ use retinue::hash::{AddressHash, NameHash};
 use retinue::identity::{Identity, PrivateIdentity};
 use retinue::ratchet::RatchetStore;
 
-use crate::announce::{AnnounceError, DeliveryAnnounce, delivery_destination, delivery_name};
+use crate::announce::{AnnounceError, DeliveryAnnounce};
+use crate::destination::{delivery_destination, delivery_name};
 use crate::codec::{
     CodecError, DEFAULT_MAX_MESSAGE_BYTES, DESTINATION_LEN, DecodedLxmf, LxmfPayload, PreparedLxmf,
     decode_bounded, prepare,

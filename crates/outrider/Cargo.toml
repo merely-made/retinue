@@ -13,15 +13,15 @@ categories = ["network-programming"]
 
 [features]
 default = ["std"]
+codec = ["dep:rmpv", "thiserror/std"]
 std = [
-    "dep:rmpv",
+    "codec",
     "dep:tokio",
     "retinue/tokio",
     "retinue/compression",
-    "thiserror/std",
 ]
 tulle-radio = ["std", "retinue/tulle-radio", "dep:tulle"]
-voice = ["std", "dep:pipit"]
+voice = ["codec", "dep:pipit"]
 
 [dependencies]
 hkdf = "0.13"

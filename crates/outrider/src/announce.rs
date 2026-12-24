@@ -1,7 +1,7 @@
 use std::io::Cursor;
 
+use crate::destination::delivery_destination;
 use crate::stamp::StampCost;
-use retinue::destination::DestinationName;
 use retinue::endpoint::Endpoint;
 use retinue::hash::AddressHash;
 use retinue::identity::Identity;
@@ -117,14 +117,6 @@ pub enum AnnounceError {
     MalformedMessagePack,
     #[error("LXMF delivery announce could not be encoded")]
     Encode,
-}
-
-pub fn delivery_name() -> DestinationName {
-    DestinationName::new("lxmf", ["delivery"])
-}
-
-pub fn delivery_destination(identity: &Identity) -> AddressHash {
-    delivery_name().destination_hash(identity)
 }
 
 pub fn resolve_source(endpoint: &Endpoint, source: AddressHash) -> Option<Identity> {
