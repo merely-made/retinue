@@ -1,167 +1,84 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex, MutexGuard};
 
+use conversation_records::{Account, AccountId, Correspondence};
+use domain_store::Side;
 use gaz::{Contact, ContactBook, Endpoint, EndpointKind, PersonaScope, TypedKey};
 use muniment::{Backend, Journal, JsonSlots, MemoryBackend, RedbBackend, StoreError};
-use signalman::message::{ApplyOutcome, MessageBook, MessageEvent, MessagePeer, MessageRecord};
+use personae::PersonaId;
+use serde::{Deserialize, Serialize};
+use signalman::message::{
+    ApplyOutcome, MessageBook, MessageDirection, MessageEvent, MessageId, MessagePeer,
+    MessageRecord, QueuedReason, TextMessage,
+};
 
-const LOG_SLOT: &str = "signalman/messages/v1/log";
-const CONTACTS_SLOT: &str = "signalman/messages/v1/contacts";
+const UNSHARED_SLOT: &str = "signalman/conversations/v1/unshared";
+const STATION_SLOT: &str = "signalman/conversations/v1/station";
+const MARK_SLOT: &str = "signalman/conversations/v1/mark";
 
 type DynBackend = Box<dyn Backend + Send + Sync>;
 
+#[derive(Clone, Debug, Deserialize, Serialize)]
+enum Entry {
+    Message(MessageEvent),
+    Contact {
+        met_by: Option<MessagePeer>,
+        contact: Contact,
+        edited_unix_ms: u64,
+    },
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+struct StationRecord {
+    local: Option<MessagePeer>,
+    accounts: Vec<Account>,
+}
+
+pub(crate) enum Ask {
+    Look,
+    Reopen,
+    Choose(Side),
+    Stop,
+}
+
+/// Why some messages are on this device only, or what another device changed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Standing {
+    pub closed: Option<String>,
+    pub trouble: Option<String>,
+    pub unclaimed: Option<String>,
+    pub difference: Option<String>,
+}
+
+/// What this device has that its person's shared conversations lack.
+#[derive(Default)]
+pub(crate) struct Unshared {
+    pub accounts: BTreeMap<AccountId, Account>,
+    pub messages: Vec<(AccountId, MessageRecord)>,
+    pub contacts: Vec<(Contact, u64)>,
+    at: BTreeSet<usize>,
+}
+
+impl Unshared {
+    pub fn is_empty(&self) -> bool {
+        self.at.is_empty()
+    }
+}
+
+/// Messages and contacts as shown. Each change is kept on this device first and
+/// leaves it once the shared conversations hold it.
 #[derive(Clone)]
 pub struct MessageStore {
-    inner: std::sync::Arc<std::sync::Mutex<JournalStore>>,
+    inner: Arc<Mutex<Held>>,
 }
 
 impl MessageStore {
     pub fn memory(scope: impl Into<String>) -> Self {
-        Self {
-            inner: std::sync::Arc::new(std::sync::Mutex::new(JournalStore::memory(scope))),
-        }
-    }
-    pub fn open(
-        path: impl AsRef<Path>,
-        scope: impl Into<String>,
-    ) -> Result<Self, MessageStoreError> {
-        Ok(Self {
-            inner: std::sync::Arc::new(std::sync::Mutex::new(JournalStore::open(path, scope)?)),
-        })
-    }
-    pub fn append(&self, event: MessageEvent) -> Result<ApplyOutcome, MessageStoreError> {
-        self.inner
-            .lock()
-            .map_err(|_| MessageStoreError::Unavailable)?
-            .append(event)
-    }
-    pub fn records(&self) -> std::vec::IntoIter<MessageRecord> {
-        self.snapshot()
-            .expect("message journal owner poisoned")
-            .into_iter()
-    }
-    pub(crate) fn snapshot(&self) -> Result<Vec<MessageRecord>, MessageStoreError> {
-        Ok(self
-            .inner
-            .lock()
-            .map_err(|_| MessageStoreError::Unavailable)?
-            .records()
-            .cloned()
-            .collect())
-    }
-    pub fn book(&self) -> std::sync::Arc<MessageBook> {
-        self.try_book().expect("message journal owner poisoned")
-    }
-    pub(crate) fn try_book(&self) -> Result<std::sync::Arc<MessageBook>, MessageStoreError> {
-        Ok(self
-            .inner
-            .lock()
-            .map_err(|_| MessageStoreError::Unavailable)?
-            .book
-            .clone())
-    }
-    pub fn known_local_peer(&self) -> Option<MessagePeer> {
-        let mut known = None;
-        for record in self.book().iter() {
-            let peer = match record.direction {
-                signalman::message::MessageDirection::Outgoing => record.message.sender(),
-                signalman::message::MessageDirection::Incoming => record.message.recipient(),
-            };
-            if peer.identity.is_none() {
-                continue;
-            }
-            if known.is_some_and(|existing| existing != peer) {
-                return None;
-            }
-            known = Some(peer);
-        }
-        known
-    }
-    pub fn len(&self) -> usize {
-        self.inner
-            .lock()
-            .expect("message journal owner poisoned")
-            .len()
-    }
-    pub fn is_empty(&self) -> bool {
-        self.inner
-            .lock()
-            .expect("message journal owner poisoned")
-            .is_empty()
-    }
-    pub fn log_len(&self) -> usize {
-        self.inner
-            .lock()
-            .expect("message journal owner poisoned")
-            .log_len()
-    }
-    pub fn contacts(&self) -> ContactBook {
-        self.inner
-            .lock()
-            .expect("message journal owner poisoned")
-            .contacts()
-            .clone()
-    }
-    pub fn contact_name(&self, peer: MessagePeer) -> Option<String> {
-        self.inner
-            .lock()
-            .expect("message journal owner poisoned")
-            .contact_name(peer)
-            .map(str::to_owned)
-    }
-    pub fn save_contact(
-        &self,
-        peer: MessagePeer,
-        petname: impl Into<String>,
-        now_ms: u64,
-    ) -> Result<(), MessageStoreError> {
-        self.inner
-            .lock()
-            .map_err(|_| MessageStoreError::Unavailable)?
-            .save_contact(peer, petname, now_ms)
-    }
-    pub(crate) fn queue_text_at(
-        &self,
-        local: MessagePeer,
-        peer: MessagePeer,
-        title: &str,
-        text: &str,
-        now_ms: u64,
-    ) -> Result<signalman::message::MessageId, MessageStoreError> {
-        let mut store = self
-            .inner
-            .lock()
-            .map_err(|_| MessageStoreError::Unavailable)?;
-        let mut authored = now_ms;
-        let message = loop {
-            let message = signalman::message::TextMessage::compose_titled(
-                local, peer, authored, title, text,
-            )?;
-            if store.book.get(message.id).is_none() {
-                break message;
-            }
-            authored = authored.saturating_add(1);
-        };
-        let id = message.id;
-        store.append(MessageEvent::OutgoingQueued {
-            message: message.into(),
-            reason: signalman::message::QueuedReason::Offline,
-            observed_unix_ms: now_ms,
-        })?;
-        Ok(id)
-    }
-}
-
-struct JournalStore {
-    slots: JsonSlots<DynBackend>,
-    log: Journal<MessageEvent>,
-    book: std::sync::Arc<MessageBook>,
-    contacts: ContactBook,
-}
-
-impl JournalStore {
-    pub fn memory(scope: impl Into<String>) -> Self {
-        Self::from_backend(Box::new(MemoryBackend::new()), scope)
-            .expect("a fresh memory message store loads")
+        let held = Held::from_backend(Box::new(MemoryBackend::new()), scope)
+            .expect("a fresh memory message store loads");
+        Self::of(held)
     }
 
     pub fn open(
@@ -175,76 +92,359 @@ impl JournalStore {
         {
             std::fs::create_dir_all(parent)?;
         }
-        Self::from_backend(Box::new(RedbBackend::open(path)?), scope)
+        Held::from_backend(Box::new(RedbBackend::open(path)?), scope).map(Self::of)
     }
 
+    fn of(held: Held) -> Self {
+        Self {
+            inner: Arc::new(Mutex::new(held)),
+        }
+    }
+
+    fn lock(&self) -> Result<MutexGuard<'_, Held>, MessageStoreError> {
+        self.inner
+            .lock()
+            .map_err(|_| MessageStoreError::Unavailable)
+    }
+
+    fn held(&self) -> MutexGuard<'_, Held> {
+        self.lock().expect("message journal owner poisoned")
+    }
+
+    pub fn append(&self, event: MessageEvent) -> Result<ApplyOutcome, MessageStoreError> {
+        self.lock()?.append(event)
+    }
+
+    pub fn records(&self) -> std::vec::IntoIter<MessageRecord> {
+        let records: Vec<_> = self.book().iter().cloned().collect();
+        records.into_iter()
+    }
+
+    pub fn book(&self) -> Arc<MessageBook> {
+        self.try_book().expect("message journal owner poisoned")
+    }
+
+    pub(crate) fn try_book(&self) -> Result<Arc<MessageBook>, MessageStoreError> {
+        Ok(self.lock()?.book.clone())
+    }
+
+    /// The station this device last ran, which is the one it writes messages for.
+    pub fn known_local_peer(&self) -> Option<MessagePeer> {
+        self.held().station.local
+    }
+
+    pub fn len(&self) -> usize {
+        self.held().book.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.held().book.is_empty()
+    }
+
+    /// How many changes only this device holds.
+    pub fn log_len(&self) -> usize {
+        self.held().log.len()
+    }
+
+    pub fn contacts(&self) -> ContactBook {
+        self.held().contacts.clone()
+    }
+
+    pub fn contact_name(&self, peer: MessagePeer) -> Option<String> {
+        let key = TypedKey::ed25519(peer.identity?);
+        let held = self.held();
+        let contact = held.contacts.by_key(&key).next()?;
+        Some(contact.petname.clone())
+    }
+
+    pub fn save_contact(
+        &self,
+        peer: MessagePeer,
+        petname: impl Into<String>,
+        now_ms: u64,
+    ) -> Result<(), MessageStoreError> {
+        self.lock()?.save_contact(peer, petname, now_ms)
+    }
+
+    pub(crate) fn queue_text_at(
+        &self,
+        local: MessagePeer,
+        peer: MessagePeer,
+        title: &str,
+        text: &str,
+        now_ms: u64,
+    ) -> Result<MessageId, MessageStoreError> {
+        let mut held = self.lock()?;
+        let mut authored = now_ms;
+        let message = loop {
+            let message = TextMessage::compose_titled(local, peer, authored, title, text)?;
+            if held.book.get(message.id).is_none() {
+                break message;
+            }
+            authored = authored.saturating_add(1);
+        };
+        let id = message.id;
+        held.append(MessageEvent::OutgoingQueued {
+            message: message.into(),
+            reason: QueuedReason::Offline,
+            observed_unix_ms: now_ms,
+        })?;
+        Ok(id)
+    }
+
+    /// Records the station this device runs, and its proof when there is one.
+    pub fn link(
+        &self,
+        local: MessagePeer,
+        account: Result<Account, String>,
+    ) -> Result<(), MessageStoreError> {
+        let mut held = self.lock()?;
+        let mut station = held.station.clone();
+        station.local = Some(local);
+        held.standing.unclaimed = None;
+        match account {
+            Ok(account) => {
+                station.accounts.retain(|known| known.id() != account.id());
+                station.accounts.push(account);
+            }
+            Err(reason) => held.standing.unclaimed = Some(reason),
+        }
+        pollster::block_on(held.slots.save(STATION_SLOT, &station))?;
+        held.station = station;
+        held.nudge();
+        Ok(())
+    }
+
+    pub fn standing(&self) -> Standing {
+        self.held().standing.clone()
+    }
+
+    pub fn reopen(&self) {
+        self.ask(Ask::Reopen);
+    }
+
+    pub fn choose(&self, side: Side) {
+        self.ask(Ask::Choose(side));
+    }
+
+    fn ask(&self, ask: Ask) {
+        if let Some(asks) = &self.held().asks {
+            let _ = asks.send(ask);
+        }
+    }
+
+    pub fn take_changed(&self) -> bool {
+        std::mem::take(&mut self.held().changed)
+    }
+}
+
+impl MessageStore {
+    pub(crate) fn follow(&self, asks: Sender<Ask>) {
+        self.held().asks = Some(asks);
+    }
+
+    /// Returns whether what is shown about the store changed.
+    pub(crate) fn stand(&self, change: impl FnOnce(&mut Standing)) -> bool {
+        let mut held = self.held();
+        let before = held.standing.clone();
+        change(&mut held.standing);
+        let changed = held.standing != before;
+        held.changed |= changed;
+        changed
+    }
+
+    pub(crate) fn show(&self, persona: &str, shared: Correspondence) {
+        let mut held = self.held();
+        held.persona = Some(persona.into());
+        (held.shared_book, held.shared_contacts) = (Arc::new(shared.book), shared.contacts);
+        held.arrange();
+        held.changed = true;
+    }
+
+    pub(crate) fn unshared(&self) -> Unshared {
+        self.held().unshared()
+    }
+
+    pub(crate) fn shared(&self, sent: &Unshared) -> Result<(), MessageStoreError> {
+        let mut held = self.lock()?;
+        let mut rest = Journal::default();
+        for (_, entry) in held
+            .log
+            .entries()
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| !sent.at.contains(at))
+        {
+            rest.append(entry.clone());
+        }
+        pollster::block_on(rest.save(&held.slots, UNSHARED_SLOT))?;
+        held.log = rest;
+        Ok(())
+    }
+
+    pub(crate) fn mark(&self, persona: &str) -> Result<Option<String>, MessageStoreError> {
+        let held = self.lock()?;
+        let mark = pollster::block_on(held.slots.load(&format!("{MARK_SLOT}/{persona}")))?;
+        Ok(mark)
+    }
+
+    pub(crate) fn keep_mark(&self, persona: &str, mark: &str) -> Result<(), MessageStoreError> {
+        let held = self.lock()?;
+        pollster::block_on(held.slots.save(&format!("{MARK_SLOT}/{persona}"), &mark))?;
+        Ok(())
+    }
+}
+
+struct Held {
+    slots: JsonSlots<DynBackend>,
+    log: Journal<Entry>,
+    station: StationRecord,
+    persona: Option<String>,
+    shared_book: Arc<MessageBook>,
+    shared_contacts: ContactBook,
+    book: Arc<MessageBook>,
+    contacts: ContactBook,
+    standing: Standing,
+    changed: bool,
+    asks: Option<Sender<Ask>>,
+}
+
+impl Held {
     fn from_backend(
         backend: DynBackend,
         scope: impl Into<String>,
     ) -> Result<Self, MessageStoreError> {
-        let expected = PersonaScope::new(scope);
         let slots = JsonSlots::new(backend);
-        let (log, contacts) = pollster::block_on(async {
-            let log = Journal::<MessageEvent>::load(&slots, LOG_SLOT).await?;
-            let contacts = slots
-                .load::<ContactBook>(CONTACTS_SLOT)
-                .await?
-                .unwrap_or_else(|| ContactBook::new(expected.clone()));
-            Ok::<_, StoreError>((log, contacts))
+        let (log, station) = pollster::block_on(async {
+            let log = Journal::<Entry>::load(&slots, UNSHARED_SLOT).await?;
+            let station = slots.load::<StationRecord>(STATION_SLOT).await?;
+            Ok::<_, StoreError>((log, station.unwrap_or_default()))
         })?;
-        contacts.verify_scope(&expected)?;
-        let book = std::sync::Arc::new(MessageBook::replay(log.entries())?);
-        Ok(Self {
+        let contacts = ContactBook::new(PersonaScope::new(scope));
+        let mut held = Self {
             slots,
             log,
-            book,
+            station,
+            persona: None,
+            shared_book: Arc::default(),
+            shared_contacts: contacts.clone(),
+            book: Arc::default(),
             contacts,
-        })
+            standing: Standing::default(),
+            changed: false,
+            asks: None,
+        };
+        held.arrange();
+        Ok(held)
     }
 
-    pub fn append(&mut self, event: MessageEvent) -> Result<ApplyOutcome, MessageStoreError> {
-        let mut candidate_book = self.book.clone();
-        let outcome = std::sync::Arc::make_mut(&mut candidate_book).apply(&event)?;
+    fn arrange(&mut self) {
+        let mut book = (*self.shared_book).clone();
+        let mut contacts = self.shared_contacts.clone();
+        for entry in self.log.entries() {
+            if self.is_another_persons(entry) {
+                continue;
+            }
+            match entry {
+                Entry::Message(event) => {
+                    let _ = book.apply(event);
+                }
+                Entry::Contact { contact, .. } => {
+                    contacts.insert(contact.clone());
+                }
+            }
+        }
+        (self.book, self.contacts) = (Arc::new(book), contacts);
+    }
+
+    fn is_another_persons(&self, entry: &Entry) -> bool {
+        let local = match entry {
+            Entry::Message(event) => local_of(event),
+            Entry::Contact { met_by, .. } => *met_by,
+        };
+        let Some((persona, local)) = self.persona.as_ref().zip(local) else {
+            return false;
+        };
+        self.account(local)
+            .is_some_and(|account| persona_of(account) != *persona)
+    }
+
+    fn account(&self, local: MessagePeer) -> Option<&Account> {
+        let id = AccountId(local.destination);
+        self.station
+            .accounts
+            .iter()
+            .find(|account| account.id() == id)
+    }
+
+    fn unshared(&self) -> Unshared {
+        let mut unshared = Unshared::default();
+        let mut taken = BTreeSet::new();
+        for (at, entry) in self.log.entries().iter().enumerate() {
+            let record = match entry {
+                Entry::Message(event) => self.book.get(event.message_id()),
+                Entry::Contact { .. } => None,
+            };
+            let local = match entry {
+                Entry::Message(_) => record.map(local),
+                Entry::Contact { met_by, .. } => *met_by,
+            };
+            let account = local.and_then(|local| self.account(local));
+            let account = account.filter(|account| self.persona == Some(persona_of(account)));
+            match (entry, record, account) {
+                (Entry::Message(_), Some(record), Some(account)) => {
+                    if taken.insert(record.message.id()) {
+                        unshared.messages.push((account.id(), record.clone()));
+                    }
+                }
+                (
+                    Entry::Contact {
+                        met_by,
+                        contact,
+                        edited_unix_ms,
+                    },
+                    _,
+                    account,
+                ) if met_by.is_none() || account.is_some() => {
+                    unshared.contacts.push((contact.clone(), *edited_unix_ms));
+                }
+                _ => continue,
+            }
+            if let Some(account) = account {
+                unshared.accounts.insert(account.id(), account.clone());
+            }
+            unshared.at.insert(at);
+        }
+        unshared
+    }
+
+    fn append(&mut self, event: MessageEvent) -> Result<ApplyOutcome, MessageStoreError> {
+        let mut book = self.book.clone();
+        let outcome = Arc::make_mut(&mut book).apply(&event)?;
         if outcome == ApplyOutcome::Duplicate {
             return Ok(outcome);
         }
-        let mut candidate_log = self.log.clone();
-        candidate_log.append(event);
-        pollster::block_on(candidate_log.save(&self.slots, LOG_SLOT))?;
-        self.log = candidate_log;
-        self.book = candidate_book;
+        self.keep(Entry::Message(event))?;
+        self.book = book;
         Ok(outcome)
     }
 
-    pub fn records(&self) -> impl DoubleEndedIterator<Item = &MessageRecord> {
-        self.book.iter()
+    fn keep(&mut self, entry: Entry) -> Result<(), MessageStoreError> {
+        let mut log = self.log.clone();
+        log.append(entry);
+        pollster::block_on(log.save(&self.slots, UNSHARED_SLOT))?;
+        self.log = log;
+        self.nudge();
+        Ok(())
     }
 
-    pub fn len(&self) -> usize {
-        self.book.len()
+    fn nudge(&self) {
+        if let Some(asks) = &self.asks {
+            let _ = asks.send(Ask::Look);
+        }
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.book.is_empty()
-    }
-
-    pub fn log_len(&self) -> usize {
-        self.log.len()
-    }
-
-    pub fn contacts(&self) -> &ContactBook {
-        &self.contacts
-    }
-
-    pub fn contact_name(&self, peer: MessagePeer) -> Option<&str> {
-        let key = TypedKey::ed25519(peer.identity?);
-        self.contacts
-            .iter()
-            .find(|contact| contact.knows_key(&key))
-            .map(|contact| contact.petname.as_str())
-    }
-
-    pub fn save_contact(
+    fn save_contact(
         &mut self,
         peer: MessagePeer,
         petname: impl Into<String>,
@@ -252,7 +452,6 @@ impl JournalStore {
     ) -> Result<(), MessageStoreError> {
         let identity = peer.identity.ok_or(MessageStoreError::UnprovenContact)?;
         let key = TypedKey::ed25519(identity);
-        let address = hex_bytes(&peer.destination);
         let mut contact = self
             .contacts
             .by_key(&key)
@@ -261,25 +460,38 @@ impl JournalStore {
             .unwrap_or_else(|| {
                 Contact::new(petname, key).with_endpoint(Endpoint::new(
                     EndpointKind::Other("reticulum".into()),
-                    address,
+                    hex::encode(peer.destination),
                 ))
             });
         contact.mark_contacted(now_ms);
-        let mut candidate = self.contacts.clone();
-        candidate.insert(contact);
-        pollster::block_on(self.slots.save(CONTACTS_SLOT, &candidate))?;
-        self.contacts = candidate;
+        self.keep(Entry::Contact {
+            met_by: self.station.local,
+            contact: contact.clone(),
+            edited_unix_ms: now_ms,
+        })?;
+        self.contacts.insert(contact);
         Ok(())
     }
 }
 
-fn hex_bytes(bytes: &[u8]) -> String {
-    let mut text = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        use std::fmt::Write as _;
-        let _ = write!(text, "{byte:02x}");
+fn local(record: &MessageRecord) -> MessagePeer {
+    match record.direction {
+        MessageDirection::Outgoing => record.message.sender(),
+        MessageDirection::Incoming => record.message.recipient(),
     }
-    text
+}
+
+fn local_of(event: &MessageEvent) -> Option<MessagePeer> {
+    match event {
+        MessageEvent::OutgoingQueued { message, .. } => Some(message.sender()),
+        MessageEvent::IncomingReceived { message, .. }
+        | MessageEvent::IncomingFetched { message, .. } => Some(message.recipient()),
+        MessageEvent::StatusChanged { .. } => None,
+    }
+}
+
+fn persona_of(account: &Account) -> String {
+    PersonaId::for_master(account.owner()).as_uuid().to_string()
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -291,121 +503,10 @@ pub enum MessageStoreError {
     #[error(transparent)]
     Replay(#[from] signalman::message::MessageError),
     #[error(transparent)]
-    Scope(#[from] gaz::ScopeMismatch),
-    #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error("a contact requires an authenticated sender key")]
     UnprovenContact,
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use signalman::message::{QueuedReason, TextMessage, VoiceMessage};
-    use signalman::voice::{VoiceClip, VoiceEncoding};
-
-    #[test]
-    fn unknown_authenticated_sender_remains_outside_gaz_until_owner_saves_it() {
-        let local = MessagePeer::new([1; 16], Some([1; 32]));
-        let unknown = MessagePeer::new([2; 16], Some([2; 32]));
-        let message = TextMessage::compose(unknown, local, 10, "hello").unwrap();
-        let store = MessageStore::memory("local");
-        store
-            .append(MessageEvent::IncomingReceived {
-                message: message.into(),
-                transport_id: [4; 32],
-                mode: signalman::message::MessageTransport::Data,
-                observed_unix_ms: 11,
-            })
-            .unwrap();
-        assert_eq!(store.len(), 1);
-        assert!(store.contacts().is_empty());
-        assert_eq!(store.contact_name(unknown), None);
-
-        store.save_contact(unknown, "Alice", 12).unwrap();
-        assert_eq!(store.contact_name(unknown), Some("Alice".into()));
-    }
-
-    #[test]
-    fn duplicate_event_does_not_grow_journal() {
-        let message = TextMessage::compose(
-            MessagePeer::new([1; 16], Some([1; 32])),
-            MessagePeer::new([2; 16], None),
-            10,
-            "hello",
-        )
-        .unwrap();
-        let event = MessageEvent::OutgoingQueued {
-            message: message.into(),
-            reason: QueuedReason::Offline,
-            observed_unix_ms: 11,
-        };
-        let store = MessageStore::memory("local");
-        assert_eq!(store.append(event.clone()).unwrap(), ApplyOutcome::Applied);
-        assert_eq!(store.append(event).unwrap(), ApplyOutcome::Duplicate);
-        assert_eq!(store.log_len(), 1);
-    }
-
-    #[test]
-    fn redb_reopen_replays_the_exact_journal_material() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("messages.redb");
-        let message = TextMessage::compose(
-            MessagePeer::new([1; 16], Some([1; 32])),
-            MessagePeer::new([2; 16], None),
-            10,
-            "survives restart",
-        )
-        .unwrap();
-        let id = message.id;
-        {
-            let first = MessageStore::open(&path, "local").unwrap();
-            first
-                .append(MessageEvent::OutgoingQueued {
-                    message: message.into(),
-                    reason: QueuedReason::Offline,
-                    observed_unix_ms: 11,
-                })
-                .unwrap();
-        }
-        let reopened = MessageStore::open(&path, "local").unwrap();
-        let record = reopened.records().next().unwrap();
-        assert_eq!(record.message.id(), id);
-        assert_eq!(record.message.text(), Some("survives restart"));
-        assert_eq!(record.status.label(), "offline, queued");
-        assert_eq!(reopened.log_len(), 1);
-    }
-
-    #[test]
-    fn voice_reopens_from_the_same_journal_as_text() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("voice.redb");
-        let clip = VoiceClip::encode_pcm(&vec![1_000_i16; 1_440], VoiceEncoding::Lpc10).unwrap();
-        let message = VoiceMessage::compose(
-            MessagePeer::new([1; 16], Some([1; 32])),
-            MessagePeer::new([2; 16], None),
-            10,
-            clip.clone(),
-        )
-        .unwrap();
-        let id = message.id;
-        {
-            let first = MessageStore::open(&path, "local").unwrap();
-            first
-                .append(MessageEvent::OutgoingQueued {
-                    message: message.into(),
-                    reason: QueuedReason::Offline,
-                    observed_unix_ms: 11,
-                })
-                .unwrap();
-        }
-
-        let reopened = MessageStore::open(&path, "local").unwrap();
-        let record = reopened.records().next().unwrap();
-        let voice = record.message.voice().unwrap();
-        assert_eq!(record.message.id(), id);
-        assert_eq!(voice.clip, clip);
-        assert_eq!(voice.facts().duration_ms, 180);
-        assert_eq!(reopened.log_len(), 1);
-    }
-}
+mod tests;

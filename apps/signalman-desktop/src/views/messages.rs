@@ -1,9 +1,60 @@
 use cambium::{button, el, text};
+use domain_store::Side;
 use signalman::message::{MessageDirection, MessageId};
 
 use crate::state::{DesktopState, VOICE_DURATION_OPTIONS, VOICE_ENCODING_OPTIONS, VoiceActivity};
 
 use super::{Child, heading};
+
+fn shared_standing(state: &DesktopState) -> Child {
+    let standing = state.message_store.standing();
+    let line = |text_: String| {
+        Box::new(
+            el("div", text(text_))
+                .attr("class", "message-notice")
+                .attr("role", "status"),
+        ) as Child
+    };
+    let mut rows: Vec<Child> = Vec::new();
+    if let Some(reason) = standing.closed {
+        rows.push(line(format!(
+            "Your shared messages are not open, so new ones stay on this device for now: {reason}"
+        )));
+        rows.push(Box::new(
+            button("Open shared messages", |s: &mut DesktopState, _| {
+                s.message_store.reopen()
+            })
+            .attr("class", "secondary")
+            .attr("data-shared-messages", "open"),
+        ));
+    }
+    if let Some(reason) = standing.trouble {
+        rows.push(line(format!(
+            "Changes stay on this device until Djinn takes them: {reason}"
+        )));
+    }
+    if let Some(reason) = standing.unclaimed {
+        rows.push(line(format!(
+            "This station's messages stay on this device, because Djinn has not confirmed the station is yours: {reason}"
+        )));
+    }
+    if let Some(reason) = standing.difference {
+        rows.push(line(format!("Two devices disagree: {reason}")));
+        for (label, side, name) in [
+            ("Keep this device's version", Side::This, "this"),
+            ("Use the other device's version", Side::Other, "other"),
+        ] {
+            rows.push(Box::new(
+                button(label, move |s: &mut DesktopState, _| {
+                    s.message_store.choose(side)
+                })
+                .attr("class", "secondary")
+                .attr("data-shared-messages", name),
+            ));
+        }
+    }
+    Box::new(el("div", rows).attr("class", "shared-messages"))
+}
 
 fn lxmf_page(state: &DesktopState) -> Child {
     let book = state.message_store.book();
@@ -299,8 +350,9 @@ fn lxmf_page(state: &DesktopState) -> Child {
             (
                 heading(
                     "Messages",
-                    "Conversation history is replayed from the local journal.",
+                    "Your messages and contacts, shared with your other devices through Djinn.",
                 ),
+                shared_standing(state),
                 el("div", text(state.comms_diagnostics().map(|report| {
                     let summary = report.summary();
                     match state.station_sender.as_ref().and_then(|sender| sender.pending_count().ok()) {

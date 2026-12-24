@@ -249,7 +249,14 @@ impl MessageBook {
     ) -> Result<ApplyOutcome, MessageError> {
         message.validate(direction == MessageDirection::Outgoing)?;
         let id = message.id();
-        if let Some(existing) = self.messages.get(&id) {
+        if let Some(existing) = self.messages.get_mut(&id) {
+            if let (Message::Voice(held), Message::Voice(now)) = (&mut existing.message, message)
+                && !held.clip.is_here()
+                && held.facts() == now.facts()
+            {
+                held.clip = now.clip.clone();
+                return Ok(ApplyOutcome::Applied);
+            }
             if existing.message == *message && existing.direction == direction {
                 return Ok(ApplyOutcome::Duplicate);
             }

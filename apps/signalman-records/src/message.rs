@@ -132,6 +132,18 @@ pub fn put_message(records: &mut Records, message: &MessageRecord) -> Result<Acc
     Ok(account)
 }
 
+pub fn holds(records: &Records, account: AccountId, id: MessageId) -> bool {
+    records.0.contains_key(&key("message", account, id))
+}
+
+/// Every clip the messages name, and where its bytes are kept.
+pub fn voices(records: &Records) -> Result<Vec<(ClipId, Value)>, String> {
+    records
+        .of("voice")
+        .map(|(id, reference)| Ok((id.parse()?, reference.clone())))
+        .collect()
+}
+
 pub fn put_status(
     records: &mut Records,
     account: AccountId,
@@ -159,10 +171,10 @@ pub fn voice(records: &Records, clip: ClipId) -> Option<&Value> {
 
 pub(crate) fn check_voice(key: &str, reference: &Value) -> Result<(), String> {
     key.trim_start_matches("voice/").parse::<ClipId>()?;
-    if reference.is_object() {
-        Ok(())
-    } else {
+    if reference.is_null() {
         Err(format!("{key} is not a reference"))
+    } else {
+        Ok(())
     }
 }
 
@@ -186,7 +198,7 @@ pub(crate) fn read(
     let local = accounts
         .get(&account)
         .ok_or_else(|| format!("{at} belongs to an unknown account"))?
-        .peer()?;
+        .peer();
     let kept: Kept = records.get(at)?;
     let standing: Standing = records.get(&key("status", account, id))?;
     let peer = MessagePeer::new(kept.peer, kept.peer_key.as_deref().map(array).transpose()?);

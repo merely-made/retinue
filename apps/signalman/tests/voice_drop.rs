@@ -354,7 +354,7 @@ async fn file_backed_voice_crosses_a_propagation_node_once_and_retains_receipts(
     assert_eq!(receipt.sample_rate, 8_000);
     assert_eq!(receipt.encoded_duration_ms, 1_000);
     assert_eq!(receipt.encoded_bytes, clip.encoded().len());
-    assert_eq!(receipt.transfer_mode, transfer_mode);
+    assert_eq!(receipt.transfer_mode, transfer_mode.into());
     assert_eq!(receipt.decoded_duration_ms, 1_000);
     assert!(matches!(
         record.status,

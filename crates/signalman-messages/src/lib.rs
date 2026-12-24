@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "account")]
+pub mod account;
 mod book;
 mod content;
 mod error;

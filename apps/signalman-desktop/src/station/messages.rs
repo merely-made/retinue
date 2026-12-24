@@ -66,9 +66,12 @@ pub(super) async fn send(
 ) {
     let id = message.id();
     let observed = || unix_time_ms().unwrap_or(0);
-    let status = if message.sender() != local {
-        MessageStatus::Failed("queued message belongs to a different station identity".into())
-    } else {
+    if message.sender() != local {
+        let _ = events.send(StationEvent::NotSent { id });
+        wake();
+        return;
+    }
+    let status = {
         let _ = events.send(StationEvent::Message {
             event: MessageEvent::StatusChanged {
                 id,

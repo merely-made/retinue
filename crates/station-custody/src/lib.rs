@@ -21,6 +21,7 @@ use postilion::{Event, Sent, Station, StationConfig};
 use radio_hand::control::NodeId;
 use retinue::hash::AddressHash;
 use retinue::identity::{Identity, PrivateIdentity};
+use signalman_messages::account::Account;
 use tokio::sync::Mutex;
 use zeroize::Zeroize;
 
@@ -219,6 +220,11 @@ impl SitedStationCredential {
 
     pub fn public_identity(&self) -> &Identity {
         self.identity.public()
+    }
+
+    /// The station accepts the person's claim to it.
+    pub fn account(&self, claimed: insigne::DerivedKeyAttestation) -> Result<Account, String> {
+        Account::link(&self.identity, claimed)
     }
 
     pub fn control_signer(&self) -> &SitedStationControlSigner {

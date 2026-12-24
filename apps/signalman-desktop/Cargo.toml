@@ -34,6 +34,10 @@ layout-dom-api = { git = "https://github.com/merely-made/genet.git", branch = "m
 winit = ">=0.31.0-beta.4"
 cpal = "=0.18.2"
 
+conversation-records = { path = "../signalman-records" }
+domain-store = { git = "https://github.com/merely-made/graphshell.git", branch = "main" }
+ostiary = { git = "https://github.com/merely-made/armillary.git", branch = "main" }
+serde = { version = "1", features = ["derive"] }
 station-custody = { path = "../../crates/station-custody" }
 station-route = { path = "../../crates/station-route", features = ["serve"] }
 periplus = { git = "https://github.com/merely-made/eidetic.git", branch = "main" }
@@ -58,6 +62,12 @@ tokio = { version = "1", features = ["rt", "time"] }
 tulle = { version = "0.2.0", path = "../../crates/tulle", features = ["serial-async"] }
 
 [dev-dependencies]
+catchment = { git = "https://github.com/merely-made/mere.git", branch = "main" }
+dramatis-resident = { git = "https://github.com/merely-made/dramatis.git", branch = "main" }
+eidetic = { git = "https://github.com/merely-made/eidetic.git", branch = "main", features = ["pack-signing"] }
+domain-store = { git = "https://github.com/merely-made/graphshell.git", branch = "main", features = ["test-support"] }
+mere-records = { git = "https://github.com/merely-made/mere.git", branch = "main" }
+mere-resident = { git = "https://github.com/merely-made/graphshell.git", branch = "main", default-features = false, features = ["in-process-custody", "test-fixtures"] }
 outrider = { path = "../../crates/outrider" }
 station-route = { path = "../../crates/station-route", features = ["serve", "fixture"] }
 accesskit = "0.25"
@@ -71,6 +81,31 @@ ostiary = { git = "https://github.com/merely-made/armillary.git", branch = "main
 document-session-api = { git = "https://github.com/merely-made/genet.git", branch = "main" }
 eidetic = { git = "https://github.com/merely-made/eidetic.git", branch = "main" }
 muniment = { git = "https://github.com/merely-made/eidetic.git", branch = "main" }
+fieldbook = { git = "https://github.com/merely-made/eidetic.git", branch = "main" }
+hodograph = { git = "https://github.com/merely-made/eidetic.git", branch = "main" }
+periplus = { git = "https://github.com/merely-made/eidetic.git", branch = "main" }
+quadstore = { git = "https://github.com/merely-made/eidetic.git", branch = "main" }
+errand = { git = "https://github.com/merely-made/errand.git", branch = "main" }
+finger-protocol = { git = "https://github.com/merely-made/errand.git", branch = "main" }
+gemini-protocol = { git = "https://github.com/merely-made/errand.git", branch = "main" }
+gopher-protocol = { git = "https://github.com/merely-made/errand.git", branch = "main" }
+guppy-protocol = { git = "https://github.com/merely-made/errand.git", branch = "main" }
+misfin = { git = "https://github.com/merely-made/errand.git", branch = "main" }
+nex-protocol = { git = "https://github.com/merely-made/errand.git", branch = "main" }
+scroll-protocol = { git = "https://github.com/merely-made/errand.git", branch = "main" }
+spartan-protocol = { git = "https://github.com/merely-made/errand.git", branch = "main" }
+# house patches --from https://github.com/merely-made/mere.git
+oxjsonld = { git = "https://github.com/mark-ik/oxigraph", branch = "mark-ik/0.5" }
+oxrdf = { git = "https://github.com/mark-ik/oxigraph", branch = "mark-ik/0.5" }
+oxrdfio = { git = "https://github.com/mark-ik/oxigraph", branch = "mark-ik/0.5" }
+oxrdfxml = { git = "https://github.com/mark-ik/oxigraph", branch = "mark-ik/0.5" }
+oxsdatatypes = { git = "https://github.com/mark-ik/oxigraph", branch = "mark-ik/0.5" }
+oxttl = { git = "https://github.com/mark-ik/oxigraph", branch = "mark-ik/0.5" }
+sparesults = { git = "https://github.com/mark-ik/oxigraph", branch = "mark-ik/0.5" }
+spareval = { git = "https://github.com/mark-ik/oxigraph", branch = "mark-ik/0.5" }
+spargebra = { git = "https://github.com/mark-ik/oxigraph", branch = "mark-ik/0.5" }
+sparopt = { git = "https://github.com/mark-ik/oxigraph", branch = "mark-ik/0.5" }
+# end house patches
 
 [patch."https://github.com/merely-made/retinue.git"]
 retinue = { path = "../../crates/retinue" }

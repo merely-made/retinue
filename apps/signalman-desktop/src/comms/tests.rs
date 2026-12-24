@@ -238,6 +238,7 @@ fn reopened_history_supplies_offline_authoring_but_never_selects_between_station
     let remote = MessagePeer::new([2; 16], None);
     {
         let store = MessageStore::open(&path, "local").unwrap();
+        store.link(local, Err("unclaimed".into())).unwrap();
         store
             .queue_text_at(local, remote, "", "saved intent", 100)
             .unwrap();
@@ -264,7 +265,7 @@ fn reopened_history_supplies_offline_authoring_but_never_selects_between_station
             102,
         )
         .unwrap();
-    assert_eq!(state.message_store.known_local_peer(), None);
+    assert_eq!(state.message_store.known_local_peer(), Some(local));
 }
 
 #[test]

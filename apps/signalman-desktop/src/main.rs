@@ -12,13 +12,13 @@ use signalman_desktop::availability::{
 };
 use signalman_desktop::collector::{CollectorEvent, CollectorWorker};
 use signalman_desktop::network::{LayoutWake, NETWORK_LEAF_KEY, NetworkWorker, paint_network_leaf};
+use signalman_desktop::sharing::{self, Sharing};
 use signalman_desktop::state::{AudioRequest, DesktopState, NetworkRequest, ObservationRequest};
 use signalman_desktop::station::{self, StationWorker};
 use signalman_desktop::views::{Child, Logic};
 use signalman_desktop::worker::Worker;
 use signalman_desktop::{
-    MessageStore, default_availability_settings_path, default_catalog_path,
-    default_message_store_path, flow, root, survey,
+    default_availability_settings_path, default_catalog_path, flow, root, survey,
 };
 
 type Ctx<'a> = AppCtx<'a, DesktopState, Logic, Child>;
@@ -172,6 +172,8 @@ fn main() {
     let station = Rc::new(RefCell::new(None::<StationWorker>));
     let wake_station = station.clone();
     let init_station = station.clone();
+    let sharing = Rc::new(RefCell::new(None::<Sharing>));
+    let init_sharing = sharing.clone();
     let collector = Rc::new(RefCell::new(None::<CollectorWorker>));
     let wake_collector = collector.clone();
     let dispatch_collector = collector.clone();
@@ -191,6 +193,7 @@ fn main() {
         "companion and appearance scenarios must own separate native runs"
     );
     let offline_appearance_receipt = appearance_lane.is_some();
+    let scripted = offline_appearance_receipt || companion_lane.is_some();
     let hooks: HostHooks<DesktopState, Logic, Child> = HostHooks {
         prepare_presentation: Box::new(|_, _| None),
         frame: Box::new(move |ctx| {
@@ -249,7 +252,9 @@ fn main() {
             };
             let fixture_events: Vec<_> = wake_fixtures.borrow().try_iter().collect();
             let download_done = ctx.runner.state().firmware_download_finished();
+            let shared = ctx.runner.state().message_store.take_changed();
             if !download_done
+                && !shared
                 && messages.is_empty()
                 && layout.is_none()
                 && audio_events.is_empty()
@@ -504,10 +509,10 @@ fn main() {
                     None => fixture_notice.into(),
                 });
             }
-            if let Some(settings) = (!offline_appearance_receipt)
+            let station = (!offline_appearance_receipt)
                 .then(station::settings_from_env)
-                .flatten()
-            {
+                .flatten();
+            if let Some(settings) = station.clone() {
                 state.station_notice = Some(format!(
                     "Connecting station \u{201c}{}\u{201d} on {}\u{2026}",
                     settings.name, settings.port
@@ -516,14 +521,8 @@ fn main() {
                 state.station_sender = Some(worker.sender());
                 *init_station.borrow_mut() = Some(worker);
             }
-            match MessageStore::open(default_message_store_path(), "signalman-local") {
-                Ok(store) => state.replace_message_store(store),
-                Err(error) => {
-                    state.message_notice = Some(format!(
-                        "Durable message history could not be opened: {error}"
-                    ));
-                }
-            }
+            *init_sharing.borrow_mut() =
+                sharing::begin(&mut state, station, !scripted, wake.callback());
             if let Some(path) = std::env::var_os("SIGNALMAN_RADIO_JOURNAL") {
                 match signalman::radio_comms::RadioComms::reopen(
                     signalman::radio_comms::FileJournal::new(path),

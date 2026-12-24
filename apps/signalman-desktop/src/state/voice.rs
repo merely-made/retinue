@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use signalman::message::{MessageEvent, MessagePeer, QueuedReason, VoiceMessage};
-use signalman::voice::{VoiceClip, VoiceEncoding};
+use signalman::voice::{VoiceClip, VoiceClipError, VoiceEncoding};
 
 use crate::audio::{AudioEvent, AudioInventory, AudioOperation, CapturedVoice};
 
@@ -119,6 +119,12 @@ impl DesktopState {
         };
         let decoded = match voice.clip.decode() {
             Ok(decoded) => decoded,
+            Err(VoiceClipError::NotHere) => {
+                self.message_notice = Some(
+                    "This voice drop has not reached this device yet. It is fetched when the device that has it is online.".into(),
+                );
+                return;
+            }
             Err(error) => {
                 self.message_notice = Some(format!("Voice drop could not be decoded: {error}"));
                 return;

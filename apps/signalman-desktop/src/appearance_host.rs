@@ -80,7 +80,7 @@ pub fn load(state: &mut DesktopState) {
         });
     match (selection, library) {
         (Some(selection), Some(library)) => {
-            let mut protected = vec![crate::default_availability_settings_path(), crate::default_message_store_path(), crate::default_catalog_path()];
+            let mut protected = vec![crate::default_availability_settings_path(), crate::default_message_store_path(), crate::older_message_store_path(), crate::default_catalog_path()];
             if let Some(paths) = std::env::var_os("SIGNALMAN_OBSERVATION_FIXTURES") { protected.extend(std::env::split_paths(&paths)); }
             state.appearance = crate::appearance::AppearanceState::load(selection, library, protected);
             protect_owned_exports(state);
@@ -93,6 +93,7 @@ fn protect_owned_exports(state: &mut DesktopState) {
     let mut paths = vec![
         crate::default_availability_settings_path(),
         crate::default_message_store_path(),
+        crate::older_message_store_path(),
         crate::default_catalog_path(),
     ];
     if let Some(fixtures) = std::env::var_os("SIGNALMAN_OBSERVATION_FIXTURES") {

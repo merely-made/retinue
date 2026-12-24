@@ -5,6 +5,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use conversation_records::{Account, AccountId};
 use personae::carry::DeviceId;
 use postilion::management::ManagementSnapshot;
 use station_custody::{
@@ -16,7 +17,7 @@ use crate::network::LayoutWake;
 mod messages;
 mod route;
 pub use messages::StationSender;
-pub use route::{Mounted, ROUTE, RouteStatus, RouteUpdate};
+pub use route::{Mounted, ROUTE, RouteStatus, RouteUpdate, declaration};
 
 #[cfg(test)]
 pub(crate) fn test_channel() -> (
@@ -69,6 +70,7 @@ pub enum StationEvent {
         port: String,
         expires_at_ms: u64,
         local: signalman::message::MessagePeer,
+        account: Result<Box<Account>, String>,
     },
     Snapshot {
         snapshot: Box<ManagementSnapshot>,
@@ -77,6 +79,9 @@ pub enum StationEvent {
     Message {
         event: signalman::message::MessageEvent,
         complete: bool,
+    },
+    NotSent {
+        id: signalman::message::MessageId,
     },
     Peer {
         destination: signalman::message::MessagePeer,
@@ -172,6 +177,7 @@ fn run_station(
             port: settings.port.clone(),
             expires_at_ms: station.station.lease().expires_at_ms(),
             local,
+            account: station.account(),
         });
         wake();
         let mut feed = route::start(&settings, &station, unix_time_ms().unwrap_or(0), &events, &wake);
@@ -247,6 +253,15 @@ struct OpenedStation {
 }
 
 impl OpenedStation {
+    fn account(&self) -> Result<Box<Account>, String> {
+        let id = AccountId::of(self.credential.public_identity());
+        let claimed = self
+            .authority
+            .claim_account(id)
+            .map_err(|error| error.to_string())?;
+        self.credential.account(claimed).map(Box::new)
+    }
+
     fn renew_if_needed(&self) -> Result<(), String> {
         let status = self
             .authority

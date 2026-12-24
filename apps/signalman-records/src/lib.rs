@@ -15,10 +15,11 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use signalman_messages::{MessageBook, MessageRecord};
 
-pub use account::{Account, AccountId, put_account};
+pub use account::{accounts, put_account};
 pub use contact::{put_contact, remove_contact};
 pub use merge::Conversations;
-pub use message::{ClipId, put_message, put_status, put_voice, voice};
+pub use message::{ClipId, holds, put_message, put_status, put_voice, voice, voices};
+pub use signalman_messages::account::{Account, AccountId};
 
 pub const DOMAIN: &str = "conversations";
 pub const VOCABULARY: Vocabulary = Vocabulary {
@@ -39,7 +40,7 @@ pub fn join(
     scope: PersonaScope,
     clip: impl Fn(&ClipId) -> Option<Vec<u8>>,
 ) -> Result<Correspondence, String> {
-    let accounts = account::all(records)?;
+    let accounts = account::accounts(records)?;
     let mut contacts = ContactBook::new(scope);
     let mut messages: Vec<MessageRecord> = Vec::new();
     let mut statuses = 0;

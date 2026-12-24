@@ -11,6 +11,7 @@ use ostiary::declaration::{
 };
 use sporran::station_grant::{SitedStationGrantError, SitedStationGrantRequest};
 use personae::carry::{DeviceGrantSet, DeviceId, RemoteAuthRevocationOutcome};
+use signalman_messages::account::{ACCOUNT_NAMESPACE, AccountId};
 
 mod sennet;
 mod station_keys;
@@ -20,6 +21,8 @@ pub use station_keys::StationKeys;
 pub use tucket::{ReleasedTucketStation, StationCustodyLease, TucketCustodyLease};
 
 pub const SIGNALMAN_APP: &str = "signalman";
+
+const CONVERSATION_ROUTES: [&str; 2] = ["reservoir", "mere/conversations"];
 
 const SECRET_NAMESPACES: [&str; 5] = [
     "mere.castellan.reticulum.station/v1",
@@ -36,7 +39,10 @@ const SIGNING_NAMESPACES: [&str; 2] = [
 
 pub fn declaration() -> AppDeclaration {
     AppDeclaration {
-        routes: vec![NamePattern::exact(castellan_client::custody::CUSTODY_ROUTE)],
+        routes: std::iter::once(castellan_client::custody::CUSTODY_ROUTE)
+            .chain(CONVERSATION_ROUTES)
+            .map(NamePattern::exact)
+            .collect(),
         custody: CustodyUse {
             operations: [
                 CustodyOperation::Status,
@@ -55,6 +61,7 @@ pub fn declaration() -> AppDeclaration {
             acts: SIGNING_NAMESPACES
                 .iter()
                 .map(|namespace| SaltUse::wallet(SaltPattern::Prefix((*namespace).into())))
+                .chain([SaltUse::persona(SaltPattern::Prefix(ACCOUNT_NAMESPACE.into()))])
                 .collect(),
             ..CustodyUse::default()
         },
@@ -168,6 +175,14 @@ impl DjinnStationAuthority {
             .map_err(CustodyClientError::Release)?;
         let none = castellan_client::custody_client::Secrets { master, secrets: Vec::new() };
         Ok(StationKeys::new(none, self.clone()))
+    }
+
+    /// The person's own signed claim to a station address.
+    pub fn claim_account(
+        &self,
+        account: AccountId,
+    ) -> Result<insigne::DerivedKeyAttestation, CustodyClientError> {
+        self.with_client(|client| client.attest(KeySource::Persona, account.salt()))
     }
 
     pub fn release_storage(&self, salt: Vec<u8>) -> Result<StationKeys, CustodyClientError> {
@@ -319,5 +334,18 @@ mod declared_tests {
         wider.routes.push(NamePattern::exact("another-route"));
         let authority = authority.declaring(wider.clone());
         assert_eq!(authority.declared(), &wider);
+    }
+
+    #[test]
+    fn claiming_an_account_is_declared_and_releases_no_secret() {
+        use ostiary::declaration::SaltSource;
+        let salt = AccountId([7; 16]).salt();
+        let covers = |uses: &[SaltUse]| {
+            uses.iter()
+                .any(|used| used.source == SaltSource::Persona && used.name.matches(&salt))
+        };
+        let custody = declaration().custody;
+        assert!(covers(&custody.acts));
+        assert!(!covers(&custody.secrets));
     }
 }

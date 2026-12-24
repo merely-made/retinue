@@ -48,8 +48,13 @@ impl DesktopState {
                 port,
                 expires_at_ms: _,
                 local,
+                account,
             } => {
                 self.set_message_local(local);
+                if let Err(error) = self.message_store.link(local, account.map(|kept| *kept)) {
+                    self.message_notice =
+                        Some(format!("This station's address was not recorded: {error}"));
+                }
                 self.dispatch_queued_messages(Some(local));
                 self.station_notice =
                     Some(format!("Station \u{201c}{name}\u{201d} is live on {port}."));
@@ -77,6 +82,11 @@ impl DesktopState {
                     && complete
                     && let Some(sender) = &self.station_sender
                 {
+                    sender.acknowledge(id);
+                }
+            }
+            crate::station::StationEvent::NotSent { id } => {
+                if let Some(sender) = &self.station_sender {
                     sender.acknowledge(id);
                 }
             }

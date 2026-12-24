@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::Instant;
 
+use ostiary::declaration::AppDeclaration;
 use postilion::management::ManagementSnapshot;
 use station_custody::{DjinnStationAuthority, SIGNALMAN_APP, SitedStationReadingSigner};
 use station_route::{
@@ -192,6 +193,15 @@ pub(super) fn authority(settings: &StationSettings) -> DjinnStationAuthority {
             authority.declaring(declared)
         }
         Err(_) => authority,
+    }
+}
+
+/// What Signalman asks of Djinn, the same for its station and its messages, so
+/// that its owner is asked once.
+pub fn declaration(settings: Option<&StationSettings>) -> AppDeclaration {
+    match settings {
+        Some(settings) => authority(settings).declared().clone(),
+        None => station_custody::declaration(),
     }
 }
 

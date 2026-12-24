@@ -1,6 +1,7 @@
 use gaz::{Endpoint, EndpointKind, TypedKey};
+use insigne::DerivedKeyAttestation;
 use mere_records::keyed::Conflict;
-use personae::reticulum::{ReticulumStationMaterial, station_salts};
+use personae::reticulum::ReticulumStationMaterial;
 use personae::{IdentityProvider, InMemoryProvider};
 use retinue::identity::PrivateIdentity;
 use serde_json::json;
@@ -22,10 +23,14 @@ fn station(person: [u8; 32], device: &[u8]) -> (Account, PrivateIdentity) {
     let provider = InMemoryProvider::from_seed(person);
     let material = ReticulumStationMaterial::derive(&provider, device).unwrap();
     let identity = PrivateIdentity::from_secret_bytes(&material.secret_bytes());
-    let [_, salt] = station_salts(device);
-    let proof = provider.attest_derived_key(&salt).unwrap();
-    let exchange = *identity.public().x25519_bytes();
-    (Account::new(exchange, salt, proof).unwrap(), identity)
+    let claim = claim(person, &identity);
+    (Account::link(&identity, claim).unwrap(), identity)
+}
+
+fn claim(person: [u8; 32], station: &PrivateIdentity) -> DerivedKeyAttestation {
+    let salt = AccountId::of(station.public()).salt();
+    let provider = InMemoryProvider::from_seed(person);
+    provider.attest_derived_key(&salt).unwrap()
 }
 
 fn clip() -> VoiceClip {
@@ -81,8 +86,9 @@ fn book(local: MessagePeer) -> MessageBook {
 fn records(device: &[u8]) -> (Records, AccountId, MessageBook) {
     let (account, _) = station(PERSON, device);
     let mut records = Records::default();
-    let id = put_account(&mut records, &account).unwrap();
-    let book = book(account.peer().unwrap());
+    put_account(&mut records, &account).unwrap();
+    let id = account.id();
+    let book = book(account.peer());
     for message in book.iter() {
         assert_eq!(put_message(&mut records, message).unwrap(), id);
     }
@@ -149,30 +155,28 @@ fn a_clip_that_is_not_here_keeps_its_facts_and_will_not_play() {
 }
 
 #[test]
-fn a_station_is_the_persons_only_with_their_proof() {
-    let (account, identity) = station(PERSON, b"desk");
-    let peer = account.peer().unwrap();
-    let address = outrider::delivery_destination(identity.public());
-    assert_eq!(peer.destination, *address.as_bytes());
-    assert_eq!(peer.identity, Some(*identity.public().ed25519_bytes()));
-
-    let provider = InMemoryProvider::from_seed(PERSON);
-    let [_, salt] = station_salts(b"desk");
-    let [_, other] = station_salts(b"laptop");
-    let proof = provider.attest_derived_key(&salt).unwrap();
-    let exchange = *identity.public().x25519_bytes();
-    assert!(Account::new(exchange, other, proof).is_err());
+fn a_station_is_the_persons_only_when_both_say_so() {
+    let (account, desk) = station(PERSON, b"desk");
+    assert_eq!(account.id(), AccountId::of(desk.public()));
+    assert_eq!(
+        account.peer().identity,
+        Some(*desk.public().ed25519_bytes())
+    );
+    let (laptop, other) = station(PERSON, b"laptop");
+    let borrowed = Account::link(&desk, claim(PERSON, &other));
+    assert!(borrowed.unwrap_err().contains("not claimed"));
 
     let (records, id, _) = records(b"desk");
     let key = format!("account/reticulum/{id}");
-    let moved = changed(&records, &key, |body| {
-        body["exchange"] = hex::encode([5; 32]).into();
-    });
-    assert!(validate(&moved).unwrap_err().contains("another account"));
+    let accepted = value(&laptop).unwrap()["accepted"].clone();
+    let unaccepted = changed(&records, &key, |body| body["accepted"] = accepted);
+    assert!(validate(&unaccepted).unwrap_err().contains("not accepted"));
     let forged = changed(&records, &key, |body| {
-        body["attestation"]["master"] = value(&[4_u8; 32]).unwrap();
+        body["claimed"]["master"] = value(&[4_u8; 32]).unwrap();
     });
-    assert!(validate(&forged).unwrap_err().contains("proven"));
+    assert!(validate(&forged).unwrap_err().contains("not claimed"));
+    let moved = changed(&records, &key, |body| *body = value(&laptop).unwrap());
+    assert!(validate(&moved).unwrap_err().contains("another account"));
 }
 
 #[test]

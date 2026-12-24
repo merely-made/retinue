@@ -14,6 +14,7 @@ pub mod device_mere;
 pub mod flow;
 pub mod messages;
 pub mod network;
+pub mod sharing;
 pub mod state;
 pub mod station;
 pub mod survey;
@@ -154,13 +155,22 @@ pub fn focused_revision_field(
 }
 
 pub fn default_message_store_path() -> std::path::PathBuf {
-    if let Some(path) = std::env::var_os("SIGNALMAN_MESSAGE_STORE") {
+    conversations_directory().join("device.redb")
+}
+
+/// Where Signalman kept messages before they were shared. Nothing opens it now.
+pub fn older_message_store_path() -> std::path::PathBuf {
+    conversations_directory().with_file_name("messages.redb")
+}
+
+pub fn conversations_directory() -> std::path::PathBuf {
+    if let Some(path) = std::env::var_os("SIGNALMAN_CONVERSATIONS") {
         return std::path::PathBuf::from(path);
     }
     let root = std::env::var_os("LOCALAPPDATA")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    root.join("Merely").join("Signalman").join("messages.redb")
+    root.join("Merely").join("Signalman").join("conversations")
 }
 
 pub fn default_availability_settings_path() -> std::path::PathBuf {

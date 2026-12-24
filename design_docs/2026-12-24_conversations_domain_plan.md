@@ -1,7 +1,8 @@
 # Signalman's conversations in the `conversations` domain
 
-**Status (2026-12-24):** S1 and S2 are built and tested; Signalman doesn't use
-them yet. Mark accepted the domain
+**Status (2026-12-24):** S1 to S4 are built and tested with made-up identities
+and two test devices on one computer. It hasn't run on screen, against an
+installed Djinn, or on two real devices. S5 is next. Mark accepted the domain
 name, the order and the fresh start on 2026-12-23. How a stock Meshtastic or
 MeshCore radio is linked to a person is open (O1).
 
@@ -46,30 +47,42 @@ disk, unread by the new store.
 An account record is refused unless its proof holds, and a message is refused
 unless its account is in the domain.
 
-- **Reticulum stations (O6's first path).** Djinn already derives a station's
-  address from the person's wallet and the station's device id. Its attestation
-  of the signing key (`DerivedKeyAttestation`) names the person's key and the
-  station's key. The record holds that attestation and the salt. The validator
-  checks the signature, that the attested key is the account's key, and that
-  every account in the domain names the same person. Signalman checks that the
-  person is the one whose store it opened.
+- **Reticulum stations (O6's first path).** A station's keys come from the
+  wallet on its own device, and each of a person's devices has its own wallet
+  seed. An attestation from the wallet would therefore make one person's two
+  devices look like two people. Two signatures are kept instead: the person's
+  persona key signs the station's address, and the station signs that it accepts
+  that person. The validator checks both, that the address belongs to the
+  station's key, and that every account in the domain names the same person.
+  Signalman shares an account only into the store of the person it names.
 - **Stock radios.** Their keys stay in the radio, and Djinn derives none of
   them. See O1. Until it is answered their conversations stay on the device.
 
-Signalman has to declare that it asks Djinn to attest station keys, so its owner
-is asked once to approve the wider access.
+Signalman declares that it opens the domain and asks Djinn to sign station
+addresses, so its owner is asked once to approve the wider access.
 
 ## Sending
 
 Only the device that runs a station sends for it. Each device derives a
 different station address, so a device sends a queued message only when the
-message's account is its own running station. Today a mismatch marks the message
-failed; in a shared store that would fail another device's mail, so it must be
-left alone instead.
+message's account is its own running station, and leaves the others alone.
 
-Signalman also guesses its own address from the stored messages when no station
-is connected. With several stations in one store that guess is wrong, so the
-device records its own station address.
+With several stations in one store, Signalman can't tell its own address from
+the stored messages. The device records its own station address.
+
+## On the device
+
+`Merely/Signalman/conversations/device.redb` holds changes that Djinn hasn't
+taken yet, the station's address and accounts, and a mark of what this device
+last saw. Each change is written there before the window moves on. A background
+thread hands the changes to Djinn and then removes them, so mail that arrives by
+radio is kept while Djinn is closed or locked. Voice clips are kept beside it, in
+a folder for each person. `SIGNALMAN_CONVERSATIONS` names another folder.
+
+The Messages page says why changes are staying on the device, and offers to open
+the shared messages again. Signalman doesn't retry by itself after a failed
+open, because each try may ask for an unlock. When two devices disagree in a way
+the rules below can't settle, the page asks which version to keep.
 
 ## Combining two devices
 
@@ -99,10 +112,10 @@ device records its own station address.
 - **S2. Accounts (built 2026-12-24, against test identities).** Done when a station's account is accepted from a test vault,
   and a proof from another person, for another key or with a changed salt is
   refused.
-- **S3. Signalman saves and opens through the domain.** Done when messages and
+- **S3. Signalman saves and opens through the domain (built 2026-12-24).** Done when messages and
   contacts survive a restart, the window keeps working while Djinn is closed,
   and old files are byte-identical before and after.
-- **S4. Two devices.** Done when both devices' messages and contacts end the
+- **S4. Two devices (built 2026-12-24, two test devices on one computer).** Done when both devices' messages and contacts end the
   same on each, each sends only its own queued mail, and a voice clip recorded
   on one plays on the other.
 - **S5. Size.** Done when opening, adding a message and syncing are measured at

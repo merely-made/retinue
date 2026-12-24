@@ -14,17 +14,16 @@ publish = false
 [dependencies]
 gaz = { git = "https://github.com/merely-made/dramatis.git", branch = "main" }
 hex = { version = "0.4", features = ["serde"] }
-insigne = { git = "https://github.com/merely-made/dramatis.git", branch = "main", features = ["verify"] }
 mere = { version = "0.1.0", git = "https://github.com/merely-made/mere.git", branch = "main", default-features = false }
 mere-records = { git = "https://github.com/merely-made/mere.git", branch = "main" }
-outrider = { version = "0.3.0", path = "../../crates/outrider", default-features = false }
-retinue = { version = "0.3.0", path = "../../crates/retinue", default-features = false, features = ["alloc"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
-signalman-messages = { path = "../../crates/signalman-messages" }
+signalman-messages = { path = "../../crates/signalman-messages", features = ["account"] }
 
 [dev-dependencies]
+insigne = { git = "https://github.com/merely-made/dramatis.git", branch = "main" }
+retinue = { version = "0.3.0", path = "../../crates/retinue", default-features = false, features = ["alloc"] }
 mere-test-surface = { git = "https://github.com/merely-made/mere.git", branch = "main" }
 personae = { git = "https://github.com/merely-made/dramatis.git", branch = "main" }
 

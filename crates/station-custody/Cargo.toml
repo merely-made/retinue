@@ -23,6 +23,7 @@ radio-hand.workspace = true
 retinue = { workspace = true, features = ["tulle-radio"] }
 serde.workspace = true
 serde_json.workspace = true
+signalman-messages.workspace = true
 sporran.workspace = true
 tokio = { version = "1", features = ["net", "rt", "sync", "time", "macros"] }
 uuid.workspace = true
@@ -53,6 +54,7 @@ postilion = { version = "=0.3.0", path = "../postilion" }
 radio-hand = { version = "=0.0.1", path = "../radio-hand" }
 retinue = { version = "0.3.0", path = "../retinue" }
 selvage = { version = ">=0.1.0", path = "../selvage" }
+signalman-messages = { path = "../signalman-messages", features = ["account"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sporran = { version = ">=0.0.1", git = "https://github.com/merely-made/dramatis.git", branch = "main" }

@@ -108,7 +108,7 @@ python3 /path/to/mere/scripts/run_macos_scenario.py \
   --output /tmp/signalman-tabard/new-profile/fresh --timeout 120 \
   --env SIGNALMAN_APPEARANCE_STORE=/tmp/signalman-tabard/new-profile/appearance.json \
   --env SIGNALMAN_THEME_LIBRARY=/tmp/signalman-tabard/new-profile/themes.json \
-  --env SIGNALMAN_MESSAGE_STORE=/tmp/signalman-tabard/new-profile/messages.redb \
+  --env SIGNALMAN_CONVERSATIONS=/tmp/signalman-tabard/new-profile/conversations \
   --env SIGNALMAN_AVAILABILITY_SETTINGS=/tmp/signalman-tabard/new-profile/availability.json \
   --env SIGNALMAN_OBSERVATION_DURABLE_DIR=/tmp/signalman-tabard/new-profile/observations \
   --env SIGNALMAN_STATION_DATA=/tmp/signalman-tabard/new-profile/station \
