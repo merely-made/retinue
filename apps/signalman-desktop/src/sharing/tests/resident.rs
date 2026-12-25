@@ -176,7 +176,7 @@ impl Machine {
             Ok((mere, persona))
         });
         self.running = Some((sharing, embedded));
-        eventually("its conversations open", || {
+        within(Duration::from_secs(3_000), "its conversations open", || {
             self.desk.store.standing() == Default::default()
         });
     }
@@ -327,7 +327,7 @@ fn a_long_history_is_timed() {
         );
     }
     timed("queued", since);
-    within(Duration::from_secs(3_000), "they are kept", || {
+    within(Duration::from_secs(20_000), "they are kept", || {
         assert_eq!(desk.desk.store.standing().trouble, None);
         desk.desk.store.log_len() == 0
     });

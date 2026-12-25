@@ -119,11 +119,16 @@ impl Sharing {
                             wake();
                         }
                     }
-                    ask = match asked.recv_timeout(LOOK_EVERY) {
+                    let more = shared.as_ref().is_some_and(|shared| shared.more);
+                    let wait = if more { Duration::ZERO } else { LOOK_EVERY };
+                    ask = match asked.recv_timeout(wait) {
                         Ok(ask) => ask,
                         Err(RecvTimeoutError::Timeout) => Ask::Look,
                         Err(RecvTimeoutError::Disconnected) => Ask::Stop,
                     };
+                    while let (Ask::Look, Ok(next)) = (&ask, asked.try_recv()) {
+                        ask = next;
+                    }
                 }
             })
             .map_err(|error| error.to_string())?;
@@ -152,6 +157,7 @@ struct Shared<M> {
     missing: BTreeMap<ClipId, Value>,
     fetches: Fetches,
     mark: Vec<u8>,
+    more: bool,
 }
 
 impl<M: RecordMere> Shared<M> {
@@ -165,6 +171,7 @@ impl<M: RecordMere> Shared<M> {
             missing: BTreeMap::new(),
             fetches: Fetches::default(),
             mark: Vec::new(),
+            more: false,
         };
         shared.show(store)?;
         Ok(shared)
@@ -214,7 +221,8 @@ impl<M: RecordMere> Shared<M> {
         Ok(arrived || fetched)
     }
 
-    fn send(&self, store: &MessageStore) -> Result<(), String> {
+    fn send(&mut self, store: &MessageStore) -> Result<(), String> {
+        self.more = false;
         let unshared = store.unshared();
         if unshared.is_empty() {
             return Ok(());
@@ -246,7 +254,9 @@ impl<M: RecordMere> Shared<M> {
             }
             Ok(())
         })?;
-        store.shared(&unshared).map_err(told)
+        store.shared(&unshared).map_err(told)?;
+        self.more = unshared.more;
+        Ok(())
     }
 
     fn store_clips(&self, unshared: &Unshared) -> Result<BTreeMap<ClipId, Value>, String> {

@@ -255,3 +255,23 @@ fn a_voice_clip_recorded_on_one_device_plays_on_another() {
     assert_eq!(held().unwrap(), clip);
     held().unwrap().decode().unwrap();
 }
+
+#[test]
+fn a_long_backlog_goes_over_in_groups() {
+    let mere = SyntheticMere::default();
+    let desk = Desk::new(PERSON, 1);
+    for at in 1..=230 {
+        desk.queue(&format!("message {at}"), at);
+    }
+    desk.queue(&"long ".repeat(20_000), 231);
+    desk.queue("after it", 232);
+    let mut shared =
+        Shared::open(mere.clone(), persona(PERSON), desk.root.path(), &desk.store).unwrap();
+    let mut kept = Vec::new();
+    while !desk.store.unshared().is_empty() {
+        shared.exchange(&desk.store, None).unwrap();
+        kept.push(mere.head().of("message").count());
+    }
+    assert_eq!(kept, [100, 200, 230, 231, 232]);
+    assert_eq!(desk.store.len(), 232);
+}

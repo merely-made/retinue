@@ -123,6 +123,30 @@ the rules below can't settle, the page asks which version to keep.
   unmeasured.
 - **S6. Stock radios**, once O1 is answered.
 
+## Size
+
+Measured on T-PC on 2026-12-25, one device, short text messages, release build,
+against a resident in the same process. The measurement is
+`sharing::tests::resident::a_long_history_is_timed`.
+
+| | 200 | 1,000 | 5,000 | 20,000 |
+|---|---|---|---|---|
+| Whole backlog reaches Djinn | 0.9 s | 7.6 s | 180 s | not yet |
+| One more message shows | 0.3 ms | 1 ms | 10 ms | not yet |
+| One more message reaches Djinn | 0.15 s | 0.6 s | 5.2 s | not yet |
+| Open again | 1.1 s | 2.1 s | 7.4 s | not yet |
+| Djinn's store on disk | 19 MB | 83 MB | 404 MB | not yet |
+
+- A backlog goes to Djinn 100 messages at a time, or 64 KB of text. In one save
+  Djinn refused 1,000: it takes a large save in parts, but only where the
+  records are whole at each cut, and a long run of messages has no such place
+  near enough.
+- The window is not held up by any of this. Saving is in the background.
+- Each save costs more as the history grows, because it sends, reads and merges
+  every record again, and Djinn reads its sealed history again. About 80 KB of
+  disk goes to each short message. Both belong to the shared store in Graphshell
+  and Mere.
+
 ## Open questions
 
 - **O1. How is a stock Meshtastic or MeshCore radio linked to a person?**

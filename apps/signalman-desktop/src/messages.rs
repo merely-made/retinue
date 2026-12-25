@@ -52,12 +52,19 @@ pub struct Standing {
     pub difference: Option<String>,
 }
 
-/// What this device has that its person's shared conversations lack.
+/// How much goes to Djinn in one save. It takes a larger one in parts, but only
+/// where the records are whole at each cut, which a long run of messages isn't.
+const TOGETHER: usize = 100;
+const TEXT_TOGETHER: usize = 64 * 1024;
+
+/// What this device has that its person's shared conversations lack, up to one
+/// save's worth.
 #[derive(Default)]
 pub(crate) struct Unshared {
     pub accounts: BTreeMap<AccountId, Account>,
     pub messages: Vec<(AccountId, MessageRecord)>,
     pub contacts: Vec<(Contact, u64)>,
+    pub more: bool,
     at: BTreeSet<usize>,
 }
 
@@ -380,6 +387,7 @@ impl Held {
     fn unshared(&self) -> Unshared {
         let mut unshared = Unshared::default();
         let mut taken = BTreeSet::new();
+        let mut text = 0;
         for (at, entry) in self.log.entries().iter().enumerate() {
             let record = match entry {
                 Entry::Message(event) => self.book.get(event.message_id()),
@@ -393,7 +401,14 @@ impl Held {
             let account = account.filter(|account| self.persona == Some(persona_of(account)));
             match (entry, record, account) {
                 (Entry::Message(_), Some(record), Some(account)) => {
-                    if taken.insert(record.message.id()) {
+                    if !taken.contains(&record.message.id()) {
+                        text += record.message.text().map_or(0, str::len);
+                        let some = taken.len() + unshared.contacts.len();
+                        if some == TOGETHER || (some > 0 && text > TEXT_TOGETHER) {
+                            unshared.more = true;
+                            break;
+                        }
+                        taken.insert(record.message.id());
                         unshared.messages.push((account.id(), record.clone()));
                     }
                 }
@@ -406,6 +421,10 @@ impl Held {
                     _,
                     account,
                 ) if met_by.is_none() || account.is_some() => {
+                    if taken.len() + unshared.contacts.len() == TOGETHER {
+                        unshared.more = true;
+                        break;
+                    }
                     unshared.contacts.push((contact.clone(), *edited_unix_ms));
                 }
                 _ => continue,
