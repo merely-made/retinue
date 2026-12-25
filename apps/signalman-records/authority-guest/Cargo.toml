@@ -15,6 +15,7 @@ crate-type = ["cdylib"]
 conversation-records = { path = ".." }
 kernel = { package = "incipit-graph", git = "https://github.com/merely-made/graphshell.git", branch = "main" }
 graphshell-endpoint = { git = "https://github.com/merely-made/graphshell.git", branch = "main" }
+mere-records = { git = "https://github.com/merely-made/mere.git", branch = "main" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 wit-bindgen = { version = "0.58", default-features = false, features = ["macros", "realloc"] }

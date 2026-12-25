@@ -1,6 +1,6 @@
 wit_bindgen::generate!({
     path: "wit",
-    world: "causal-authority-guest",
+    world: "checking-authority-guest",
 });
 
 use ::kernel::graph::{Graph, NodeFacetStore};
@@ -52,5 +52,11 @@ impl Authority for Records {
         Ok(())
     }
 }
+
+mere_records::check_by_changes!(
+    Records,
+    exports::mere::script::domain_changes,
+    |changed: &[_], found: &_| records::VOCABULARY.check(&records::Conversations, changed, found)
+);
 
 export!(Records);

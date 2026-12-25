@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use conversation_records::{
     ClipId, Conversations, DOMAIN, VOCABULARY, holds, join, put_account, put_contact, put_message,
-    put_status, put_voice, voice, voices,
+    put_status, put_voice, voices,
 };
 use domain_store::{Attached, DomainUse, Fetches, Kept, OtherDevices, RecordMere, Resident, Side};
 use gaz::PersonaScope;
@@ -236,6 +236,10 @@ impl<M: RecordMere> Shared<M> {
                 let id = record.message.id();
                 if !holds(records, *account, id) {
                     put_message(records, record)?;
+                    let clip = record.message.voice().map(|voice| voice.clip.encoded());
+                    if let Some(reference) = clip.and_then(|clip| clips.get(&ClipId::of(clip))) {
+                        put_voice(records, *account, id, reference.clone());
+                    }
                 } else if record.direction == MessageDirection::Outgoing {
                     put_status(
                         records,
@@ -245,9 +249,6 @@ impl<M: RecordMere> Shared<M> {
                         record.observed_unix_ms,
                     )?;
                 }
-            }
-            for (clip, reference) in clips {
-                put_voice(records, clip, reference);
             }
             for (contact, edited) in &unshared.contacts {
                 put_contact(records, contact, *edited)?;
@@ -260,7 +261,11 @@ impl<M: RecordMere> Shared<M> {
     }
 
     fn store_clips(&self, unshared: &Unshared) -> Result<BTreeMap<ClipId, Value>, String> {
-        let shown = self.kept.shown();
+        let mut messages = unshared.messages.iter();
+        if !messages.any(|(_, record)| record.message.voice().is_some()) {
+            return Ok(BTreeMap::new());
+        }
+        let shown = voices(&self.kept.shown())?;
         let mut stored = BTreeMap::new();
         for (_, record) in &unshared.messages {
             let clip = record.message.voice().map(|voice| &voice.clip);
@@ -269,10 +274,14 @@ impl<M: RecordMere> Shared<M> {
             };
             let id = ClipId::of(clip.encoded());
             keep_clip(&self.clips, id, clip.encoded())?;
-            if voice(&shown, id).is_none() && !stored.contains_key(&id) {
-                let reference = self.kept.mere().store(clip.encoded().to_vec())?;
-                stored.insert(id, reference);
+            if stored.contains_key(&id) {
+                continue;
             }
+            let reference = match shown.get(&id) {
+                Some(reference) => reference.clone(),
+                None => self.kept.mere().store(clip.encoded().to_vec())?,
+            };
+            stored.insert(id, reference);
         }
         Ok(stored)
     }

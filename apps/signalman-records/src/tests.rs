@@ -1,5 +1,6 @@
 use gaz::{Endpoint, EndpointKind, TypedKey};
 use insigne::DerivedKeyAttestation;
+use mere_records::changes::{ByRecord, judged_over};
 use mere_records::keyed::Conflict;
 use personae::reticulum::ReticulumStationMaterial;
 use personae::{IdentityProvider, InMemoryProvider};
@@ -92,11 +93,9 @@ fn records(device: &[u8]) -> (Records, AccountId, MessageBook) {
     for message in book.iter() {
         assert_eq!(put_message(&mut records, message).unwrap(), id);
     }
-    put_voice(
-        &mut records,
-        ClipId::of(clip().encoded()),
-        json!({"blob": 1}),
-    );
+    let voiced = |one: &&MessageRecord| one.message.voice().is_some();
+    let spoken = book.iter().find(voiced).unwrap().message.id();
+    put_voice(&mut records, id, spoken, json!({"blob": 1}));
     put_contact(&mut records, &contact("Alice"), 5).unwrap();
     validate(&records).unwrap();
     (records, id, book)
@@ -221,7 +220,7 @@ fn broken_records_are_refused() {
     stray.0.insert("draft".into(), json!("text"));
     assert!(validate(&stray).is_err());
     let mut unused = records;
-    put_voice(&mut unused, ClipId::of(b"another"), json!({}));
+    put_voice(&mut unused, account, first(&book), json!({}));
     assert!(validate(&unused).is_err());
 }
 
@@ -291,4 +290,59 @@ fn an_unknown_record_on_both_sides_is_a_conflict() {
     laptop.0.insert("draft".into(), json!(2));
     let merged = Conversations.merge(&[Records::default()], &desk, &laptop);
     assert!(matches!(merged, Err(Conflict::Records(_))));
+}
+
+#[test]
+fn a_message_between_two_own_stations_is_shown_once() {
+    let (desk, laptop) = (station(PERSON, b"desk").0, station(PERSON, b"laptop").0);
+    let text = TextMessage::compose(desk.peer(), laptop.peer(), 1_700_000_000_000, "note").unwrap();
+    let mut records = Records::default();
+    let events = [
+        MessageEvent::OutgoingQueued {
+            message: text.clone().into(),
+            reason: QueuedReason::Offline,
+            observed_unix_ms: 10,
+        },
+        MessageEvent::IncomingReceived {
+            message: text.into(),
+            transport_id: [3; 32],
+            mode: MessageTransport::Data,
+            observed_unix_ms: 11,
+        },
+    ];
+    for (account, event) in [&desk, &laptop].into_iter().zip(events) {
+        put_account(&mut records, account).unwrap();
+        for message in MessageBook::replay(&[event]).unwrap().iter() {
+            put_message(&mut records, message).unwrap();
+        }
+    }
+    validate(&records).unwrap();
+    assert_eq!(records.of("message").count(), 2);
+    let joined = join(&records, scope(), |_| None).unwrap();
+    let mut shown = joined.book.iter();
+    assert_eq!(shown.next().unwrap().direction, MessageDirection::Outgoing);
+    assert!(shown.next().is_none());
+}
+
+#[test]
+fn a_save_is_judged_by_what_it_changes() {
+    let (desk, ..) = records(b"desk");
+    let (laptop, ..) = records(b"laptop");
+    let (stranger, _) = station([0x32; 32], b"laptop");
+    let mut other = Records::default();
+    put_account(&mut other, &stranger).unwrap();
+    other.0.insert("draft".into(), json!(1));
+    let mut pool = vec![other];
+    for device in [&desk, &laptop] {
+        let mut whole: BTreeMap<&str, Records> = BTreeMap::new();
+        for (key, body) in &device.0 {
+            let set = whole.entry(Conversations.together(key)).or_default();
+            set.0.insert(key.clone(), body.clone());
+        }
+        pool.extend(whole.into_values());
+    }
+    for start in [Records::default(), desk, laptop] {
+        let accepted = judged_over(&VOCABULARY, &Conversations, &start, &pool, 200);
+        assert!(accepted > 20 && accepted < 190, "{accepted}");
+    }
 }

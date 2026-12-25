@@ -9,16 +9,17 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use gaz::{Contact, ContactBook, PersonaScope};
 use mere::session::SessionGraph;
+use mere_records::changes::check_all;
 use mere_records::keyed::{Merging, Records, Vocabulary};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use signalman_messages::{MessageBook, MessageRecord};
+use signalman_messages::{MessageBook, MessageDirection, MessageRecord};
 
 pub use account::{accounts, put_account};
 pub use contact::{put_contact, remove_contact};
 pub use merge::Conversations;
-pub use message::{ClipId, holds, put_message, put_status, put_voice, voice, voices};
+pub use message::{ClipId, holds, put_message, put_status, put_voice, voices};
 pub use signalman_messages::account::{Account, AccountId};
 
 pub const DOMAIN: &str = "conversations";
@@ -49,7 +50,7 @@ pub fn join(
             Some("account") => {}
             Some("message") => messages.push(message::read(records, key, &accounts, &clip)?),
             Some("status") => statuses += 1,
-            Some("voice") => message::check_voice(key, body)?,
+            Some("voice") => {}
             Some("contact") => {
                 let contact: Contact = contact::read(key, body)?;
                 contacts.insert(contact);
@@ -60,6 +61,15 @@ pub fn join(
     if statuses != messages.len() {
         return Err("a status belongs to no message".into());
     }
+    // A message between two of the person's own stations is kept by both.
+    let sent: BTreeSet<_> = messages
+        .iter()
+        .filter(|one| one.direction == MessageDirection::Outgoing)
+        .map(|one| one.message.id())
+        .collect();
+    messages.retain(|one| {
+        one.direction == MessageDirection::Outgoing || !sent.contains(&one.message.id())
+    });
     let book = MessageBook::restore(messages).map_err(|error| error.to_string())?;
     Ok(Correspondence {
         accounts,
@@ -69,20 +79,7 @@ pub fn join(
 }
 
 pub fn validate(records: &Records) -> Result<(), String> {
-    let held = join(records, PersonaScope::new(DOMAIN), |_| None)?;
-    let owners: BTreeSet<_> = held.accounts.values().map(Account::owner).collect();
-    if owners.len() > 1 {
-        return Err("the accounts belong to more than one person".into());
-    }
-    let named = message::clips(records)?;
-    let kept: BTreeSet<ClipId> = records
-        .of("voice")
-        .map(|(id, _)| id.parse())
-        .collect::<Result<_, _>>()?;
-    if named != kept {
-        return Err("the voice clips and the messages that name them differ".into());
-    }
-    Ok(())
+    check_all(&Conversations, records)
 }
 
 pub fn read<G: SessionGraph>(graph: &G) -> Result<Records, String> {

@@ -58,6 +58,17 @@ impl Account {
         })
     }
 
+    /// The station behind a kept account's keys, with neither signature checked.
+    pub fn named_station(keys: &str) -> Result<MessagePeer, String> {
+        let mut station = [0; 64];
+        hex::decode_to_slice(keys, &mut station)
+            .map_err(|error| format!("the station's keys: {error}"))?;
+        let station = Identity::from_public_bytes(&station)
+            .map_err(|error| format!("the station's keys: {error:?}"))?;
+        let id = AccountId::of(&station);
+        Ok(MessagePeer::new(id.0, Some(*station.ed25519_bytes())))
+    }
+
     pub fn id(&self) -> AccountId {
         self.id
     }

@@ -1,17 +1,19 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
+use mere_records::changes::{Fault, Look};
 use mere_records::keyed::Records;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use signalman_messages::voice::{VoiceClip, VoiceClipFacts};
 use signalman_messages::{
-    Message, MessageDirection, MessageId, MessagePeer, MessageRecord, MessageStatus,
+    Message, MessageBook, MessageDirection, MessageId, MessagePeer, MessageRecord, MessageStatus,
     MessageTransport, QueuedReason, TextMessage, VoiceMessage,
 };
 
+use crate::account::key as account_key;
 use crate::{Account, AccountId, parse, value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
@@ -85,7 +87,8 @@ struct Carried {
 }
 
 /// A voice message also needs its clip's bytes stored and named with
-/// [`put_voice`] before the records are whole.
+/// [`put_voice`] before the records are whole: one of these for each message,
+/// so that a clip goes when its message does.
 pub fn put_message(records: &mut Records, message: &MessageRecord) -> Result<AccountId, String> {
     let outgoing = message.direction == MessageDirection::Outgoing;
     let (sender, recipient) = (message.message.sender(), message.message.recipient());
@@ -137,11 +140,15 @@ pub fn holds(records: &Records, account: AccountId, id: MessageId) -> bool {
 }
 
 /// Every clip the messages name, and where its bytes are kept.
-pub fn voices(records: &Records) -> Result<Vec<(ClipId, Value)>, String> {
-    records
-        .of("voice")
-        .map(|(id, reference)| Ok((id.parse()?, reference.clone())))
-        .collect()
+pub fn voices(records: &Records) -> Result<BTreeMap<ClipId, Value>, String> {
+    let mut voices = BTreeMap::new();
+    for (rest, reference) in records.of("voice") {
+        let kept: Kept = records.get(&format!("message/{rest}"))?;
+        if let Content::Voice { clip, .. } = kept.content {
+            voices.insert(clip, reference.clone());
+        }
+    }
+    Ok(voices)
 }
 
 pub fn put_status(
@@ -161,31 +168,35 @@ pub fn put_status(
     Ok(())
 }
 
-pub fn put_voice(records: &mut Records, clip: ClipId, reference: Value) {
-    records.0.insert(format!("voice/{clip}"), reference);
+pub fn put_voice(records: &mut Records, account: AccountId, id: MessageId, reference: Value) {
+    records.0.insert(key("voice", account, id), reference);
 }
 
-pub fn voice(records: &Records, clip: ClipId) -> Option<&Value> {
-    records.0.get(&format!("voice/{clip}"))
-}
-
-pub(crate) fn check_voice(key: &str, reference: &Value) -> Result<(), String> {
-    key.trim_start_matches("voice/").parse::<ClipId>()?;
-    if reference.is_null() {
-        Err(format!("{key} is not a reference"))
-    } else {
-        Ok(())
+/// Checks a message with its status and voice clip, which stay or go together.
+pub(crate) fn check(rest: &str, look: &Look<'_>) -> Result<(), Fault> {
+    let [at, status, voice] = ["message", "status", "voice"].map(|kind| format!("{kind}/{rest}"));
+    let (account, id) = named(&at)?;
+    let local = account_key(account);
+    let held = look.each([&at, &status, &voice, &local])?;
+    let [message, status_body, voice_body, local] = held;
+    let Some(message) = message else {
+        return match (status_body, voice_body) {
+            (None, None) => Ok(()),
+            _ => Err(format!("{at} is gone and its status or voice clip is not").into()),
+        };
+    };
+    let local = local.ok_or_else(|| format!("{at} belongs to an unknown account"))?;
+    let status_body = status_body.ok_or_else(|| format!("{status} is missing"))?;
+    let kept: Kept = parse(&at, message)?;
+    let spoken = matches!(kept.content, Content::Voice { .. });
+    if spoken != voice_body.is_some_and(|reference| !reference.is_null()) {
+        return Err(format!("{at} and {voice} differ on whether there is a clip").into());
     }
-}
-
-pub(crate) fn clips(records: &Records) -> Result<BTreeSet<ClipId>, String> {
-    let mut clips = BTreeSet::new();
-    for (id, body) in records.of("message") {
-        if let Content::Voice { clip, .. } = parse::<Kept>(id, body)?.content {
-            clips.insert(clip);
-        }
-    }
-    Ok(clips)
+    let standing: Standing = parse(&status, status_body)?;
+    let station = Account::named_station(local["station"].as_str().unwrap_or_default())?;
+    let record = record(&at, id, station, kept, standing, |_| None)?;
+    MessageBook::restore([record]).map_err(|error| format!("{at}: {error}"))?;
+    Ok(())
 }
 
 pub(crate) fn read(
@@ -201,6 +212,17 @@ pub(crate) fn read(
         .peer();
     let kept: Kept = records.get(at)?;
     let standing: Standing = records.get(&key("status", account, id))?;
+    record(at, id, local, kept, standing, clip)
+}
+
+fn record(
+    at: &str,
+    id: MessageId,
+    local: MessagePeer,
+    kept: Kept,
+    standing: Standing,
+    clip: impl Fn(&ClipId) -> Option<Vec<u8>>,
+) -> Result<MessageRecord, String> {
     let peer = MessagePeer::new(kept.peer, kept.peer_key.as_deref().map(array).transpose()?);
     let (sender, recipient, direction) = if kept.outgoing {
         (local, peer, MessageDirection::Outgoing)

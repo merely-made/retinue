@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
+use mere_records::changes::{Fault, Look};
 use mere_records::keyed::Records;
+use serde_json::Value;
 use signalman_messages::account::{Account, AccountId};
 
 use crate::{parse, value};
@@ -8,22 +10,47 @@ use crate::{parse, value};
 const RETICULUM: &str = "account/reticulum/";
 
 pub fn put_account(records: &mut Records, account: &Account) -> Result<(), String> {
-    let key = format!("{RETICULUM}{}", account.id());
-    records.0.insert(key, value(account)?);
+    records.0.insert(key(account.id()), value(account)?);
     Ok(())
 }
 
 pub fn accounts(records: &Records) -> Result<BTreeMap<AccountId, Account>, String> {
     let mut accounts = BTreeMap::new();
     for (key, body) in &records.0 {
-        if !key.starts_with("account/") {
-            continue;
+        if key.starts_with("account/") {
+            let account = read(key, body)?;
+            accounts.insert(account.id(), account);
         }
-        let account: Account = parse(key, body)?;
-        if *key != format!("{RETICULUM}{}", account.id()) {
-            return Err(format!("{key} names another account"));
-        }
-        accounts.insert(account.id(), account);
     }
     Ok(accounts)
+}
+
+fn read(key: &str, body: &Value) -> Result<Account, String> {
+    let account: Account = parse(key, body)?;
+    if key == format!("{RETICULUM}{}", account.id()) {
+        Ok(account)
+    } else {
+        Err(format!("{key} names another account"))
+    }
+}
+
+pub(crate) fn key(account: AccountId) -> String {
+    format!("{RETICULUM}{account}")
+}
+
+pub(crate) fn check(key: &str, is: Option<&Value>, look: &Look<'_>) -> Result<(), Fault> {
+    let Some(body) = is else {
+        let id = key.rsplit('/').next().unwrap_or_default();
+        return match look.under(&format!("message/{id}/"))?.next() {
+            Some((message, _)) => Err(format!("{message} belongs to an unknown account").into()),
+            None => Ok(()),
+        };
+    };
+    read(key, body)?;
+    for (_, other) in look.under("account/")? {
+        if other["claimed"]["master"] != body["claimed"]["master"] {
+            return Err("the accounts belong to more than one person".into());
+        }
+    }
+    Ok(())
 }
