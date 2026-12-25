@@ -1,8 +1,9 @@
 # Signalman's conversations in the `conversations` domain
 
-**Status (2026-12-24):** S1 to S4 are built and tested with made-up identities
+**Status (2026-12-25):** S1 to S4 are built and tested with made-up identities
 and two test devices on one computer. It hasn't run on screen, against an
-installed Djinn, or on two real devices. S5 is next. Mark accepted the domain
+installed Djinn, or on two real devices. S5 is measured, and stays
+open: Djinn refuses a history that passes 16 MB ([Size](#size)). Mark accepted the domain
 name, the order and the fresh start on 2026-12-23. How a stock Meshtastic or
 MeshCore radio is linked to a person is open (O1).
 
@@ -131,17 +132,25 @@ against a resident in the same process. The measurement is
 
 | | 200 | 1,000 | 5,000 | 20,000 |
 |---|---|---|---|---|
-| Whole backlog reaches Djinn | 0.9 s | 7.6 s | 180 s | not yet |
-| One more message shows | 0.3 ms | 1 ms | 10 ms | not yet |
-| One more message reaches Djinn | 0.15 s | 0.6 s | 5.2 s | not yet |
-| Open again | 1.1 s | 2.1 s | 7.4 s | not yet |
-| Djinn's store on disk | 19 MB | 83 MB | 404 MB | not yet |
+| Whole backlog reaches Djinn | 0.9 s | 7.6 s | 180 s | refused |
+| One more message shows | 0.3 ms | 1 ms | 10 ms | not reached |
+| One more message reaches Djinn | 0.15 s | 0.6 s | 5.2 s | not reached |
+| Open again | 1.1 s | 2.1 s | 7.4 s | not reached |
+| Djinn's store on disk | 19 MB | 83 MB | 404 MB | not reached |
 
 - A backlog goes to Djinn 100 messages at a time, or 64 KB of text. In one save
   Djinn refused 1,000: it takes a large save in parts, but only where the
   records are whole at each cut, and a long run of messages has no such place
   near enough.
 - The window is not held up by any of this. Saving is in the background.
+- **A history can grow past what Djinn will save.** At 20,000 messages Djinn
+  refused: its check of a domain takes at most 16 MB at once
+  (`candidate_bytes` in Graphshell's `authority-host`), it is given the whole
+  domain each time, and this one had reached 16.98 MB after 16 minutes. How many
+  messages that was is not recorded; by the time it took, somewhere near 11,000.
+  New messages then stay on the device that wrote them and stop reaching the
+  others. The limit is the same for every shared domain. It needs a check that
+  is given only what a save changes, in Graphshell.
 - Each save costs more as the history grows, because it sends, reads and merges
   every record again, and Djinn reads its sealed history again. About 80 KB of
   disk goes to each short message. Both belong to the shared store in Graphshell
