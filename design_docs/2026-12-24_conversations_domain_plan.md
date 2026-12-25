@@ -6,7 +6,7 @@ installed Djinn, or on two real devices. S5: 20,000 messages save and open
 ([Size](#size)); how long they take to reach a second device is not measured.
 Mark accepted the domain name, the order and the fresh start on 2026-12-23, and
 on 2026-12-25 that a stock Meshtastic or MeshCore radio is confirmed once by its
-person (O1). S6 builds that.
+person (O1). S6 is built and tested with written journals and no real radio.
 
 **For:** a person's messages and contacts follow them to every paired device
 through Djinn. It carries out the Signalman row of Mere's domain adoption plan
@@ -34,6 +34,7 @@ device's radio; grouping one correspondent's threads across transports.
 | `status/<account>/<id>` | The latest delivery status of an outgoing message, and when it was seen |
 | `voice/<hash>` | A reference to a voice clip's bytes, which are fetched when played |
 | `contact/<key>` | One gaz contact |
+| `radio/<protocol>/<address>/<id>` | One text a confirmed stock radio sent or received: the radio group's name, channel, peer, author, time, text and how far it has come |
 
 A message record never changes after it is written. `<id>` is the LXMF message
 hash, so the same message fetched on two devices is one record.
@@ -58,7 +59,9 @@ unless its account is in the domain.
   station's key, and that every account in the domain names the same person.
   Signalman shares an account only into the store of the person it names.
 - **Stock radios.** Their keys stay in the radio, and Djinn derives none of
-  them. See O1. Until S6 is built their conversations stay on the device.
+  them. The person confirms in Signalman that a connected radio is theirs, and
+  their persona key signs its public address. That is their word alone: the radio
+  has agreed to nothing. Until then its conversations stay on the device.
 
 Signalman declares that it opens the domain and asks Djinn to sign station
 addresses, so its owner is asked once to approve the wider access.
@@ -71,6 +74,24 @@ message's account is its own running station, and leaves the others alone.
 
 With several stations in one store, Signalman can't tell its own address from
 the stored messages. The device records its own station address.
+
+## Stock radios
+
+- An account is `account/meshtastic/<node>` or `account/meshcore/<key>`, beside
+  the stations, and every account must name the same person.
+- The radio's journal on the device it is connected to stays the owner of what it
+  sends. Texts are copied from it to the domain and never back into a journal, so
+  no other device can send them.
+- Confirming a radio copies the journal's earlier texts too. A radio needs one
+  confirmation, whichever of the person's devices it is connected to later.
+- A journal numbers the texts it sends from one, so two journals of one radio
+  share numbers. A record is named by a hash of everything in the text that never
+  changes.
+- If Djinn refuses a radio's texts, stations' messages still save.
+- Another device lists these texts under the protocol's page, by radio, and
+  cannot answer them there.
+- A journal is read when its radio connects. Texts that had not reached Djinn
+  when Signalman closed go at the next connection.
 
 ## On the device
 
@@ -123,7 +144,7 @@ the rules below can't settle, the page asks which version to keep.
 - **S5. Size.** Done when opening, adding a message and syncing are measured at
   1,000 and 20,000 messages, with the limits written here. D3 left this
   unmeasured.
-- **S6. Stock radios.** Done when a radio the person confirmed keeps its
+- **S6. Stock radios (built 2026-12-25, without a real radio).** Done when a radio the person confirmed keeps its
   conversations in the domain and shows them on a second device, one they have
   not confirmed stays on its device, and only the device a radio is connected to
   sends for it.
@@ -165,4 +186,7 @@ against a resident in the same process. The measurement is
     radio's public address. It records the person's word; it does not prove the
     radio agreed.
   - *Keep them on the device.* Only accounts that can prove the link sync.
+- **O3.** Whether a person can take back a confirmation, and whether that removes
+  the radio's texts from every device or only stops new ones. Nothing does either
+  today.
 - **O2.** Whether old messages should ever be removed from every device.

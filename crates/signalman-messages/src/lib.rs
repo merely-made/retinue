@@ -5,6 +5,8 @@ pub mod account;
 mod book;
 mod content;
 mod error;
+#[cfg(feature = "account")]
+pub mod radio;
 pub mod voice;
 
 pub use book::{

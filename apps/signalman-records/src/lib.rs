@@ -4,6 +4,7 @@ mod account;
 mod contact;
 mod merge;
 mod message;
+mod radio;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,7 +21,9 @@ pub use account::{accounts, put_account};
 pub use contact::{put_contact, remove_contact};
 pub use merge::Conversations;
 pub use message::{ClipId, holds, put_message, put_status, put_voice, voices};
+pub use radio::{put_radio, put_radio_text, radios, text_id};
 pub use signalman_messages::account::{Account, AccountId};
+pub use signalman_messages::radio::{EVERYONE, RadioAccount, RadioAddress, RadioReach, RadioText};
 
 pub const DOMAIN: &str = "conversations";
 pub const VOCABULARY: Vocabulary = Vocabulary {
@@ -34,6 +37,7 @@ pub struct Correspondence {
     pub accounts: BTreeMap<AccountId, Account>,
     pub book: MessageBook,
     pub contacts: ContactBook,
+    pub radios: BTreeMap<RadioAddress, BTreeMap<String, RadioText>>,
 }
 
 pub fn join(
@@ -47,7 +51,7 @@ pub fn join(
     let mut statuses = 0;
     for (key, body) in &records.0 {
         match key.split_once('/').map(|(kind, _)| kind) {
-            Some("account") => {}
+            Some("account" | "radio") => {}
             Some("message") => messages.push(message::read(records, key, &accounts, &clip)?),
             Some("status") => statuses += 1,
             Some("voice") => {}
@@ -75,6 +79,7 @@ pub fn join(
         accounts,
         book,
         contacts,
+        radios: radio::radios(records)?,
     })
 }
 

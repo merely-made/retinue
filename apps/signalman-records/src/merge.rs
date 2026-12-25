@@ -2,7 +2,7 @@ use mere_records::changes::{ByRecord, Fault, Look};
 use mere_records::keyed::{Merging, Records, Sides};
 use serde_json::Value;
 
-use crate::{account, contact, message, validate};
+use crate::{account, contact, message, radio, validate};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Conversations;
@@ -21,6 +21,7 @@ impl Merging for Conversations {
             "contact" => Some(contact::both_changed(&sides)),
             "status" => Some(sides.latest(message::reach)),
             "message" => Some(sides.latest(message::earliness)),
+            "radio" => Some(sides.latest(radio::reach)),
             "account" | "voice" => Some(sides.latest(|_| None)),
             _ => None,
         }
@@ -45,6 +46,7 @@ impl ByRecord for Conversations {
         match key.split_once('/') {
             Some(("account", _)) => account::check(key, is, look),
             Some(("message" | "status" | "voice", rest)) => message::check(rest, look),
+            Some(("radio", _)) => radio::check(key, is, look),
             Some(("contact", _)) => {
                 is.map_or(Ok(()), |body| contact::read(key, body).map(drop))?;
                 Ok(())

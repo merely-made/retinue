@@ -9,6 +9,12 @@ impl DesktopState {
         if self.message_local.is_none() {
             self.message_local = store.known_local_peer();
         }
+        for (_, owner) in &self.companion_comms {
+            store.radios.attach(owner);
+        }
+        if let Some(owner) = &self.radio_comms {
+            store.radios.attach(owner);
+        }
         self.message_store = store;
         self.message_notice = None;
     }
@@ -110,6 +116,7 @@ impl DesktopState {
     }
 
     pub fn set_radio_comms(&mut self, owner: signalman::radio_comms::RadioComms) {
+        self.message_store.radios.attach(&owner);
         self.radio_comms = Some(owner);
     }
     pub fn radio_owner(
@@ -143,6 +150,7 @@ impl DesktopState {
                     self.companion_firmware.push((protocol, firmware));
                 }
                 self.companion_comms.retain(|(kind, _)| *kind != protocol);
+                self.message_store.radios.attach(&owner);
                 self.companion_comms.push((protocol, owner));
                 self.companion_stops.retain(|(p, _)| *p != protocol);
                 self.companion_stops.push((protocol, stop));

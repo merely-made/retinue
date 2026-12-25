@@ -14,6 +14,8 @@ use signalman_messages::{
 
 use super::*;
 
+mod radios;
+
 const PERSON: [u8; 32] = [0x31; 32];
 const PEER: MessagePeer = MessagePeer {
     destination: [7; 16],

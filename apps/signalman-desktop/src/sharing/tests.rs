@@ -1,7 +1,7 @@
 use std::sync::atomic::AtomicUsize;
 use std::time::Instant;
 
-use conversation_records::{Account, AccountId};
+use conversation_records::{Account, AccountId, RadioAddress};
 use domain_store::test_support::SyntheticMere;
 use personae::{IdentityProvider, InMemoryProvider, PersonaId};
 use retinue::identity::PrivateIdentity;
@@ -13,6 +13,7 @@ use signalman::voice::{VoiceClip, VoiceEncoding};
 
 use super::*;
 
+mod radios;
 mod resident;
 
 const PERSON: [u8; 32] = [0x57; 32];
@@ -34,6 +35,12 @@ fn account(person: [u8; 32], device: u8) -> Account {
     let provider = InMemoryProvider::from_seed(person);
     let claimed = provider.attest_derived_key(&salt).unwrap();
     Account::link(&station, claimed).unwrap()
+}
+
+fn claimed(person: [u8; 32], radio: &RadioAddress) -> RadioAccount {
+    let provider = InMemoryProvider::from_seed(person);
+    let word = provider.attest_derived_key(&radio.salt()).unwrap();
+    RadioAccount::new(*radio, word).unwrap()
 }
 
 struct Desk {
@@ -64,8 +71,16 @@ impl Desk {
         &self,
         open: impl FnMut() -> Result<(M, String), String> + Send + 'static,
     ) -> Sharing {
+        self.claiming(Box::new(|radio| Ok(claimed(PERSON, radio))), open)
+    }
+
+    fn claiming<M: RecordMere + 'static>(
+        &self,
+        claims: Claims,
+        open: impl FnMut() -> Result<(M, String), String> + Send + 'static,
+    ) -> Sharing {
         let root = self.root.path().to_path_buf();
-        Sharing::start(self.store.clone(), root, Arc::new(|| {}), open).unwrap()
+        Sharing::start(self.store.clone(), root, Arc::new(|| {}), claims, open).unwrap()
     }
 
     fn queue(&self, text: &str, at: u64) -> MessageId {
@@ -155,8 +170,6 @@ fn a_device_works_alone_until_its_shared_messages_open() {
     assert_eq!((desk.store.len(), desk.store.log_len()), (1, 2));
     assert!(mere.head().0.is_empty());
 
-    let path = desk.root.path().join("copy.redb");
-    std::fs::copy(desk.root.path().join("device.redb"), &path).unwrap();
     assert_eq!(tries.load(Ordering::SeqCst), 1, "nobody is asked twice");
     desk.store.reopen();
     eventually("its changes are handed over", || desk.store.log_len() == 0);

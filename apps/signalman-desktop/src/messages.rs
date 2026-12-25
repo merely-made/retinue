@@ -14,6 +14,8 @@ use signalman::message::{
     MessageRecord, QueuedReason, TextMessage,
 };
 
+use crate::radios::Radios;
+
 const UNSHARED_SLOT: &str = "signalman/conversations/v1/unshared";
 const STATION_SLOT: &str = "signalman/conversations/v1/station";
 const MARK_SLOT: &str = "signalman/conversations/v1/mark";
@@ -54,7 +56,7 @@ pub struct Standing {
 
 /// How much goes to Djinn in one save. It takes a larger one in parts, but only
 /// where the records are whole at each cut, which a long run of messages isn't.
-const TOGETHER: usize = 100;
+pub(crate) const TOGETHER: usize = 100;
 const TEXT_TOGETHER: usize = 64 * 1024;
 
 /// What this device has that its person's shared conversations lack, up to one
@@ -79,6 +81,7 @@ impl Unshared {
 #[derive(Clone)]
 pub struct MessageStore {
     inner: Arc<Mutex<Held>>,
+    pub radios: Radios,
 }
 
 impl MessageStore {
@@ -105,6 +108,7 @@ impl MessageStore {
     fn of(held: Held) -> Self {
         Self {
             inner: Arc::new(Mutex::new(held)),
+            radios: Radios::default(),
         }
     }
 
@@ -247,6 +251,7 @@ impl MessageStore {
 
 impl MessageStore {
     pub(crate) fn follow(&self, asks: Sender<Ask>) {
+        self.radios.follow(asks.clone());
         self.held().asks = Some(asks);
     }
 
@@ -266,6 +271,8 @@ impl MessageStore {
         (held.shared_book, held.shared_contacts) = (Arc::new(shared.book), shared.contacts);
         held.arrange();
         held.changed = true;
+        drop(held);
+        self.radios.show(Some(shared.radios));
     }
 
     pub(crate) fn unshared(&self) -> Unshared {
@@ -373,7 +380,7 @@ impl Held {
             return false;
         };
         self.account(local)
-            .is_some_and(|account| persona_of(account) != *persona)
+            .is_some_and(|account| persona_of(account.owner()) != *persona)
     }
 
     fn account(&self, local: MessagePeer) -> Option<&Account> {
@@ -398,7 +405,8 @@ impl Held {
                 Entry::Contact { met_by, .. } => *met_by,
             };
             let account = local.and_then(|local| self.account(local));
-            let account = account.filter(|account| self.persona == Some(persona_of(account)));
+            let account =
+                account.filter(|account| self.persona == Some(persona_of(account.owner())));
             match (entry, record, account) {
                 (Entry::Message(_), Some(record), Some(account)) => {
                     if !taken.contains(&record.message.id()) {
@@ -509,8 +517,8 @@ fn local_of(event: &MessageEvent) -> Option<MessagePeer> {
     }
 }
 
-fn persona_of(account: &Account) -> String {
-    PersonaId::for_master(account.owner()).as_uuid().to_string()
+pub(crate) fn persona_of(owner: &[u8; 32]) -> String {
+    PersonaId::for_master(owner).as_uuid().to_string()
 }
 
 #[derive(Debug, thiserror::Error)]

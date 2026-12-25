@@ -8,8 +8,8 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use conversation_records::{
-    ClipId, Conversations, DOMAIN, VOCABULARY, holds, join, put_account, put_contact, put_message,
-    put_status, put_voice, voices,
+    ClipId, Conversations, DOMAIN, RadioAccount, VOCABULARY, holds, join, put_account, put_contact,
+    put_message, put_radio, put_radio_text, put_status, put_voice, voices,
 };
 use domain_store::{Attached, DomainUse, Fetches, Kept, OtherDevices, RecordMere, Resident, Side};
 use gaz::PersonaScope;
@@ -17,8 +17,9 @@ use serde_json::Value;
 use signalman::message::MessageDirection;
 use station_custody::SIGNALMAN_APP;
 
-use crate::messages::{Ask, MessageStore, Unshared};
+use crate::messages::{Ask, MessageStore, TOGETHER, Unshared, persona_of};
 use crate::network::LayoutWake;
+use crate::radios::Claims;
 use crate::state::DesktopState;
 use crate::station::{self, StationSettings};
 use crate::{conversations_directory, default_message_store_path};
@@ -71,8 +72,13 @@ pub fn begin(
     if !shared {
         return None;
     }
+    let authority = station::declaring(settings.as_ref());
+    let claims: Claims = Box::new(move |radio| {
+        let claimed = authority.claim_radio(radio).map_err(told)?;
+        RadioAccount::new(*radio, claimed)
+    });
     let open = move || attach(settings.as_ref());
-    match Sharing::start(store, conversations_directory(), wake, open) {
+    match Sharing::start(store, conversations_directory(), wake, claims, open) {
         Ok(sharing) => Some(sharing),
         Err(error) => {
             state.message_notice = Some(format!("Messages stay on this device: {error}"));
@@ -86,6 +92,7 @@ impl Sharing {
         store: MessageStore,
         root: PathBuf,
         wake: LayoutWake,
+        mut claims: Claims,
         mut open: impl FnMut() -> Result<(M, String), String> + Send + 'static,
     ) -> Result<Self, String> {
         let (asks, asked) = channel();
@@ -108,6 +115,9 @@ impl Sharing {
                         busy.store(false, Ordering::Release);
                         store.stand(|standing| standing.closed = opened.as_ref().err().cloned());
                         shared = opened.ok();
+                        if shared.is_none() {
+                            store.radios.show(None);
+                        }
                         wake();
                     }
                     if let Some(shared) = &mut shared {
@@ -115,7 +125,8 @@ impl Sharing {
                             Ask::Choose(side) => Some(side),
                             _ => None,
                         };
-                        if shared.settle(&store, side) {
+                        let settled = shared.settle(&store, side);
+                        if shared.settle_radios(&store, &mut claims) || settled {
                             wake();
                         }
                     }
@@ -186,6 +197,50 @@ impl<M: RecordMere> Shared<M> {
             standing.difference = difference;
         });
         shown || told
+    }
+
+    /// Radios have their own answer, so that one Djinn refuses holds up
+    /// nothing else.
+    fn settle_radios(&mut self, store: &MessageStore, claims: &mut Claims) -> bool {
+        let radios = &store.radios;
+        let mut trouble = None;
+        let mut confirmed = Vec::new();
+        for radio in radios.asked() {
+            let account = claims(&radio).and_then(|account| {
+                let same = persona_of(account.owner()) == self.persona;
+                same.then_some(account)
+                    .ok_or_else(|| "Djinn answered for another person".into())
+            });
+            radios.answered(&radio);
+            match account {
+                Ok(account) => confirmed.push(account),
+                Err(error) => trouble = Some(format!("The radio was not confirmed: {error}")),
+            }
+        }
+        if confirmed.is_empty() && trouble.is_some() {
+            return radios.stand(trouble);
+        }
+        let texts = radios.unshared(TOGETHER);
+        if confirmed.is_empty() && texts.is_empty() {
+            return false;
+        }
+        self.more |= texts.len() == TOGETHER || !confirmed.is_empty();
+        let saved = self.kept.save(|records| {
+            for account in &confirmed {
+                put_radio(records, account)?;
+            }
+            for (radio, _, text) in &texts {
+                put_radio_text(records, radio, text)?;
+            }
+            Ok(())
+        });
+        let shown = saved.and_then(|()| self.show(store));
+        if let Err(error) = shown {
+            self.more = false;
+            return radios.stand(Some(format!("Radio messages stay on this device: {error}")));
+        }
+        radios.stand(trouble);
+        true
     }
 
     fn exchange(&mut self, store: &MessageStore, side: Option<Side>) -> Result<bool, String> {

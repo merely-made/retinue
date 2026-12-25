@@ -225,6 +225,9 @@ impl RadioComms {
     ) -> Result<ConversationId, AdapterError> {
         self.lock()?.book.scope.conversation(protocol, peer)
     }
+    pub fn scope(&self) -> Result<CompanionScope, AdapterError> {
+        Ok(self.lock()?.book.scope.clone())
+    }
     pub fn records(&self) -> Result<Vec<RadioRecord>, AdapterError> {
         Ok(self.lock()?.book.records.clone())
     }

@@ -199,10 +199,12 @@ pub(super) fn authority(settings: &StationSettings) -> DjinnStationAuthority {
 /// What Signalman asks of Djinn, the same for its station and its messages, so
 /// that its owner is asked once.
 pub fn declaration(settings: Option<&StationSettings>) -> AppDeclaration {
-    match settings {
-        Some(settings) => authority(settings).declared().clone(),
-        None => station_custody::declaration(),
-    }
+    declaring(settings).declared().clone()
+}
+
+/// Djinn, asked with the same declaration.
+pub fn declaring(settings: Option<&StationSettings>) -> DjinnStationAuthority {
+    settings.map_or_else(DjinnStationAuthority::default, authority)
 }
 
 fn offer(settings: &StationSettings) -> Result<Offer, ServeError> {

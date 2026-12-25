@@ -12,6 +12,7 @@ use ostiary::declaration::{
 use sporran::station_grant::{SitedStationGrantError, SitedStationGrantRequest};
 use personae::carry::{DeviceGrantSet, DeviceId, RemoteAuthRevocationOutcome};
 use signalman_messages::account::{ACCOUNT_NAMESPACE, AccountId};
+use signalman_messages::radio::RadioAddress;
 
 mod sennet;
 mod station_keys;
@@ -185,6 +186,14 @@ impl DjinnStationAuthority {
         self.with_client(|client| client.attest(KeySource::Persona, account.salt()))
     }
 
+    /// The person's word that a stock radio is theirs.
+    pub fn claim_radio(
+        &self,
+        radio: &RadioAddress,
+    ) -> Result<insigne::DerivedKeyAttestation, CustodyClientError> {
+        self.with_client(|client| client.attest(KeySource::Persona, radio.salt()))
+    }
+
     pub fn release_storage(&self, salt: Vec<u8>) -> Result<StationKeys, CustodyClientError> {
         self.released(vec![salt])
     }
@@ -339,13 +348,20 @@ mod declared_tests {
     #[test]
     fn claiming_an_account_is_declared_and_releases_no_secret() {
         use ostiary::declaration::SaltSource;
-        let salt = AccountId([7; 16]).salt();
-        let covers = |uses: &[SaltUse]| {
-            uses.iter()
-                .any(|used| used.source == SaltSource::Persona && used.name.matches(&salt))
+        let covers = |uses: &[SaltUse], salt: &[u8]| {
+            uses.iter().any(|used| {
+                used.source == SaltSource::Persona
+                    && matches!(&used.name, SaltPattern::Prefix(named) if salt.starts_with(named.as_bytes()))
+            })
         };
         let custody = declaration().custody;
-        assert!(covers(&custody.acts));
-        assert!(!covers(&custody.secrets));
+        for salt in [
+            AccountId([7; 16]).salt(),
+            RadioAddress::Meshtastic(7).salt(),
+            RadioAddress::MeshCore([7; 32]).salt(),
+        ] {
+            assert!(covers(&custody.acts, &salt));
+            assert!(!covers(&custody.secrets, &salt));
+        }
     }
 }

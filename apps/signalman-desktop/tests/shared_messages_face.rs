@@ -26,6 +26,7 @@ fn the_window_says_why_messages_stay_here_and_opens_them_when_asked() {
         store.clone(),
         folder.path().to_path_buf(),
         Arc::new(|| {}),
+        Box::new(|_| Err("no station is connected".into())),
         move || -> Result<(Attached, String), String> {
             counted.fetch_add(1, Ordering::SeqCst);
             Err("Djinn is closed".into())

@@ -5,7 +5,7 @@ use mere_records::keyed::Records;
 use serde_json::Value;
 use signalman_messages::account::{Account, AccountId};
 
-use crate::{parse, value};
+use crate::{parse, radio, value};
 
 const RETICULUM: &str = "account/reticulum/";
 
@@ -17,7 +17,7 @@ pub fn put_account(records: &mut Records, account: &Account) -> Result<(), Strin
 pub fn accounts(records: &Records) -> Result<BTreeMap<AccountId, Account>, String> {
     let mut accounts = BTreeMap::new();
     for (key, body) in &records.0 {
-        if key.starts_with("account/") {
+        if key.starts_with(RETICULUM) {
             let account = read(key, body)?;
             accounts.insert(account.id(), account);
         }
@@ -40,13 +40,19 @@ pub(crate) fn key(account: AccountId) -> String {
 
 pub(crate) fn check(key: &str, is: Option<&Value>, look: &Look<'_>) -> Result<(), Fault> {
     let Some(body) = is else {
-        let id = key.rsplit('/').next().unwrap_or_default();
-        return match look.under(&format!("message/{id}/"))?.next() {
+        let theirs = match key.strip_prefix(RETICULUM) {
+            Some(id) => format!("message/{id}/"),
+            None => key.replacen("account/", "radio/", 1) + "/",
+        };
+        return match look.under(&theirs)?.next() {
             Some((message, _)) => Err(format!("{message} belongs to an unknown account").into()),
             None => Ok(()),
         };
     };
-    read(key, body)?;
+    match radio::account_address(key) {
+        Some(address) => drop(radio::read(address?, key, body)?),
+        None => drop(read(key, body)?),
+    }
     for (_, other) in look.under("account/")? {
         if other["claimed"]["master"] != body["claimed"]["master"] {
             return Err("the accounts belong to more than one person".into());

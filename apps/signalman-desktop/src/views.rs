@@ -3,6 +3,7 @@ mod firmware;
 mod messages;
 mod network;
 mod radio;
+mod radios;
 mod route;
 mod standing;
 

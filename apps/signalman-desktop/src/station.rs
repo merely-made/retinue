@@ -17,7 +17,7 @@ use crate::network::LayoutWake;
 mod messages;
 mod route;
 pub use messages::StationSender;
-pub use route::{Mounted, ROUTE, RouteStatus, RouteUpdate, declaration};
+pub use route::{Mounted, ROUTE, RouteStatus, RouteUpdate, declaration, declaring};
 
 #[cfg(test)]
 pub(crate) fn test_channel() -> (

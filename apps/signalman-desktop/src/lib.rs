@@ -14,6 +14,7 @@ pub mod device_mere;
 pub mod flow;
 pub mod messages;
 pub mod network;
+pub mod radios;
 pub mod sharing;
 pub mod state;
 pub mod station;

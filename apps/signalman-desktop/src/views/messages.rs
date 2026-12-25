@@ -535,7 +535,7 @@ fn radio_page(state: &DesktopState) -> Child {
     Box::new(el("main", (
         heading(label, "Text history belongs to the commissioned radio realm."),
         el("div", text(state.companion_notices.iter().find(|(p,_)| *p == protocol).map(|(_,s)| s.clone()).unwrap_or_else(|| "No stock companion connected.".into()))).attr("role", "status"),
-        super::standing::companion_standing(state, protocol),
+        (super::standing::companion_standing(state, protocol), super::radios::keeping(state, protocol), shared_standing(state)),
         el("label", (el("div", text("Radio serial port")), el("div", cambium::lens(|input: &mut cambium::TextInput| cambium::text_field(input), |s: &mut DesktopState| &mut s.companion_port)).attr("data-text-field", "companion-port").attr("class", "companion-port"))).attr("class", "revision-label"),
         el("label", (el("div", text("Radio realm name")), el("div", cambium::lens(|input: &mut cambium::TextInput| cambium::text_field(input), |s: &mut DesktopState| &mut s.companion_realm)).attr("data-text-field", "companion-realm").attr("class", "companion-realm"))).attr("class", "revision-label"),
         el("label", (el("div", text("Public message journal path")), el("div", cambium::lens(|input: &mut cambium::TextInput| cambium::text_field(input), |s: &mut DesktopState| &mut s.companion_journal)).attr("data-text-field", "companion-journal").attr("class", "companion-journal"))).attr("class", "revision-label"),
@@ -548,6 +548,6 @@ fn radio_page(state: &DesktopState) -> Child {
         el("label", (el("div", text("Text message")), el("div", cambium::lens(|input: &mut cambium::TextInput| cambium::text_field(input), |s: &mut DesktopState| &mut s.message_draft)).attr("data-text-field", "message-draft").attr("class", "message-draft"))).attr("class", "revision-label"),
         button("Queue text", |s: &mut DesktopState, _| s.queue_message()).attr("class", "primary"),
         el("div", text(state.message_notice.clone().unwrap_or_else(|| "Queued intents wait for a connected companion.".into()))).attr("role", "status"),
-        el("div", rows).attr("role", "list"),
+        (el("div", rows).attr("role", "list"), super::radios::elsewhere(state, protocol)),
     )).attr("class", "messages-page").attr("role", "main").attr("aria-label", format!("{label} Messages")))
 }
